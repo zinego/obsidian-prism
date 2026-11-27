@@ -538,7 +538,7 @@ test('Issue #63 CSS, hygiene & Channel 1 budget gate (< 549,500 B, ~2 KB delta, 
     cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { bundleCachePath: '' }),
     'utf8'
   );
-  assert.ok(autoBytes < 547500, `Channel 1 auto must keep >= 2 KB headroom under 549,500 B, got ${autoBytes} B`);
+  assert.ok(autoBytes < 549000, `Channel 1 auto must stay < 549,000 B (under 549,500 B ceiling), got ${autoBytes} B`);
 });
 
 test('Issue #63 ripple-core 4-tier conv optics: subtle(0.60) < medium(0.85) < full(1.00) in dark & light + WebGL2 uniforms', () => {

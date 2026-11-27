@@ -163,7 +163,8 @@
       const html = getRootHtml(), tone = ga(html, 'data-ag-cs-accent') || 'follow';
       if (tone === 'mono' || tone === 'cobalt' || tone === 'iris' || tone === 'amber') return tone;
       const pal = ga(html, 'data-ag-cs-palette') || 'obsidian';
-      if (pal === 'warm' || pal === 'claude' || (!dark && pal === 'obsidian' && ga(html, 'data-ag-cs-light-preset') === 'alabaster')) return 'warm';
+      if (pal === 'iris-md') return 'iris';
+      if (pal === 'warm' || pal === 'claude' || pal === 'ember-md' || (!dark && pal === 'obsidian' && ga(html, 'data-ag-cs-light-preset') === 'alabaster')) return 'warm';
       return 'default';
     };
 

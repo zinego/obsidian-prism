@@ -183,7 +183,7 @@ html[data-ag-cs-has-crab="1"] .ag-composer-shell {
 .ag-code-body {
   padding: 10px 12px;
   overflow-x: auto;
-  font-family: "Google Sans Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  font-family: var(--ag-v2-font-mono, var(--ag-cs-mono-stack, monospace));
   font-size: 12px;
   line-height: 1.55;
   white-space: pre;
@@ -195,7 +195,7 @@ html[data-ag-cs-has-crab="1"] .ag-composer-shell {
   gap: 10px;
   padding: 1px 12px;
   white-space: pre;
-  font-family: "Google Sans Code", "JetBrains Mono", Consolas, ui-monospace, monospace;
+  font-family: var(--ag-v2-font-mono, var(--ag-cs-mono-stack, monospace));
   font-size: 12px;
   line-height: 1.6;
 }
@@ -345,7 +345,7 @@ html[data-ag-cs-has-crab="1"] .ag-scroll-bottom-seat {
   border: 1px solid rgba(255, 255, 255, 0.14) !important;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.58) !important;
   color: #e8e8f0 !important;
-  font-size: 11.5px !important;
+  font-size: var(--ag-fs-small, 12px) !important;
   z-index: 210 !important;
   display: flex !important;
   flex-direction: column !important;
@@ -353,7 +353,7 @@ html[data-ag-cs-has-crab="1"] .ag-scroll-bottom-seat {
 }
 .wb-sim-drawer[hidden] { display: none !important; }
 .wb-sim-sec-title {
-  font-size: 10.5px !important;
+  font-size: var(--ag-fs-caption, 11px) !important;
   font-weight: 600 !important;
   color: #8f93a8 !important;
   text-transform: uppercase !important;
@@ -381,8 +381,8 @@ html[data-ag-cs-has-crab="1"] .ag-scroll-bottom-seat {
   color: #a8c7fa !important;
 }
 .wb-sim-status {
-  font-family: "Google Sans Code", "JetBrains Mono", monospace !important;
-  font-size: 10.5px !important;
+  font-family: var(--ag-v2-font-mono, var(--ag-cs-mono-stack, monospace)) !important;
+  font-size: var(--ag-fs-caption, 11px) !important;
   color: #9aa0b8 !important;
   padding: 6px 8px !important;
   border-radius: 7px !important;

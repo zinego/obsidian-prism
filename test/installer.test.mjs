@@ -411,7 +411,7 @@ test('installer manifest validators match inject.js, cdp.js, and config.example.
   assert.equal(cdp.DEFAULT_CONFIG.telemetryModule, 'auto');
   assert.equal(cdp.DEFAULT_CONFIG.effortSliderModule, 'auto');
 
-  assert.deepEqual(VALIDATORS.palette, ['host', 'obsidian', 'warm', 'claude']);
+  assert.deepEqual(VALIDATORS.palette, ['host', 'obsidian', 'warm', 'claude', 'iris-md', 'ember-md', 'grove-md', 'ocean-md', 't3-chat-md', 't3-code-md']);
   assert.deepEqual(VALIDATORS.lightPreset, ['crystal', 'alabaster']);
   assert.deepEqual(VALIDATORS.motionLevel, ['off', 'subtle', 'standard', 'ultra']);
   assert.deepEqual(VALIDATORS.telemetryModule, ['auto', 'on', 'off']);

@@ -712,7 +712,7 @@
       diagPanel.style.gap = '4px';
       diagPanel.style.paddingTop = '6px';
       diagPanel.style.borderTop = '1px solid var(--ag-cs-border-1, rgba(128, 128, 128, 0.18))';
-      diagPanel.style.fontSize = '11.5px';
+      diagPanel.style.fontSize = '12px';
     }
 
     const mkDiagRow = (tid) => {
@@ -756,7 +756,7 @@
     diagCmdCode.setAttribute('data-testid', 'thought-diag-cmd');
     diagCmdCode.textContent = 'node tools/install-plugin.cjs --status';
     if (diagCmdCode.style) {
-      diagCmdCode.style.fontFamily = 'monospace';
+      diagCmdCode.style.fontFamily = 'var(--ag-cs-mono-stack, monospace)';
       diagCmdCode.style.fontSize = '11px';
       diagCmdCode.style.padding = '2px 6px';
       diagCmdCode.style.borderRadius = '4px';
@@ -769,7 +769,7 @@
     diagCopyBtn.setAttribute('data-testid', 'thought-diag-copy-cmd');
     diagCopyBtn.textContent = initialPack.diagCopyBtn;
     if (diagCopyBtn.style) {
-      diagCopyBtn.style.fontSize = '10.5px';
+      diagCopyBtn.style.fontSize = '11px';
       diagCopyBtn.style.padding = '1px 6px';
       diagCopyBtn.style.minHeight = '20px';
     }
@@ -1459,7 +1459,7 @@
     clearKeyBtn.hidden = true;
     if (clearKeyBtn.style) {
       clearKeyBtn.style.display = 'none';
-      clearKeyBtn.style.fontSize = '10.5px';
+      clearKeyBtn.style.fontSize = '11px';
       clearKeyBtn.style.padding = '0 5px';
       clearKeyBtn.style.minHeight = '18px';
       clearKeyBtn.style.lineHeight = '16px';

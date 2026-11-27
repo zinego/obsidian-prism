@@ -66,6 +66,8 @@
       const h = getHtml(), t = getAccentTone?.() || ga(h, 'data-ag-cs-accent') || 'follow';
       if (t === 'mono' || t === 'cobalt' || t === 'iris' || t === 'amber') return t;
       const p = ga(h, 'data-ag-cs-palette') || 'obsidian';
+      if (p === 'iris-md') return 'iris';
+      if (p === 'ember-md') return 'warm';
       return p === 'warm' || p === 'claude' || (!dark && p === 'obsidian' && ga(h, 'data-ag-cs-light-preset') === 'alabaster') ? 'warm' : 'default';
     };
 

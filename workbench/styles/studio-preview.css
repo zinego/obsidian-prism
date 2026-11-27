@@ -35,7 +35,7 @@ body {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  font-family: 'Google Sans Flex', 'Google Sans', 'SF Pro Text', 'Segoe UI Variable Text', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--ag-v2-font-sans);
   color: #e3e3e3;
 }
 
@@ -103,8 +103,8 @@ body {
   display: inline-block;
   padding: 2px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: var(--ag-fs-micro);
+  font-family: var(--ag-v2-font-mono);
   color: #bdbdc8;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.09);
@@ -187,9 +187,9 @@ body {
   height: 25px;
   padding: 0 8px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--ag-fs-micro);
   font-weight: 600;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: var(--ag-v2-font-mono);
   background: rgba(80, 163, 123, 0.14);
   color: #63c798;
   border: 1px solid rgba(80, 163, 123, 0.38);
@@ -231,7 +231,7 @@ body {
 /* ── 1:1 现役 Obsidian Prism 舞台 + Google M3 Tonal Surface 四主题色阶矩阵 ── */
 .st-prism-stage {
   /* M3 Expressive 物理曲线 & 本地零外网可变几何无衬线字体栈 */
-  --st-font-display: 'Google Sans Flex', 'Google Sans', 'SF Pro Display', 'Segoe UI Variable Display', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  --st-font-display: var(--ag-v2-font-sans);
   --st-spring-spatial: cubic-bezier(0.34, 1.24, 0.64, 1);
   --st-spring-effect: cubic-bezier(0.2, 0, 0, 1);
 
@@ -565,7 +565,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: var(--ag-fs-caption);
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
@@ -666,7 +666,7 @@ body {
 
 .st-sec-count,
 .st-group-count {
-  font-size: 10.5px;
+  font-size: var(--ag-fs-micro);
   font-weight: 450;
   font-variant-numeric: tabular-nums;
   color: rgba(226, 232, 240, 0.34);
@@ -775,7 +775,7 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--ag-fs-small);
   font-weight: 500;
   color: rgba(226, 232, 240, 0.72);
 }
@@ -869,7 +869,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 10.5px;
+  font-size: var(--ag-fs-micro);
   cursor: pointer;
 }
 
@@ -903,7 +903,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 
 .st-sb-empty {
   padding: 8px 10px;
-  font-size: 11.5px;
+  font-size: var(--ag-fs-caption);
   color: var(--placeholder);
 }
 
@@ -1255,7 +1255,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 .st-route-mem-chip {
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: var(--ag-fs-micro);
   font-family: var(--ag-v2-font-mono);
   color: var(--muted-foreground);
   background: var(--surface-1);
@@ -1348,7 +1348,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 
 .st-chat-greet-eyebrow {
   font-family: var(--st-font-display);
-  font-size: 15.5px;
+  font-size: var(--ag-fs-prose);
   font-weight: 450;
   letter-spacing: -0.01em;
   line-height: 1.35;
@@ -1776,7 +1776,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   border-radius: 0 0 26px 26px;
   background: color-mix(in srgb, var(--st-surface-tray) 92%, transparent);
   border-top: 1px solid var(--st-hairline);
-  font-size: 12.5px;
+  font-size: var(--ag-fs-small);
   color: var(--st-fg-muted);
   transform: translate3d(0, -10px, 0);
   opacity: 0;
@@ -1838,7 +1838,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   gap: 5px;
   padding: 3px 11px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--ag-fs-caption);
   color: var(--st-fg-muted);
   background: var(--st-surface-container);
   border: none;
@@ -1912,7 +1912,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   background: var(--st-surface-high);
   border: none;
   color: var(--st-fg);
-  font-size: 14.5px;
+  font-size: var(--ag-fs-body);
   line-height: 1.62;
   box-shadow: inset 0 1px 0 var(--st-top-specular);
 }
@@ -1984,7 +1984,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   align-items: center;
   gap: 6px;
   align-self: flex-start;
-  font-size: 12.5px;
+  font-size: var(--ag-fs-small);
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
@@ -2100,7 +2100,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   justify-content: space-between;
   padding: 12px 16px;
   border-bottom: 1px solid var(--st-hairline);
-  font-size: 12.5px;
+  font-size: var(--ag-fs-ui);
   font-weight: 500;
   color: var(--st-fg);
   white-space: nowrap;
@@ -2131,7 +2131,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 
 .st-canvas-doc-title {
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--ag-fs-body);
   color: var(--st-fg);
   margin-bottom: 6px;
 }
@@ -2203,8 +2203,8 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 }
 
 .st-audit-meta {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 10.5px;
+  font-family: var(--ag-v2-font-mono);
+  font-size: var(--ag-fs-micro);
   color: #8f8f9c;
 }
 
@@ -2216,7 +2216,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  font-size: 11.5px;
+  font-size: var(--ag-fs-caption);
 }
 
 .st-audit-card {
@@ -2230,7 +2230,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 }
 
 .st-audit-ctitle {
-  font-size: 10.5px;
+  font-size: var(--ag-fs-micro);
   font-weight: 600;
   color: #8f8f9c;
   text-transform: uppercase;
@@ -2241,7 +2241,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: var(--ag-v2-font-mono);
   font-size: 11px;
 }
 
@@ -2250,8 +2250,8 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   padding: 8px;
   border-radius: 6px;
   background: #09090b;
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
-  font-size: 10.5px;
+  font-family: var(--ag-v2-font-mono);
+  font-size: var(--ag-fs-micro);
   line-height: 1.45;
   color: #bdbdc8;
   max-height: 164px;
@@ -2301,7 +2301,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: var(--ag-fs-ui);
   font-family: inherit;
   cursor: pointer;
   width: 100%;
@@ -2332,7 +2332,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 
 .st-menu-note {
   padding: 6px 10px;
-  font-size: 11.5px;
+  font-size: var(--ag-fs-caption);
   line-height: 1.55;
   color: var(--st-fg-muted, var(--muted-foreground));
 }
@@ -2346,7 +2346,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 
 .st-model-sec-label {
   padding: 4px 10px 4px;
-  font-size: 10.5px;
+  font-size: var(--ag-fs-micro);
   font-weight: 600;
   letter-spacing: 0.035em;
   color: var(--st-fg-dim, var(--muted-foreground));
@@ -2395,7 +2395,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 }
 
 .st-model-opt-name {
-  font-size: 12.5px;
+  font-size: var(--ag-fs-ui);
   font-weight: 500;
   color: var(--st-fg, var(--foreground));
 }
@@ -2406,7 +2406,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
 }
 
 .st-model-opt-check {
-  font-size: 11.5px;
+  font-size: var(--ag-fs-caption);
   color: var(--st-active-anchor, var(--foreground));
   flex-shrink: 0;
 }
@@ -2425,7 +2425,7 @@ button[data-testid="conversation-row-sidebar"][data-dragging="1"] {
   color: var(--st-fg-dim, var(--muted-foreground));
   height: 28px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--ag-fs-caption);
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;

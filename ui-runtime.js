@@ -7,19 +7,14 @@
   const LEGACY_API_VERSION = 3;
   const CODE_HASH = initialConfig?.codeHash || '';
 
-  for (const k of ['__agTokenHud']) { try { W[k]?.destroy?.(); } catch {} delete W[k]; }
+  try{W.__agTokenHud?.destroy?.();}catch{}delete W.__agTokenHud;
+  try{for(const f of W.__ag_cleanup_fns?.splice?.(0)||[]){try{f?.();}catch{}}for(const k of ['metrics_ro','metrics_route_watcher','i18n_observer','theme_mode_observer']){const p='__ag_'+k;try{const v=W[p];v&&(v.disconnect?.(),typeof v==='number'&&clearInterval(v));delete W[p];}catch{}}for(const id of ['ag-live-metrics-pill','ag-live-metrics-tooltip'])try{D.getElementById(id)?.remove();}catch{}}catch{}
   const existingRuntime = W.__agPrism || W.__agClaudeStyle;
   if (existingRuntime && existingRuntime.version === VERSION && (!CODE_HASH || existingRuntime.codeHash === CODE_HASH)) {
     existingRuntime.refreshConfig(initialConfig);
     return;
   }
-  if (Array.isArray(GT.__agCsCleanups)) {
-    while (GT.__agCsCleanups.length) {
-      const fn = GT.__agCsCleanups.pop();
-      try { typeof fn === 'function' && fn(); } catch {}
-    }
-  }
-  if (W.__agClaudeStyle === W.__agPrism) delete W.__agClaudeStyle;
+  for (const fn of GT.__agCsCleanups?.splice?.(0) || []) { try { fn?.(); } catch {} }
   for (const k of ['__agPrism', '__agClaudeStyle', '__agCsI18n']) {
     try { W[k]?.destroy?.(); } catch {}
     delete W[k];
@@ -132,9 +127,10 @@
   const pickOf = (v, s, d) => (s.split('|').includes(v) ? v : d);
   const normConvRipple = (v) => (v === true || v === 'true' || v === 'on' ? 'medium' : pickOf(v, 'subtle|medium|full', 'off'));
 
+  const PALETTES = 'host|obsidian|warm|iris-md|ember-md|grove-md|ocean-md|t3-chat-md|t3-code-md';
   const normalizeConfigShape = (rawCfg) => {
     const out = { ...(rawCfg || {}) };
-    out.palette = pickOf(out.palette === 'claude' ? 'warm' : out.palette, 'host|obsidian|warm', 'obsidian');
+    out.palette = pickOf(out.palette === 'claude' ? 'warm' : out.palette, PALETTES, 'obsidian');
     out.motionLevel = pickOf(out.motionLevel, 'off|subtle|standard|ultra', 'ultra');
     out.targetFps = pickOf(out.targetFps, '60|120|180|native', '180');
     for (const k of ['telemetryModule', 'effortSliderModule', 'hostLocalization']) out[k] = pickOf(out[k], 'on|off', 'auto');
@@ -284,7 +280,7 @@
   const routeConfigDirtyFlags = (prevCfg, nextCfg, patch) => {
     dirtyFlags.g = true;
     const any = (s) => s.split('|').some((k) => prevCfg[k] !== nextCfg[k] || O.hasOwn(patch, k));
-    if (any('palette|lightPreset|accentTone|ambientIntensity|darkAura|darkAuraStyle|cornerStyle|codeFont|codeLigatures')) dirtyFlags.t = true;
+    if (any('palette|lightPalette|lightPreset|accentTone|ambientIntensity|darkAura|darkAuraStyle|cornerStyle|codeFont|codeLigatures')) dirtyFlags.t = true;
     if (any('accentTone|composerRestyle|placeholderStyle|mascot|smoothCaret|telemetryModule|motionLevel|language')) dirtyFlags.c = true;
     if (any('homeLayout|homeRipple|convRipple|motionLevel|language')) dirtyFlags.r = true;
     if (any('sidebarRestyle|sidebarCompact|sidebarNavFold')) dirtyFlags.s = true;
@@ -355,7 +351,7 @@
     return true;
   };
 
-  const getEffectivePalette = () => pickOf(cfg.palette === 'claude' ? 'warm' : cfg.palette, 'obsidian|warm|host', 'obsidian');
+  const getEffectivePalette = () => { const r = !isDarkTheme() && cfg.lightPalette && cfg.lightPalette !== 'follow' ? cfg.lightPalette : cfg.palette; return pickOf(r === 'claude' ? 'warm' : r, PALETTES, 'obsidian'); };
   const getLightPreset = () => (cfg.lightPreset === 'alabaster' ? 'alabaster' : 'crystal');
   const getMotionLevel = () => pickOf(cfg.motionLevel, 'off|subtle|standard|ultra', 'ultra');
   const getTargetFps = () => pickOf(String(cfg.targetFps || ''), '60|120|180|native', '180');

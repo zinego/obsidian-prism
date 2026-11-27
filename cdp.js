@@ -34,6 +34,7 @@ const DEFAULT_CONFIG = {
   language: 'auto',
   lang: 'auto',
   palette: 'obsidian',
+  lightPalette: 'follow',
   lightPreset: 'crystal',
   darkAuraStyle: 'prism',
   motionLevel: 'ultra',
@@ -82,7 +83,8 @@ const DEFAULT_CONFIG = {
 const VALIDATORS = {
   language: ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'],
   lang: ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'],
-  palette: ['host', 'obsidian', 'warm', 'claude'],
+  palette: ['host', 'obsidian', 'warm', 'claude', 'iris-md', 'ember-md', 'grove-md', 'ocean-md', 't3-chat-md', 't3-code-md'],
+  lightPalette: ['follow', 'host', 'obsidian', 'warm', 'iris-md', 'ember-md', 'grove-md', 'ocean-md', 't3-chat-md', 't3-code-md'],
   lightPreset: ['crystal', 'alabaster'],
   darkAuraStyle: ['prism', 'neon'],
   motionLevel: ['off', 'subtle', 'standard', 'ultra'],
@@ -278,6 +280,9 @@ function reconcileConfigAliases(raw) {
   }
   if (has('palette') && out.palette === 'claude') {
     out.palette = 'warm';
+  }
+  if (has('lightPalette') && out.lightPalette === 'claude') {
+    out.lightPalette = 'warm';
   }
   if (has('mascot') && typeof out.mascot === 'string') {
     const normMascot = normalizeMascotConfigValue(out.mascot);

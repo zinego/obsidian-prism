@@ -1602,7 +1602,8 @@ color = vec4(rgb * a, a);
       const ac = resolveHorizonSpectrumCode(html.getAttribute('data-ag-cs-accent'));
       if (ac) return ac;
       const pal = String(html.getAttribute('data-ag-cs-palette') || '').trim().toLowerCase();
-      if (pal === 'warm' || pal === 'claude') return 1;
+      if (pal === 'warm' || pal === 'claude' || pal === 'ember-md') return 1;
+      if (pal === 'iris-md') return 3;
       if (!dark && String(html.getAttribute('data-ag-cs-light-preset') || '').trim().toLowerCase() === 'alabaster') {
         return 1;
       }

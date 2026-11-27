@@ -1007,9 +1007,11 @@
       const effTone =
         rawTone === 'iris' || rawTone === 'amber' || rawTone === 'mono' || rawTone === 'cobalt'
           ? rawTone
-          : rawPal === 'warm'
+          : rawPal === 'warm' || rawPal === 'ember-md'
             ? 'amber'
-            : 'cobalt';
+            : rawPal === 'iris-md'
+              ? 'iris'
+              : 'cobalt';
       return {
         isDark: raw.isDark !== undefined ? Boolean(raw.isDark) : manualDark,
         lightPreset: raw.lightPreset || 'crystal',
