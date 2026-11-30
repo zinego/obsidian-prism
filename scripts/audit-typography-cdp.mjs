@@ -117,6 +117,85 @@ const AUDIT_EXPRESSION = `(() => {
 
   walk(document, false, null);
 
+  let probe = null;
+  if (styleActive && !isHost) {
+    const host = document.querySelector('[data-markdown-root]') || document.body;
+    if (host) {
+      const wrap = document.createElement('div');
+      wrap.id = '__ag_prism_typo_probe__';
+      wrap.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;pointer-events:none;';
+      wrap.innerHTML =
+        '<pre id="__probe_preview_pre__"><div class="md-code-surface"><div class="min-h-7"><div class="font-sans text-base" id="__probe_minh7_sans__">markdown</div></div><div class="p-3"><div class="bleed-contain font-sans whitespace-normal" id="__probe_bleed__"><ul><li id="__probe_li__"><strong id="__probe_strong__">触发条件：</strong>普通文本<code id="__probe_code__">&lt;= 40</code></li></ul></div></div></div></pre>' +
+        '<div class="font-sans font-semibold" id="__probe_semibold__">Semibold</div>' +
+        '<pre id="__probe_raw_pre__"><div class="p-3"><code id="__probe_raw_code__">const x = 1;</code></div></pre>';
+      try {
+        host.appendChild(wrap);
+        const snap = (el) => {
+          if (!el) return null;
+          const cs = getComputedStyle(el);
+          return {
+            fw: cs.fontWeight,
+            fs: cs.fontSize,
+            lh: cs.lineHeight,
+            ffFirst: firstToken(cs.fontFamily),
+            ff: cs.fontFamily.slice(0, 90),
+          };
+        };
+        const outerEl = document.querySelector('[data-markdown-root]');
+        const minh7El = document.getElementById('__probe_minh7_sans__');
+        const bleedEl = document.getElementById('__probe_bleed__');
+        const liEl = document.getElementById('__probe_li__');
+        const strongEl = document.getElementById('__probe_strong__');
+        const semiboldEl = document.getElementById('__probe_semibold__');
+        const codeEl = document.getElementById('__probe_code__');
+        const rawCodeEl = document.getElementById('__probe_raw_code__');
+
+        probe = {
+          outerRoot: snap(outerEl),
+          minH7Sans: snap(minh7El),
+          bleedContain: snap(bleedEl),
+          bleedLi: snap(liEl),
+          bleedStrong: snap(strongEl),
+          fontSemibold: snap(semiboldEl),
+          bleedCode: snap(codeEl),
+          rawCode: snap(rawCodeEl),
+        };
+
+        const checkNormal = (label, s) => {
+          if (!s) return;
+          if (s.fw !== '400') {
+            violations.push({ type: 'probe-weight-not-400', inShadow: false, shadowHost: null, el: label, fontWeight: s.fw, fontFamily: s.ff, text: label });
+          }
+          if (expectedSansFirst && s.ffFirst !== expectedSansFirst) {
+            violations.push({ type: 'probe-sans-mismatch', inShadow: false, shadowHost: null, el: label, fontWeight: s.fw, fontFamily: s.ff, text: label });
+          }
+        };
+        const checkBold = (label, s) => {
+          if (!s) return;
+          if (!(Number(s.fw) >= 600)) {
+            violations.push({ type: 'probe-bold-squashed', inShadow: false, shadowHost: null, el: label, fontWeight: s.fw, fontFamily: s.ff, text: label });
+          }
+        };
+        const checkMono = (label, s) => {
+          if (!s) return;
+          if (expectedMonoFirst && s.ffFirst !== expectedMonoFirst) {
+            violations.push({ type: 'probe-mono-mismatch', inShadow: false, shadowHost: null, el: label, fontWeight: s.fw, fontFamily: s.ff, text: label });
+          }
+        };
+
+        checkNormal('probe:.min-h-7 .font-sans', probe.minH7Sans);
+        checkNormal('probe:.bleed-contain', probe.bleedContain);
+        checkNormal('probe:.bleed-contain li', probe.bleedLi);
+        checkBold('probe:.bleed-contain strong', probe.bleedStrong);
+        checkBold('probe:.font-sans.font-semibold', probe.fontSemibold);
+        checkMono('probe:.bleed-contain code', probe.bleedCode);
+        checkMono('probe:raw pre code', probe.rawCode);
+      } finally {
+        wrap.remove();
+      }
+    }
+  }
+
   return {
     title: document.title,
     styleActive,
@@ -127,6 +206,7 @@ const AUDIT_EXPRESSION = `(() => {
     expectedMonoFirst,
     scanned,
     shadowRoots,
+    probe,
     violationCount: violations.length,
     violations: violations.slice(0, 40)
   };
@@ -185,6 +265,13 @@ async function main() {
       console.log(
         `[page] "${r.title}" palette=${r.palette || 'none'} theme=${r.theme || 'none'} hole=${r.bodyHole || 'none'} scanned=${r.scanned} shadows=${r.shadowRoots} violations=${r.violationCount}`
       );
+      if (r.probe) {
+        const p = r.probe;
+        const fmt = (s) => (s ? `fw=${s.fw} fs=${s.fs} lh=${s.lh} ff=${s.ffFirst}` : 'null');
+        console.log(
+          `  [probe] outerRoot(${fmt(p.outerRoot)}) | minH7(${fmt(p.minH7Sans)}) | bleed(${fmt(p.bleedContain)}) | li(${fmt(p.bleedLi)}) | strong(${fmt(p.bleedStrong)}) | semibold(${fmt(p.fontSemibold)}) | bleedCode(${fmt(p.bleedCode)}) | rawCode(${fmt(p.rawCode)})`
+        );
+      }
       for (const v of r.violations) {
         const where = v.inShadow ? `shadow(${v.shadowHost}) ` : '';
         console.log(`  - [${v.type}] ${where}${v.el} | ff=${v.fontFamily}${v.fontWeight ? ` | fw=${v.fontWeight}` : ''} | "${v.text}"`);

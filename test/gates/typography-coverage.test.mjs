@@ -55,6 +55,11 @@ test('style.css protects compound <pre> inner Preview and UI controls from monos
   );
   assert.match(
     css,
+    /\[data-markdown-root\],\[data-testid="planner-response-text"\],\[data-testid="agent-response"\],\[data-testid="artifact-view"\],pre \.bleed-contain\)\{--text-base:14px;font-size:14px!important;line-height:1\.72!important;/,
+    '<pre> inner Preview (.bleed-contain) must share [data-markdown-root] font-size (14px) and line-height (1.72)'
+  );
+  assert.match(
+    css,
     /\[data-markdown-root\],\[data-testid="planner-response-text"\],\[data-testid="agent-response"\],\[data-testid="artifact-view"\],pre \.bleed-contain/,
     'Markdown Preview inside <pre> must share prose typography rules with [data-markdown-root]'
   );
@@ -102,6 +107,18 @@ test('Shadow DOM widgets and omni-client UI controls use theme --font-sans inste
     omniClient,
     /\.ag-omni-btn,\.ag-omni-mermaid-zoom-btn,\.ag-omni-inline-svg-zoom,\.ag-omni-aux-bar,\.ag-omni-sandbox-badge\{font-family:var\(--font-sans/,
     'omni-client.js UI controls must explicitly set font-family:var(--font-sans...)'
+  );
+
+  const pulseVialBridge = readText('pulse-vial-bridge.js');
+  assert.doesNotMatch(
+    pulseVialBridge,
+    /mui:Inter\b/,
+    'pulse-vial-bridge.js --ui must not hardcode Inter'
+  );
+  assert.match(
+    pulseVialBridge,
+    /mui:DfZt-sans,/,
+    'pulse-vial-bridge.js --ui must prioritize var(--font-sans, ...)'
   );
 });
 
