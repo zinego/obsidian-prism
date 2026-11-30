@@ -1730,6 +1730,122 @@ test('pointermove takes 0-rAF fast path over non-highlighted DOM, ignores [role=
   client.destroy();
 });
 
+test('renders inline SVG preview card for standalone Markdown .svg pill (double-encoded CJK path), skips prose mentions, and cleans up on destroy()', async () => {
+  const env = createFakeDomEnvironment({ enableCssHighlights: true });
+  const { window, document } = env;
+  const host = mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+  window.__agPrismOmniServerMeta = {
+    baseUrl: 'http://127.0.0.1:48123',
+    token: 'tok_svg',
+    port: 48123,
+  };
+
+  // Aux-like host containing markdown-root to ensure ag-omni-aux-switcher is NOT triggered
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const auxShell = document.createElement('div');
+  auxShell.className = 'relative h-full w-full';
+  const mdRoot = document.createElement('div');
+  mdRoot.setAttribute('data-markdown-root', '');
+  mdRoot.className = 'markdown-body';
+
+  // 1) Standalone Markdown embed: div.px-4.py-2 > bdi.context-scope-mention > button.inline-pill
+  const standaloneWrap = document.createElement('div');
+  standaloneWrap.className = 'px-4 py-2';
+  const bdi1 = document.createElement('bdi');
+  bdi1.className = 'context-scope-mention';
+  const btn1 = document.createElement('button');
+  btn1.className = 'inline-pill';
+  btn1.setAttribute('title', '/Users/demo/assets/%E5%AE%B9%E7%81%BE/03-evolution-02-phase1.svg');
+  btn1.setAttribute('data-uri', 'file:///Users/demo/assets/%25E5%25AE%25B9%25E7%2581%25BE/03-evolution-02-phase1.svg');
+  const label1 = document.createElement('span');
+  label1.textContent = '容灾 Agent 第一阶段演进目标';
+  btn1.appendChild(label1);
+  bdi1.appendChild(btn1);
+  standaloneWrap.appendChild(bdi1);
+  mdRoot.appendChild(standaloneWrap);
+
+  // 2) Inline prose mentions in <p> and <li> must NOT be converted
+  const para = document.createElement('p');
+  para.appendChild(document.createTextNode('See diagram '));
+  const bdi2 = document.createElement('bdi');
+  bdi2.className = 'context-scope-mention';
+  const btn2 = document.createElement('button');
+  btn2.className = 'inline-pill';
+  btn2.setAttribute('data-uri', 'file:///Users/demo/assets/inline-in-p.svg');
+  btn2.textContent = 'inline-in-p.svg';
+  bdi2.appendChild(btn2);
+  para.appendChild(bdi2);
+  para.appendChild(document.createTextNode(' for details.'));
+  mdRoot.appendChild(para);
+
+  const listItem = document.createElement('li');
+  listItem.appendChild(document.createTextNode('Item: '));
+  const bdi3 = document.createElement('bdi');
+  bdi3.className = 'context-scope-mention';
+  const btn3 = document.createElement('button');
+  btn3.className = 'inline-pill';
+  btn3.setAttribute('data-file-uri', 'file:///Users/demo/assets/inline-in-li.svg');
+  btn3.textContent = 'inline-in-li.svg';
+  bdi3.appendChild(btn3);
+  listItem.appendChild(bdi3);
+  mdRoot.appendChild(listItem);
+
+  auxShell.appendChild(mdRoot);
+  auxSplit.appendChild(auxShell);
+  document.body.appendChild(auxSplit);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync({ omniModule: 'on', linkTarget: 'builtin' });
+  await new Promise((r) => setTimeout(r, 10));
+
+  const cards = mdRoot.querySelectorAll('[data-testid="ag-omni-inline-svg"]');
+  assert.equal(cards.length, 1, 'Only standalone Markdown SVG pill must be decorated');
+  assert.equal(standaloneWrap.children[0], cards[0], 'Preview card must be inserted before <bdi>');
+  assert.equal(standaloneWrap.children[1], bdi1, 'Original <bdi> must remain intact after card');
+  assert.equal(para.querySelectorAll('[data-testid="ag-omni-inline-svg"]').length, 0, '<p> inline mention must not be decorated');
+  assert.equal(listItem.querySelectorAll('[data-testid="ag-omni-inline-svg"]').length, 0, '<li> inline mention must not be decorated');
+  assert.equal(document.querySelectorAll('[data-testid="ag-omni-aux-switcher"]').length, 0, 'Must not trigger ag-omni-aux-switcher');
+
+  const img = cards[0].querySelector('img.ag-omni-inline-svg-img');
+  assert.ok(img, 'Preview card must contain img.ag-omni-inline-svg-img');
+  const expectedPath = '/Users/demo/assets/容灾/03-evolution-02-phase1.svg';
+  assert.equal(
+    img.src,
+    `http://127.0.0.1:48123/stream?token=tok_svg&path=${encodeURIComponent(expectedPath)}`,
+    'img.src must point to /stream with decoded Chinese path'
+  );
+  assert.equal(img.alt, '容灾 Agent 第一阶段演进目标');
+
+  // Clicking zoom button opens workbench tab with kind=svg
+  const zoomBtn = cards[0].querySelector('.ag-omni-inline-svg-zoom');
+  assert.ok(zoomBtn, 'Preview card must contain hover zoom button');
+  zoomBtn.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const paneTabs = host.state.sidePanelV2.conversationPanes[host.cascadeId].tabs;
+  assert.equal(paneTabs.length, 1);
+  const svgInputs = JSON.parse(paneTabs[0].content.customView.serializedInputs);
+  assert.match(svgInputs.initialUrl, /\/viewer\?.*kind=svg/);
+  assert.ok(svgInputs.initialUrl.includes(encodeURIComponent(expectedPath)));
+
+  // React reuse: changing data-uri on same pill updates img.src without duplicating card
+  btn1.setAttribute('title', '/Users/demo/assets/phase2.svg');
+  btn1.setAttribute('data-uri', 'file:///Users/demo/assets/phase2.svg');
+  client._scanRoot(mdRoot);
+  assert.equal(mdRoot.querySelectorAll('[data-testid="ag-omni-inline-svg"]').length, 1);
+  assert.equal(
+    img.src,
+    `http://127.0.0.1:48123/stream?token=tok_svg&path=${encodeURIComponent('/Users/demo/assets/phase2.svg')}`
+  );
+
+  // destroy() removes card and attributes cleanly
+  client.destroy();
+  assert.equal(document.querySelectorAll('[data-testid="ag-omni-inline-svg"]').length, 0, 'destroy() must remove inline SVG cards');
+  assert.equal(standaloneWrap.hasAttribute('data-omni-inline-svg'), false, 'destroy() must remove data-omni-inline-svg');
+  assert.equal(standaloneWrap.children.length, 1);
+  assert.equal(standaloneWrap.children[0], bdi1);
+});
+
 // ── 7. CSS Token Alignment, Zero Legacy Dock Residue, vm.Script & Bundle Budget ─
 test('omni-client.js has zero persist:ag-prism-omni or custom dock creation, aligns style.css tokens, passes vm.Script + buildOmniClientExpression', () => {
   const clientCode = fs.readFileSync(CLIENT_PATH, 'utf8');

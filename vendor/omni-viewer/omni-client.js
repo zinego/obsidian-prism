@@ -101,6 +101,14 @@
     '[data-omni-scan="true"]',
   ].join(', ');
 
+  const MARKDOWN_PREVIEW_ROOT_SELECTOR = [
+    '[data-markdown-root]',
+    '[data-testid="commentable-content"]',
+    '.markdown-body',
+    '.rendered-markdown',
+    '[data-testid="artifact-view"]',
+  ].join(', ');
+
   const STATIC_EXCLUDED_SELECTOR = [
     'pre', 'code', 'a', 'button', 'svg',
     '[contenteditable="true"]',
@@ -693,7 +701,7 @@
     '.ag-omni-autolink{cursor:pointer;color:var(--link,var(--ag-cs-accent,var(--primary,#669DF6)));text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--ag-cs-accent,var(--primary,#669DF6)) 44%,transparent);text-underline-offset:3px;border-radius:var(--ag-cs-r-sm,4px);transition:color .12s ease,background-color .12s ease,text-decoration-color .12s ease}',
     '.ag-omni-autolink[data-omni-path]{font-family:var(--ag-cs-mono-stack,var(--font-mono,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace));font-size:.92em;padding:0 3px;background:color-mix(in srgb,var(--ag-cs-accent,var(--primary,#669DF6)) 9%,transparent);text-decoration:none;border:1px solid color-mix(in srgb,var(--ag-cs-accent,var(--primary,#669DF6)) 22%,transparent)}',
     '.ag-omni-autolink:hover{background:color-mix(in srgb,var(--ag-cs-accent,var(--primary,#669DF6)) 16%,transparent);text-decoration-color:var(--ag-cs-accent,var(--primary,#669DF6))}',
-    'html[data-ag-cs-motion="off"] .ag-omni-autolink,html[data-ag-cs-motion="off"] .ag-omni-menu,html[data-ag-cs-motion="off"] .ag-omni-mermaid-zoom-btn{transition:none!important;animation:none!important}',
+    'html[data-ag-cs-motion="off"] .ag-omni-autolink,html[data-ag-cs-motion="off"] .ag-omni-menu,html[data-ag-cs-motion="off"] .ag-omni-mermaid-zoom-btn,html[data-ag-cs-motion="off"] .ag-omni-inline-svg-zoom{transition:none!important;animation:none!important}',
     '.ag-omni-menu{position:fixed;z-index:2147483640;min-width:208px;max-width:300px;padding:5px;border-radius:var(--ag-cs-r-lg,10px);background:var(--ag-cs-popover-bg,var(--card,rgba(23,24,30,.95)));color:var(--foreground,#F2F2F5);border:1px solid var(--ag-cs-border-2,var(--card-border,rgba(255,255,255,.12)));box-shadow:var(--ag-cs-surface-sh,0 14px 36px rgba(0,0,0,.38));backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);font-family:var(--font-sans,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);font-size:13px;line-height:1.35;user-select:none;outline:none}',
     '.ag-omni-menu-header{padding:4px 8px 5px;font-size:11px;color:var(--muted-foreground,rgba(148,163,184,.85));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.14)));margin-bottom:4px;font-family:var(--ag-cs-mono-stack,var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace))}',
     '.ag-omni-menu-sep{height:1px;margin:4px;background:var(--ag-cs-border-1,var(--border,rgba(148,163,184,.15)))}',
@@ -707,6 +715,11 @@
     '.ag-omni-mermaid-zoom-btn{position:absolute;top:6px;right:6px;z-index:3;height:24px;padding:0 7px;border-radius:var(--ag-cs-r-sm,4px);border:1px solid var(--ag-cs-border-2,rgba(148,163,184,.22));background:var(--ag-cs-popover-bg,var(--card,rgba(20,23,30,.88)));color:var(--foreground,#e2e8f0);font-size:11px;cursor:pointer;opacity:0;transition:opacity .14s ease,background-color .14s ease}',
     '[data-omni-mermaid-box]:hover>.ag-omni-mermaid-zoom-btn,.ag-omni-mermaid-zoom-btn:focus-visible{opacity:.92}',
     '.ag-omni-mermaid-zoom-btn:hover{opacity:1!important;background:color-mix(in srgb,var(--ag-cs-accent,var(--primary,#669DF6)) 18%,var(--card,#1e293b))}',
+    '.ag-omni-inline-svg-card{position:relative;margin:0 0 8px;padding:12px;border-radius:10px;border:1px solid var(--ag-cs-border-2,var(--border,rgba(148,163,184,.22)));background:#fff;overflow:hidden}',
+    '.ag-omni-inline-svg-img{display:block;max-width:100%;height:auto;margin:0 auto;cursor:zoom-in}',
+    '.ag-omni-inline-svg-zoom{position:absolute;top:8px;right:8px;z-index:3;height:24px;padding:0 7px;border-radius:var(--ag-cs-r-sm,4px);border:1px solid var(--ag-cs-border-2,rgba(148,163,184,.22));background:var(--ag-cs-popover-bg,var(--card,rgba(20,23,30,.88)));color:var(--foreground,#e2e8f0);font-size:11px;cursor:pointer;opacity:0;transition:opacity .14s ease,background-color .14s ease}',
+    '.ag-omni-inline-svg-card:hover>.ag-omni-inline-svg-zoom,.ag-omni-inline-svg-zoom:focus-visible{opacity:.92}',
+    '.ag-omni-inline-svg-zoom:hover{opacity:1!important;background:color-mix(in srgb,var(--ag-cs-accent,var(--primary,#669DF6)) 18%,var(--card,#1e293b))}',
     '.ag-omni-aux-bar{display:flex;align-items:center;gap:6px;padding:4px 10px;border-bottom:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.16)));background:var(--ag-cs-tonal-2,var(--card,var(--ag-cs-panel-bg,rgba(20,23,30,.9))));font-size:12px;flex-shrink:0}',
     '.ag-omni-sandbox-badge{margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.2)));background:var(--ag-cs-tonal-1,rgba(255,255,255,.04));color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));font-size:11px;font-weight:500;letter-spacing:.01em;line-height:1;white-space:nowrap;user-select:none;opacity:.86}',
     '.ag-omni-aux-overlay{width:100%;flex:1 1 0%;min-height:360px;border:0;display:block;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));opacity:0;transition:opacity 140ms ease}',
@@ -730,6 +743,7 @@
     const processedTextNodes = new WeakSet();
     const createdAutolinks = new Set();
     const decoratedMermaidBoxes = new Set();
+    const decoratedInlineSvgWrappers = new Set();
     const mountedAuxSwitches = new Set();
 
     // Zero-DOM-mutation CSS Custom Highlight API state
@@ -1460,6 +1474,12 @@
       return `${meta.baseUrl}/viewer?${params.join('&')}${hash}`;
     }
 
+    function buildStreamUrl(meta, filePath) {
+      if (!meta || !meta.baseUrl || !meta.token || !filePath) return '';
+      const base = String(meta.baseUrl).replace(/\/+$/, '');
+      return `${base}/stream?token=${encodeURIComponent(meta.token)}&path=${encodeURIComponent(filePath)}`;
+    }
+
     function buildSyncPayload(sessionOverride) {
       const vs = readVisualState();
       return {
@@ -1498,6 +1518,13 @@
         if (btn) {
           btn.textContent = `⤢ ${s.omniZoomDiagram}`;
           btn.title = s.omniZoomDiagram;
+        }
+      }
+      for (const wrapper of decoratedInlineSvgWrappers) {
+        const zoomBtn = wrapper.querySelector?.('.ag-omni-inline-svg-zoom');
+        if (zoomBtn) {
+          zoomBtn.textContent = `⤢ ${s.omniZoomDiagram}`;
+          zoomBtn.title = s.omniZoomDiagram;
         }
       }
     }
@@ -2174,6 +2201,11 @@
           if (!el || el.isConnected === false) decoratedMermaidBoxes.delete(el);
         }
       }
+      if (decoratedInlineSvgWrappers.size > 0) {
+        for (const el of decoratedInlineSvgWrappers) {
+          if (!el || el.isConnected === false) decoratedInlineSvgWrappers.delete(el);
+        }
+      }
       if (openedNativeTabs.length > 128) {
         openedNativeTabs.splice(0, openedNativeTabs.length - 128);
       }
@@ -2367,6 +2399,162 @@
 
         box.appendChild(btn);
         decoratedMermaidBoxes.add(box);
+      }
+    }
+
+    function decodeSvgPillCandidate(raw) {
+      if (!raw) return '';
+      let fp = parseFileUriToPath(raw).filePath;
+      if (!fp) return '';
+      if (/%[0-9A-Fa-f]{2}/.test(fp)) {
+        try { fp = decodeURIComponent(fp); } catch (_) {}
+      }
+      return fp;
+    }
+
+    function resolveMarkdownSvgPillPath(btn) {
+      if (!btn || typeof btn.getAttribute !== 'function') return '';
+      const titleRaw = btn.getAttribute('title') || '';
+      const titlePath = decodeSvgPillCandidate(titleRaw);
+      const isAbs = (p) => /^(\/|[A-Za-z]:[\\/])/.test(p);
+      for (const attr of ['data-uri', 'data-file-uri', 'data-active-file-uri', 'title']) {
+        const raw = btn.getAttribute(attr);
+        if (!raw) continue;
+        const fp = decodeSvgPillCandidate(raw);
+        if (fp && getFileExt(fp) === 'svg') {
+          if (
+            /%[0-9A-Fa-f]{2}/.test(fp) &&
+            titlePath &&
+            isAbs(titlePath) &&
+            getFileExt(titlePath) === 'svg' &&
+            !/%[0-9A-Fa-f]{2}/.test(titlePath)
+          ) {
+            return titlePath;
+          }
+          return fp;
+        }
+      }
+      return '';
+    }
+
+    function isStandaloneSvgWrapper(wrapper, bdi) {
+      if (!wrapper || wrapper.tagName !== 'DIV' || !bdi || bdi.tagName !== 'BDI') return false;
+      for (const ch of Array.from(wrapper.childNodes || [])) {
+        if (ch === bdi) continue;
+        if (ch.nodeType === 3) {
+          if (String(ch.nodeValue || '').trim() !== '') return false;
+        } else if (ch.nodeType === 1) {
+          if (ch.getAttribute?.('data-ag-prism-omni-owned') === '1') continue;
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function setInlineSvgCardSrc(card, img, filePath) {
+      if (!card || !img || !filePath) return;
+      if (serverMeta?.baseUrl && serverMeta?.token) {
+        const url = buildStreamUrl(serverMeta, filePath);
+        if (url) img.src = url;
+        return;
+      }
+      void ensureServerMeta().then((meta) => {
+        if (!meta || !card.isConnected || card.__agOmniSvgPath !== filePath) return;
+        const url = buildStreamUrl(meta, filePath);
+        if (url) img.src = url;
+      });
+    }
+
+    function decorateMarkdownInlineSvgs(scopeEl) {
+      if (!D || !scopeEl) return;
+      let roots = [];
+      if (findClosest(scopeEl, MARKDOWN_PREVIEW_ROOT_SELECTOR)) {
+        roots = [scopeEl];
+      } else if (typeof scopeEl.querySelectorAll === 'function') {
+        roots = Array.from(scopeEl.querySelectorAll(MARKDOWN_PREVIEW_ROOT_SELECTOR));
+      }
+      if (!roots.length) return;
+
+      const pillSelector = [
+        'bdi.context-scope-mention > button[data-uri]',
+        'bdi.context-scope-mention > button[data-file-uri]',
+        'bdi.context-scope-mention > button[data-active-file-uri]',
+      ].join(', ');
+
+      for (const root of roots) {
+        if (!root || typeof root.querySelectorAll !== 'function') continue;
+        for (const btn of root.querySelectorAll(pillSelector)) {
+          const bdi = btn.parentElement;
+          const wrapper = bdi?.parentElement;
+          if (!isStandaloneSvgWrapper(wrapper, bdi)) continue;
+          const filePath = resolveMarkdownSvgPillPath(btn);
+          if (!filePath) continue;
+
+          const label = (btn.textContent || '').trim() || getBaseName(filePath);
+          const existingCard = Array.from(wrapper.children || []).find(
+            (ch) => ch.getAttribute?.('data-testid') === 'ag-omni-inline-svg'
+          );
+          if (wrapper.getAttribute?.('data-omni-inline-svg') === '1') {
+            if (wrapper.getAttribute?.('data-omni-svg-path') === filePath) continue;
+            wrapper.setAttribute('data-omni-svg-path', filePath);
+            if (existingCard) {
+              existingCard.__agOmniSvgPath = filePath;
+              existingCard.__agOmniSvgTitle = label;
+              const existingImg = existingCard.querySelector?.('.ag-omni-inline-svg-img');
+              if (existingImg) {
+                existingImg.alt = label;
+                setInlineSvgCardSrc(existingCard, existingImg, filePath);
+              }
+              continue;
+            }
+          }
+
+          const card = markNoTranslate(D.createElement('div'));
+          card.className = 'ag-omni-inline-svg-card';
+          card.setAttribute('data-testid', 'ag-omni-inline-svg');
+          card.setAttribute('data-ag-prism-omni-owned', '1');
+          card.__agOmniSvgPath = filePath;
+          card.__agOmniSvgTitle = label;
+
+          const img = D.createElement('img');
+          img.className = 'ag-omni-inline-svg-img';
+          img.alt = label;
+          img.setAttribute('loading', 'lazy');
+          img.setAttribute('decoding', 'async');
+          img.setAttribute('draggable', 'false');
+
+          const openSvg = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            void openFile(card.__agOmniSvgPath, {
+              mode: 'workbench',
+              kind: 'svg',
+              title: card.__agOmniSvgTitle,
+            });
+          };
+          img.addEventListener('click', openSvg);
+          img.addEventListener('error', () => {
+            try { card.remove?.(); } catch (_) {}
+          });
+
+          const zoomBtn = markNoTranslate(D.createElement('button'));
+          zoomBtn.type = 'button';
+          zoomBtn.className = 'ag-omni-inline-svg-zoom';
+          zoomBtn.setAttribute('data-ag-prism-omni-owned', '1');
+          const s = getStrings();
+          zoomBtn.textContent = `⤢ ${s.omniZoomDiagram}`;
+          zoomBtn.title = s.omniZoomDiagram;
+          zoomBtn.addEventListener('click', openSvg);
+
+          card.appendChild(img);
+          card.appendChild(zoomBtn);
+          wrapper.insertBefore(card, bdi);
+          wrapper.setAttribute('data-omni-inline-svg', '1');
+          wrapper.setAttribute('data-omni-svg-path', filePath);
+          decoratedInlineSvgWrappers.add(wrapper);
+
+          setInlineSvgCardSrc(card, img, filePath);
+        }
       }
     }
 
@@ -2895,6 +3083,7 @@
         }
       }
       decorateMermaidContainers(root);
+      decorateMarkdownInlineSvgs(root);
       decorateAuxUnsupportedViews(root);
     }
 
@@ -3020,6 +3209,7 @@
             }
           }
           decorateMermaidContainers(r);
+          decorateMarkdownInlineSvgs(r);
           if (!findClosest(r, '[data-testid="conversation-view"]')) {
             const auxRoot = !scannedAuxSplit && (findClosest(r, '[data-testid="aux-pane-split"]') || r.querySelector?.('[data-testid="aux-pane-split"]'));
             if (auxRoot) {
@@ -3105,6 +3295,14 @@
         unmountSingleAuxSwitch(rec);
       }
       mountedAuxSwitches.clear();
+
+      // 5. Remove inline Markdown SVG preview cards
+      for (const wrapper of Array.from(decoratedInlineSvgWrappers)) {
+        wrapper.querySelectorAll?.('[data-testid="ag-omni-inline-svg"]').forEach((c) => c.remove());
+        wrapper.removeAttribute?.('data-omni-inline-svg');
+        wrapper.removeAttribute?.('data-omni-svg-path');
+      }
+      decoratedInlineSvgWrappers.clear();
     }
 
     function ensureRootAttrObserver() {
