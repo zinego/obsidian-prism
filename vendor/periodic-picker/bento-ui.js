@@ -369,7 +369,7 @@
       '#ag-prism-periodic-picker-root{',
       'position:fixed;inset:0;z-index:2147483640;display:flex;flex-direction:column;align-items:center;justify-content:center;',
       'gap:8px;padding:10px 12px;box-sizing:border-box;overflow:hidden;isolation:isolate;contain:layout style paint;',
-      'font-family:var(--font-sans,"Inter","SF Pro Display","Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif);',
+      'font-family:var(--font-sans,"SF Pro Display","Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif);',
       '--pp-ambient-mul:1;',
       '--ag-pp-model-accent:#3B82F6;--ag-pp-model-secondary:#67E8F9;--ag-pp-model-grad:linear-gradient(90deg,#3B82F6 0%,#67E8F9 100%);--ag-pp-model-glow:rgba(59,130,246,0.32);',
       '--pp-elem-halo:rgba(226,232,240,0.02);--pp-elem-ring:rgba(226,232,240,0.24);',
