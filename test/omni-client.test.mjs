@@ -1406,6 +1406,226 @@ test('auto-previews normal .html/.htm/.svg in aux-pane-split without error banne
   client.destroy();
 });
 
+test('does not hijack .md preview with embedded .svg inside .markdown-body (with .md fiber or no direct attr)', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  document.body.appendChild(auxSplit);
+
+  // Case A: outer shell has .md fiber, inner .markdown-body contains embedded .svg with data-file-uri
+  const mdFiberShell = document.createElement('div');
+  mdFiberShell.className = 'relative h-full w-full';
+  mdFiberShell.__reactFiber$host = { return: { memoizedProps: { fileUri: 'file:///projects/demo/docs/plan.md' } } };
+  const mdBodyA = document.createElement('div');
+  mdBodyA.className = 'markdown-body';
+  const imgA = document.createElement('img');
+  imgA.setAttribute('data-file-uri', 'file:///projects/demo/assets/01-solution-fishbone.svg');
+  mdBodyA.appendChild(imgA);
+  mdFiberShell.appendChild(mdBodyA);
+  auxSplit.appendChild(mdFiberShell);
+
+  // Case B: outer shell has NO direct attr and NO fiber, inner .markdown-body contains embedded .svg with data-uri
+  const mdNoAttrShell = document.createElement('div');
+  mdNoAttrShell.className = 'relative h-full w-full';
+  const mdBodyB = document.createElement('div');
+  mdBodyB.className = 'markdown-body';
+  const linkB = document.createElement('a');
+  linkB.setAttribute('data-uri', 'file:///projects/demo/assets/02-arch.svg');
+  mdBodyB.appendChild(linkB);
+  mdNoAttrShell.appendChild(mdBodyB);
+  auxSplit.appendChild(mdNoAttrShell);
+
+  // Case C: outer shell has NO attr/fiber and NO .markdown-body class, but has commentable-content + markdown-frontmatter + embedded .svg
+  const fmShell = document.createElement('div');
+  fmShell.className = 'relative h-full w-full';
+  const cc = document.createElement('div');
+  cc.setAttribute('data-testid', 'commentable-content');
+  const fm = document.createElement('div');
+  fm.setAttribute('data-testid', 'markdown-frontmatter');
+  const fmSvg = document.createElement('img');
+  fmSvg.setAttribute('data-file-uri', 'file:///projects/demo/assets/03-frontmatter.svg');
+  cc.appendChild(fm);
+  cc.appendChild(fmSvg);
+  fmShell.appendChild(cc);
+  auxSplit.appendChild(fmShell);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46600', token: 'tok_md_svg' });
+  await flushMicrotasks();
+
+  assert.equal(mdFiberShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'md fiber shell must not mount switcher');
+  assert.equal(mdFiberShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'md fiber shell must not mount iframe');
+  assert.equal(mdNoAttrShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'md shell without attr must not mount switcher');
+  assert.equal(mdNoAttrShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'md shell without attr must not mount iframe');
+  assert.equal(fmShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'markdown-frontmatter shell must not mount switcher');
+  assert.equal(fmShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'markdown-frontmatter shell must not mount iframe');
+
+  client.destroy();
+});
+
+test('does not hijack .md preview with native Preview | Raw bar above inner .relative.h-full.w-full and nested .svg shell', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  document.body.appendChild(auxSplit);
+
+  const paneContainer = document.createElement('div');
+  const nativeBar = document.createElement('div');
+  const previewTab = document.createElement('button');
+  previewTab.textContent = 'Preview';
+  const rawTab = document.createElement('button');
+  rawTab.textContent = 'Raw';
+  nativeBar.appendChild(previewTab);
+  nativeBar.appendChild(rawTab);
+  paneContainer.appendChild(nativeBar);
+
+  const innerShell = document.createElement('div');
+  innerShell.className = 'relative h-full w-full';
+  const nestedSvgShell = document.createElement('div');
+  nestedSvgShell.className = 'relative h-full w-full';
+  const svgEmbed = document.createElement('div');
+  svgEmbed.setAttribute('data-file-uri', 'file:///projects/demo/assets/01-solution-fishbone.svg');
+  nestedSvgShell.appendChild(svgEmbed);
+  innerShell.appendChild(nestedSvgShell);
+  paneContainer.appendChild(innerShell);
+  auxSplit.appendChild(paneContainer);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46600', token: 'tok_md_bar' });
+  await flushMicrotasks();
+
+  assert.equal(paneContainer.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'Native Preview|Raw pane must not mount switcher');
+  assert.equal(paneContainer.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'Native Preview|Raw pane must not auto-activate iframe');
+
+  client.destroy();
+});
+
+test('unmounts existing mounted .svg aux switch and restores host children when transitioning to a Markdown preview', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  document.body.appendChild(auxSplit);
+
+  const fileShell = document.createElement('div');
+  fileShell.className = 'relative h-full w-full';
+  const fiberState = {
+    memoizedProps: {
+      fileUri: 'file:///projects/demo/icons/diagram.svg',
+      tabId: 'file__svg_transition',
+    },
+  };
+  fileShell.__reactFiber$host = { return: fiberState };
+  const contentBox = document.createElement('div');
+  contentBox.className = 'native-pane-content';
+  contentBox.textContent = '<svg></svg>';
+  fileShell.appendChild(contentBox);
+  auxSplit.appendChild(fileShell);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46600', token: 'tok_svg_to_md' });
+  await flushMicrotasks();
+
+  assert.ok(fileShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), 'Standalone .svg must mount switcher first');
+  assert.ok(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), 'Standalone .svg must auto-activate iframe');
+  assert.equal(contentBox.style.display, 'none', 'Native content must be hidden while .svg preview is active');
+
+  // Transition the same mounted shell to a Markdown preview (even without ownRef on .md)
+  delete fiberState.memoizedProps.fileUri;
+  delete fiberState.memoizedProps.tabId;
+  contentBox.className = 'markdown-body';
+  contentBox.textContent = '';
+  const embeddedImg = document.createElement('img');
+  embeddedImg.setAttribute('data-file-uri', 'file:///projects/demo/assets/embedded.svg');
+  contentBox.appendChild(embeddedImg);
+
+  await new Promise((r) => setTimeout(r, 90));
+  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), null, 'Transitioning to .md preview must unmount aux bar');
+  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'Transitioning to .md preview must unmount iframe');
+  assert.equal(contentBox.style.display, '', 'Host children must be restored after transitioning to .md preview');
+
+  client.destroy();
+});
+
+test('still auto-previews standalone .svg/.html with native Preview|Raw bar, .prose wrapper, or structural <a data-uri>', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  document.body.appendChild(auxSplit);
+
+  // 1) Standalone .svg with ownRef + native Preview|Raw bar + .prose wrapper
+  const svgPane = document.createElement('div');
+  const nativeBar = document.createElement('div');
+  const btnPreview = document.createElement('button');
+  btnPreview.textContent = 'Preview';
+  const btnRaw = document.createElement('button');
+  btnRaw.textContent = 'Raw';
+  nativeBar.appendChild(btnPreview);
+  nativeBar.appendChild(btnRaw);
+  svgPane.appendChild(nativeBar);
+
+  const proseWrap = document.createElement('div');
+  proseWrap.className = 'prose';
+  const svgShell = document.createElement('div');
+  svgShell.className = 'relative h-full w-full';
+  svgShell.__reactFiber$host = { return: { memoizedProps: { fileUri: 'file:///projects/demo/icons/standalone.svg' } } };
+  svgShell.appendChild(document.createElement('div'));
+  proseWrap.appendChild(svgShell);
+  svgPane.appendChild(proseWrap);
+  auxSplit.appendChild(svgPane);
+
+  // 2) Standalone .html with direct data-file-uri + native Preview|Raw bar
+  const htmlPane = document.createElement('div');
+  const htmlBar = document.createElement('div');
+  const htmlPreview = document.createElement('button');
+  htmlPreview.textContent = '预览';
+  const htmlRaw = document.createElement('button');
+  htmlRaw.textContent = '原始内容';
+  htmlBar.appendChild(htmlPreview);
+  htmlBar.appendChild(htmlRaw);
+  htmlPane.appendChild(htmlBar);
+
+  const htmlShell = document.createElement('div');
+  htmlShell.className = 'relative h-full w-full';
+  htmlShell.setAttribute('data-file-uri', 'file:///projects/demo/preview/widget.html');
+  htmlShell.appendChild(document.createElement('div'));
+  htmlPane.appendChild(htmlShell);
+  auxSplit.appendChild(htmlPane);
+
+  // 3) Standalone non-markdown view with structural <a data-uri="file:///.../page.html">
+  const linkShell = document.createElement('div');
+  linkShell.className = 'relative h-full w-full';
+  const structuralLink = document.createElement('a');
+  structuralLink.setAttribute('data-uri', 'file:///projects/demo/docs/page.html');
+  structuralLink.textContent = 'page.html';
+  linkShell.appendChild(structuralLink);
+  auxSplit.appendChild(linkShell);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46600', token: 'tok_compat' });
+  await flushMicrotasks();
+
+  assert.ok(svgShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), 'Standalone .svg with ownRef + Preview|Raw + .prose must still mount switcher');
+  assert.ok(svgShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), 'Standalone .svg with ownRef + Preview|Raw + .prose must still auto-activate iframe');
+  assert.ok(htmlShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), 'Standalone .html with ownRef + localized Preview|Raw must still mount switcher');
+  assert.ok(htmlShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), 'Standalone .html with ownRef + localized Preview|Raw must still auto-activate iframe');
+  assert.ok(linkShell.querySelector('[data-testid="ag-omni-aux-switcher"]'), 'Standalone non-markdown shell with structural <a data-uri> must still mount switcher');
+  assert.ok(linkShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), 'Standalone non-markdown shell with structural <a data-uri> must still auto-activate iframe');
+
+  client.destroy();
+});
+
 // ── 6b. 0-rAF Pointer Fast Path, Dialog/Mascot Mutation Filtering & Streaming Debounce ─
 test('pointermove takes 0-rAF fast path over non-highlighted DOM, ignores [role="dialog"] unless [data-omni-scan], and routes childList TextNodes to CSS.highlights', async () => {
   const env = createFakeDomEnvironment({ enableCssHighlights: true });

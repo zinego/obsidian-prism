@@ -143,6 +143,42 @@
     '[data-omni-aux-file]',
   ].join(', ');
 
+  const AUX_STRONG_MARKDOWN_SELECTOR = [
+    '.markdown-body',
+    '.rendered-markdown',
+    '.chat-markdown-message',
+    '[data-testid="artifact-view"]',
+    '[data-testid="markdown-frontmatter"]',
+  ].join(', ');
+
+  const AUX_MARKDOWN_PREVIEW_SELECTOR = [
+    AUX_STRONG_MARKDOWN_SELECTOR,
+    '.prose',
+  ].join(', ');
+
+  const AUX_EMBEDDED_DESCENDANT_SELECTOR = [
+    AUX_MARKDOWN_PREVIEW_SELECTOR,
+    '[data-ag-prism-omni-owned]',
+    'article', 'blockquote', 'pre', 'code', 'table', 'p', 'li', 'img', 'svg',
+  ].join(', ');
+
+  const AUX_PREVIEW_LABEL_RE = /^(?:preview|预览|預覽|プレビュー|미리보기|vista previa|aperçu|vorschau)$/i;
+  const AUX_RAW_LABEL_RE = /^(?:raw|原始内容|原始数据|原始视图|原始檢視|源码|原始碼|ソース|원본)$/i;
+
+  const AUX_FILE_ATTRS = [
+    'data-omni-aux-file',
+    'data-active-file-uri',
+    'data-file-uri',
+    'data-uri',
+    'data-file-path',
+  ];
+
+  const AUX_DESCENDANT_ATTRS = [
+    'data-active-file-uri',
+    'data-file-uri',
+    'data-uri',
+  ];
+
   const HOST_AUX_ERROR_RE =
     /exceeds the \d+\s*MB display limit|Failed to read file content|Preview is not available for this file type|Unable to display/i;
 
@@ -2334,39 +2370,127 @@
       }
     }
 
-    function extractAuxFileRef(viewEl) {
-      if (!viewEl) return '';
-      const directAttr =
-        viewEl.getAttribute?.('data-omni-aux-file') ||
-        viewEl.getAttribute?.('data-active-file-uri') ||
-        viewEl.getAttribute?.('data-file-uri') ||
-        viewEl.getAttribute?.('data-uri') ||
-        viewEl.getAttribute?.('data-file-path') ||
-        '';
-      if (directAttr) return directAttr;
-
-      const subNode = viewEl.querySelector?.('[data-active-file-uri], [data-file-uri], [data-uri]');
-      if (subNode) {
-        const subAttr =
-          subNode.getAttribute('data-active-file-uri') ||
-          subNode.getAttribute('data-file-uri') ||
-          subNode.getAttribute('data-uri') ||
-          '';
-        if (subAttr) return subAttr;
+    function readAuxAttrFromElement(el, attrs = AUX_FILE_ATTRS) {
+      if (!el || typeof el.getAttribute !== 'function') return '';
+      for (const attr of attrs) {
+        const val = el.getAttribute(attr);
+        if (val) return val;
       }
+      return '';
+    }
+
+    function findAuxPaneContainer(el) {
+      if (!el || el.nodeType !== 1) return null;
+      let cur = el;
+      let lastInside = el;
+      for (let depth = 0; depth < 4 && cur && cur.nodeType === 1; depth += 1, cur = cur.parentElement) {
+        if (cur === D?.body || cur === D?.documentElement) break;
+        const tid = String(cur.getAttribute?.('data-testid') || '');
+        if (tid === 'aux-pane-split' || tid.includes('split') || tid === 'conversation-view' || tid === 'overview-panel-host' || cur.tagName === 'ASIDE') {
+          break;
+        }
+        lastInside = cur;
+        const ptid = String(cur.parentElement?.getAttribute?.('data-testid') || '');
+        if (ptid === 'aux-pane-split') {
+          return cur;
+        }
+      }
+      return lastInside;
+    }
+
+    function hasNativePreviewRawBar(el) {
+      const pane = findAuxPaneContainer(el);
+      if (!pane || typeof pane.querySelectorAll !== 'function') return false;
+      const controls = pane.querySelectorAll('button, [role="tab"], [role="button"]') || [];
+      const byParent = new Map();
+      for (const ctrl of controls) {
+        if (findClosest(ctrl, '[data-ag-prism-omni-owned]')) continue;
+        const bar = ctrl.parentElement;
+        if (!bar) continue;
+        let state = byParent.get(bar);
+        if (!state) {
+          state = { count: 0, preview: false, raw: false };
+          byParent.set(bar, state);
+        }
+        state.count += 1;
+        if (state.count > 6) continue;
+        const txt = String(ctrl.textContent || '').trim();
+        if (AUX_PREVIEW_LABEL_RE.test(txt)) state.preview = true;
+        else if (AUX_RAW_LABEL_RE.test(txt)) state.raw = true;
+      }
+      for (const state of byParent.values()) {
+        if (state.count <= 6 && state.preview && state.raw) return true;
+      }
+      return false;
+    }
+
+    function isShellInsideMarkdownContent(el) {
+      if (!el || el.nodeType !== 1) return false;
+      const mdAnc = findClosest(el, AUX_STRONG_MARKDOWN_SELECTOR);
+      return Boolean(mdAnc && !findClosest(mdAnc, '[data-ag-prism-omni-owned]'));
+    }
+
+    function shellContainsMarkdownContent(el, selector = AUX_MARKDOWN_PREVIEW_SELECTOR) {
+      if (!el || el.nodeType !== 1) return false;
+      if (typeof el.matches === 'function' && el.matches(selector)) return true;
+      const mdNodes = el.querySelectorAll?.(selector) || [];
+      for (const node of mdNodes) {
+        if (!findClosest(node, '[data-ag-prism-omni-owned]')) return true;
+      }
+      return false;
+    }
+
+    function isNativeMarkdownPreviewHost(el) {
+      if (!el || el.nodeType !== 1) return false;
+      if (isShellInsideMarkdownContent(el)) return true;
+      if (shellContainsMarkdownContent(el, AUX_MARKDOWN_PREVIEW_SELECTOR)) return true;
+      return hasNativePreviewRawBar(el);
+    }
+
+    function extractOwnAuxFileRef(viewEl) {
+      if (!viewEl) return '';
+      const directAttr = readAuxAttrFromElement(viewEl, AUX_FILE_ATTRS);
+      if (directAttr) return directAttr;
 
       const fromSelfFiber = readFiberFileHint(viewEl, 20);
       if (fromSelfFiber) return fromSelfFiber;
 
-      if (viewEl.firstElementChild) {
-        const fromChildFiber = readFiberFileHint(viewEl.firstElementChild, 10);
-        if (fromChildFiber) return fromChildFiber;
+      let anc = viewEl.parentElement;
+      for (let depth = 0; depth < 4 && anc && anc.nodeType === 1; depth += 1, anc = anc.parentElement) {
+        if (anc === D?.body || anc === D?.documentElement) break;
+        const ancTid = String(anc.getAttribute?.('data-testid') || '');
+        if (ancTid === 'aux-pane-split' || ancTid === 'conversation-view' || ancTid === 'overview-panel-host' || anc.tagName === 'ASIDE') {
+          break;
+        }
+        const ancAttr = readAuxAttrFromElement(anc, AUX_FILE_ATTRS);
+        if (ancAttr) return ancAttr;
       }
+
       if (viewEl.parentElement && viewEl.parentElement !== D?.body && viewEl.parentElement !== D?.documentElement) {
         const fromParentFiber = readFiberFileHint(viewEl.parentElement, 20);
         if (fromParentFiber) return fromParentFiber;
       }
       return '';
+    }
+
+    function extractDescendantAuxFileRef(viewEl) {
+      if (!viewEl) return '';
+      const subNodes = viewEl.querySelectorAll?.('[data-active-file-uri], [data-file-uri], [data-uri]') || [];
+      for (const subNode of subNodes) {
+        if (findClosest(subNode, AUX_EMBEDDED_DESCENDANT_SELECTOR)) continue;
+        const subAttr = readAuxAttrFromElement(subNode, AUX_DESCENDANT_ATTRS);
+        if (subAttr) return subAttr;
+      }
+
+      if (viewEl.firstElementChild && !findClosest(viewEl.firstElementChild, AUX_EMBEDDED_DESCENDANT_SELECTOR)) {
+        const fromChildFiber = readFiberFileHint(viewEl.firstElementChild, 10);
+        if (fromChildFiber) return fromChildFiber;
+      }
+      return '';
+    }
+
+    function extractAuxFileRef(viewEl) {
+      return extractOwnAuxFileRef(viewEl) || extractDescendantAuxFileRef(viewEl);
     }
 
     function isValidAuxShell(shell) {
@@ -2461,9 +2585,20 @@
       if (shell.querySelector?.('[data-testid="conversation-view"], aside, .agy-home, [data-testid="csv-file-viewer"], video')) {
         return false;
       }
-      const rawRef = extractAuxFileRef(shell);
-      if (!rawRef) return false;
-      const { filePath } = parseFileUriToPath(rawRef);
+      if (isShellInsideMarkdownContent(shell)) return false;
+
+      const ownRef = extractOwnAuxFileRef(shell);
+      if (ownRef) {
+        const { filePath: ownPath } = parseFileUriToPath(ownRef);
+        if (!isAutoPreviewFilePath(ownPath)) return false;
+        if (shellContainsMarkdownContent(shell, AUX_STRONG_MARKDOWN_SELECTOR)) return false;
+        return true;
+      }
+
+      if (isNativeMarkdownPreviewHost(shell)) return false;
+      const descRef = extractDescendantAuxFileRef(shell);
+      if (!descRef) return false;
+      const { filePath } = parseFileUriToPath(descRef);
       return isAutoPreviewFilePath(filePath);
     }
 
@@ -2507,6 +2642,15 @@
       return false;
     }
 
+    function isNativeMarkdownPreviewHostForReconcile(hostEl, viewEl, curPath) {
+      if (isShellInsideMarkdownContent(hostEl) || isShellInsideMarkdownContent(viewEl)) return true;
+      if (shellContainsMarkdownContent(hostEl, AUX_STRONG_MARKDOWN_SELECTOR)) return true;
+      const ownRef = extractOwnAuxFileRef(hostEl) || extractOwnAuxFileRef(viewEl);
+      if (!ownRef && isNativeMarkdownPreviewHost(hostEl)) return true;
+      if (curPath && !isAutoPreviewFilePath(curPath) && isNativeMarkdownPreviewHost(hostEl)) return true;
+      return false;
+    }
+
     function reconcileMountedAuxSwitches() {
       if (!mountedAuxSwitches.size) return;
       for (const rec of Array.from(mountedAuxSwitches)) {
@@ -2519,9 +2663,15 @@
           unmountSingleAuxSwitch(rec);
           continue;
         }
-        const curRaw = extractAuxFileRef(rec.hostEl) || extractAuxFileRef(rec.viewEl);
+        const ownRaw = extractOwnAuxFileRef(rec.hostEl) || extractOwnAuxFileRef(rec.viewEl);
+        const descRaw = ownRaw ? '' : (extractDescendantAuxFileRef(rec.hostEl) || extractDescendantAuxFileRef(rec.viewEl));
+        const curRaw = ownRaw || descRaw;
+        const curPath = curRaw ? parseFileUriToPath(curRaw).filePath : '';
+        if (!hostUnsupported && isNativeMarkdownPreviewHostForReconcile(rec.hostEl, rec.viewEl, curPath)) {
+          unmountSingleAuxSwitch(rec);
+          continue;
+        }
         if (!curRaw) continue;
-        const curPath = parseFileUriToPath(curRaw).filePath;
         if (curPath && curPath !== rec.filePath) {
           const nextExt = getFileExt(curPath);
           const keepUnsupported = Boolean(nextExt && AUX_SWITCHABLE_EXTS.has(nextExt) && hostUnsupported);
@@ -2548,8 +2698,12 @@
 
     function shouldAutoActivateWorkbench(viewEl, hostEl, filePath) {
       if (hasHostUnsupportedState(viewEl, hostEl)) return true;
+      const targetEl = hostEl || viewEl;
+      if (isShellInsideMarkdownContent(targetEl) || isShellInsideMarkdownContent(viewEl)) return false;
+      const ownRef = extractOwnAuxFileRef(hostEl) || extractOwnAuxFileRef(viewEl);
+      if (!ownRef && isNativeMarkdownPreviewHost(targetEl)) return false;
       const resolved =
-        filePath || parseFileUriToPath(extractAuxFileRef(hostEl) || extractAuxFileRef(viewEl)).filePath;
+        filePath || parseFileUriToPath(ownRef || extractAuxFileRef(hostEl) || extractAuxFileRef(viewEl)).filePath;
       return isAutoPreviewFilePath(resolved);
     }
 
