@@ -34,7 +34,7 @@ const DEFAULT_CONFIG = {
   language: 'auto',
   lang: 'auto',
   palette: 'obsidian',
-  lightPalette: 'follow',
+  windowPalettes: {},
   lightPreset: 'crystal',
   darkAuraStyle: 'prism',
   motionLevel: 'ultra',
@@ -84,7 +84,7 @@ const VALIDATORS = {
   language: ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'],
   lang: ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'],
   palette: ['host', 'obsidian', 'warm', 'claude', 'iris-md', 'ember-md', 'grove-md', 'ocean-md', 't3-chat-md', 't3-code-md'],
-  lightPalette: ['follow', 'host', 'obsidian', 'warm', 'iris-md', 'ember-md', 'grove-md', 'ocean-md', 't3-chat-md', 't3-code-md'],
+  windowPalettes: 'object',
   lightPreset: ['crystal', 'alabaster'],
   darkAuraStyle: ['prism', 'neon'],
   motionLevel: ['off', 'subtle', 'standard', 'ultra'],
@@ -164,6 +164,51 @@ function normalizeMascotConfigValue(raw) {
   return 'r:' + parts.join(',') + (minis ? '+m' : '');
 }
 
+function normalizeWindowPaletteKey(rawKey) {
+  if (typeof rawKey !== 'string') return '';
+  const k = rawKey.trim();
+  if (!k || k.length > 128 || k === '__proto__' || k === 'constructor' || k === 'prototype') return '';
+  return k;
+}
+
+function normalizeWindowPalettes(raw, strict = false) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return strict ? null : {};
+  const out = {};
+  for (const [rawK, rawV] of Object.entries(raw)) {
+    const k = normalizeWindowPaletteKey(rawK);
+    if (!k) {
+      if (strict) return null;
+      continue;
+    }
+    if (typeof rawV !== 'string') {
+      if (strict) return null;
+      continue;
+    }
+    const v = rawV === 'claude' ? 'warm' : rawV;
+    if (!VALIDATORS.palette.includes(v) || v === 'claude') {
+      if (strict) return null;
+      continue;
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+function applyWindowPaletteUpdate(currentWindowPalettes, envKey, value) {
+  const k = normalizeWindowPaletteKey(envKey);
+  if (!k) return null;
+  const next = normalizeWindowPalettes(currentWindowPalettes, false) || {};
+  if (value === 'follow' || value === null || value === undefined || value === '') {
+    delete next[k];
+    return next;
+  }
+  if (typeof value !== 'string') return null;
+  const v = value === 'claude' ? 'warm' : value;
+  if (!VALIDATORS.palette.includes(v) || v === 'claude') return null;
+  next[k] = v;
+  return next;
+}
+
 function validateConfigEntry(key, value) {
   if (key === 'pollIntervalMs') {
     return typeof value === 'number' && Number.isInteger(value) && value >= 500 && value <= 60000;
@@ -173,6 +218,9 @@ function validateConfigEntry(key, value) {
   }
   if (key === 'mascot') {
     return normalizeMascotConfigValue(value) !== null;
+  }
+  if (key === 'windowPalettes') {
+    return normalizeWindowPalettes(value, true) !== null;
   }
   if (!Object.prototype.hasOwnProperty.call(VALIDATORS, key)) return false;
   const rule = VALIDATORS[key];
@@ -281,8 +329,11 @@ function reconcileConfigAliases(raw) {
   if (has('palette') && out.palette === 'claude') {
     out.palette = 'warm';
   }
-  if (has('lightPalette') && out.lightPalette === 'claude') {
-    out.lightPalette = 'warm';
+  if (has('lightPalette')) {
+    delete out.lightPalette;
+  }
+  if (has('windowPalettes')) {
+    out.windowPalettes = normalizeWindowPalettes(out.windowPalettes, false) || {};
   }
   if (has('mascot') && typeof out.mascot === 'string') {
     const normMascot = normalizeMascotConfigValue(out.mascot);
@@ -12541,6 +12592,8 @@ module.exports = {
   VALIDATORS,
   validateConfigEntry,
   reconcileConfigAliases,
+  normalizeWindowPalettes,
+  applyWindowPaletteUpdate,
   isEligibleTarget,
   isSwarmSidecarUrl,
   redactSensitiveUrl,

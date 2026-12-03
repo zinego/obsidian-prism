@@ -16,6 +16,7 @@ const {
   INLINE_DIFF_BINDING,
   validateConfigEntry,
   reconcileConfigAliases,
+  applyWindowPaletteUpdate,
   isEligibleTarget,
   readConfig,
   writeConfig,
@@ -1198,6 +1199,13 @@ async function watch() {
             if (updateConfigBatch(parsed.entries)) {
               changed = true;
               log(`[⚙] 批量设置已保存: ${Object.keys(parsed.entries).join(', ')}`);
+            }
+          } else if (parsed && parsed.key === 'windowPalette' && typeof parsed.envKey === 'string') {
+            selfConfigWriteUntil = Date.now() + 650;
+            const nextMap = applyWindowPaletteUpdate(readConfig().windowPalettes, parsed.envKey, parsed.value);
+            if (nextMap && updateConfigBatch({ windowPalettes: nextMap })) {
+              changed = true;
+              log(`[⚙] 窗口主题已保存: ${parsed.envKey} = ${JSON.stringify(parsed.value)}`);
             }
           } else if (parsed) {
             selfConfigWriteUntil = Date.now() + 650;

@@ -6,23 +6,33 @@ import fs from 'node:fs';
  * Avoids duplicating ~180 lines of fake DOM boilerplate across test files.
  */
 export function createSettingsMiniDom({ heading = 'Appearance' } = {}) {
+  const matchAtom = (n, s) => {
+    if (!n || !s) return false;
+    if (s.startsWith('#')) return n.id === s.slice(1);
+    let rest = s;
+    const tm = rest.match(/^[a-zA-Z0-9-]+/);
+    if (tm) {
+      if (n.tagName !== tm[0].toUpperCase()) return false;
+      rest = rest.slice(tm[0].length);
+    }
+    for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      if (!n.classList.contains(m[1])) return false;
+    }
+    for (const m of rest.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+      if (!n.hasAttribute(m[1])) return false;
+      if (m[2] !== undefined && n.getAttribute(m[1]) !== m[2]) return false;
+    }
+    return true;
+  };
   const matches = (n, selList) =>
     selList.split(',').some((raw) => {
-      const s = raw.trim();
-      if (!s) return false;
-      if (s.startsWith('#')) return n.id === s.slice(1);
-      let rest = s;
-      const tm = rest.match(/^[a-zA-Z0-9-]+/);
-      if (tm) {
-        if (n.tagName !== tm[0].toUpperCase()) return false;
-        rest = rest.slice(tm[0].length);
-      }
-      for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
-        if (!n.classList.contains(m[1])) return false;
-      }
-      for (const m of rest.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
-        if (!n.hasAttribute(m[1])) return false;
-        if (m[2] !== undefined && n.getAttribute(m[1]) !== m[2]) return false;
+      const parts = raw.trim().split(/\s+/).filter(Boolean);
+      if (!parts.length || !matchAtom(n, parts[parts.length - 1])) return false;
+      let cur = n.parentElement;
+      for (let i = parts.length - 2; i >= 0; i--) {
+        while (cur && !matchAtom(cur, parts[i])) cur = cur.parentElement;
+        if (!cur) return false;
+        cur = cur.parentElement;
       }
       return true;
     });

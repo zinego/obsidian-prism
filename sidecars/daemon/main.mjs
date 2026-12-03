@@ -8714,10 +8714,15 @@ export class PrismDaemon {
           await this._deliverHomeStudioChannelToEntry(entry, executionContextId);
           return;
         }
-        const updated =
-          parsed.action === 'patch-batch' && parsed.entries && typeof parsed.entries === 'object'
-            ? this.updateConfigBatch(parsed.entries)
-            : this.updateConfigSetting(parsed.key, parsed.value);
+        let updated = false;
+        if (parsed.action === 'patch-batch' && parsed.entries && typeof parsed.entries === 'object') {
+          updated = this.updateConfigBatch(parsed.entries);
+        } else if (parsed.key === 'windowPalette' && typeof parsed.envKey === 'string') {
+          const nextMap = this.cdp?.applyWindowPaletteUpdate?.(this.cdp.readConfig()?.windowPalettes, parsed.envKey, parsed.value);
+          if (nextMap) updated = this.updateConfigBatch({ windowPalettes: nextMap });
+        } else {
+          updated = this.updateConfigSetting(parsed.key, parsed.value);
+        }
         if (updated) {
           if (entry && Number.isSafeInteger(parsed.clientEpoch) && parsed.clientEpoch > 0) {
             entry.pendingAckEpoch = parsed.clientEpoch;

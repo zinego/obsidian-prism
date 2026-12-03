@@ -150,7 +150,6 @@
 
   const PRISM_SETTINGS_SCHEMA = O.freeze({
     palette: mkSp(['obsidian', 'host', 'warm', 'iris-md', 'ember-md', 'grove-md', 'ocean-md', 't3-chat-md', 't3-code-md'], null, { claude: 'warm' }),
-    lightPalette: mkSp(['follow', 'host', 'obsidian', 'warm', 'iris-md', 'ember-md', 'grove-md', 'ocean-md', 't3-chat-md', 't3-code-md'], null, { claude: 'warm' }),
     lightPreset: mkSp(['crystal', 'alabaster']),
     darkAuraStyle: mkSp(['prism', 'neon'], 'prism'),
     accentTone: mkSp(['follow', 'cobalt', 'iris', 'amber', 'mono']),
@@ -1885,6 +1884,8 @@
       formatSettingsSummary,
       resolveSettingRowActiveValue,
       isSettingButtonMatch,
+      getWindowEnvKey,
+      getEffectivePalette,
       saveSetting,
       saveSettingsBatch,
       getThoughtTranslateMode,
@@ -1925,7 +1926,13 @@
         if (v === true || v === 'true' || v === 'on') return 'medium';
         if (v === false || v === 'false') return 'off';
       }
+      if (k === 'windowPalette') return v !== undefined && v !== null && v !== '' ? v : 'follow';
       return v !== undefined && v !== null && v !== '' ? v : PRISM_SETTINGS_SCHEMA[k]?.default;
+    };
+    const formatWindowPaletteDesc = (u) => {
+      const envKey = isFn(getWindowEnvKey) ? getWindowEnvKey() : 'local';
+      const envLbl = envKey === 'local' ? (u.winEnvLocal || 'Local') : envKey.startsWith('ssh:') ? 'SSH: ' + envKey.slice(4) : 'SSH';
+      return String(u.setWindowPaletteDesc || 'Applies only to this window ({env})').replace('{env}', envLbl);
     };
     const matchBtn = (k, valJson, cur) => {
       if (isFn(isSettingButtonMatch)) {
@@ -1980,7 +1987,8 @@
       const hasSgUi = Boolean(sgSlotEl?.__agPrismSgUiHandle?.root && sgSlotEl.__agPrismSgUiHandle.root.parentNode === sgSlotEl);
       const hasWpFn = isFn(G.__prismMountWallpaperUi);
       const hasSgFn = isFn(G.__prismMountSuggesterUi);
-      const sigParts = [l, isLightTheme ? 1 : 0, hiState, tmMode, hasThUi ? 1 : 0, hasWpFn ? 1 : 0, hasWpUi ? 1 : 0, hasSgFn ? 1 : 0, hasSgUi ? 1 : 0, ns];
+      const curEnvKey = isFn(getWindowEnvKey) ? getWindowEnvKey() : 'local';
+      const sigParts = [l, isLightTheme ? 1 : 0, hiState, tmMode, hasThUi ? 1 : 0, hasWpFn ? 1 : 0, hasWpUi ? 1 : 0, hasSgFn ? 1 : 0, hasSgUi ? 1 : 0, ns, curEnvKey, effVal('windowPalette', l)];
       for (const k of SCHEMA_KEYS) sigParts.push(effVal(k, l));
       const nextSig = sigParts.join('\x1f');
       if (rootEl.__lastSyncSig === nextSig) return;
@@ -2061,10 +2069,15 @@
         if (dr.style) dr.style.opacity = dim ? '0.55' : '';
         if (dim) sa(dr, 'data-ag-cs-dimmed', '1'); else ra(dr, 'data-ag-cs-dimmed');
       }
+      const wpDescEl = qs(qs(rootEl, '[data-ag-cs-row="windowPalette"]'), 'span[data-k="d"]');
+      if (wpDescEl) {
+        const wpText = formatWindowPaletteDesc(u);
+        if (wpDescEl[K_TC] !== wpText) wpDescEl[K_TC] = wpText;
+      }
       const lpDescEl = qs(rootEl, '[data-ag-cs-row="lightPreset"] [data-k="d"]');
       if (lpDescEl) {
-        const lpOverride = isLightTheme ? effVal('lightPalette', l) : 'follow';
-        const curPal = lpOverride && lpOverride !== 'follow' ? lpOverride : effVal('palette', l);
+        const winPal = effVal('windowPalette', l);
+        const curPal = isFn(getEffectivePalette) ? getEffectivePalette() : (winPal && winPal !== 'follow' ? winPal : effVal('palette', l));
         let lpText = u.setLightPresetDesc || '';
         if (!isLightTheme && u.lightPresetHintDark) lpText = u.lightPresetHintDark;
         else if (isLightTheme && curPal === 'warm' && u.lightPresetHintWarm) lpText = u.lightPresetHintWarm;
@@ -2489,31 +2502,21 @@
           const R = (key, tk, dk, opts) => ({ key, title: U(tk, key), desc: U(dk), opts });
           const RS = (key, opts, s = key[0].toUpperCase() + key.slice(1)) => R(key, 'set' + s + 'Title', 'set' + s + 'Desc', opts);
 
+          const palOpts = [
+            ['host', U('optHost')],
+            ['warm', warmLbl],
+            ['obsidian', U('optObsidian')],
+            ['iris-md', U('optIrisMd', 'Iris (Markdown)')],
+            ['ember-md', U('optEmberMd', 'Ember (Markdown)')],
+            ['grove-md', U('optGroveMd', 'Grove (Markdown)')],
+            ['ocean-md', U('optOceanMd', 'Ocean (Markdown)')],
+            ['t3-chat-md', U('optT3ChatMd', 'T3 Chat (Markdown)')],
+            ['t3-code-md', U('optT3CodeMd', 'T3 Code (Markdown)')],
+          ];
           const rowDefs = {};
           for (const r of [
-            RS('palette', [
-              ['host', U('optHost')],
-              ['warm', warmLbl],
-              ['obsidian', U('optObsidian')],
-              ['iris-md', U('optIrisMd', 'Iris (Markdown)')],
-              ['ember-md', U('optEmberMd', 'Ember (Markdown)')],
-              ['grove-md', U('optGroveMd', 'Grove (Markdown)')],
-              ['ocean-md', U('optOceanMd', 'Ocean (Markdown)')],
-              ['t3-chat-md', U('optT3ChatMd', 'T3 Chat (Markdown)')],
-              ['t3-code-md', U('optT3CodeMd', 'T3 Code (Markdown)')],
-            ]),
-            RS('lightPalette', [
-              ['follow', U('optFollowPalette', 'Follow Main')],
-              ['host', U('optHost')],
-              ['warm', warmLbl],
-              ['obsidian', U('optObsidian')],
-              ['iris-md', U('optIrisMd', 'Iris (Markdown)')],
-              ['ember-md', U('optEmberMd', 'Ember (Markdown)')],
-              ['grove-md', U('optGroveMd', 'Grove (Markdown)')],
-              ['ocean-md', U('optOceanMd', 'Ocean (Markdown)')],
-              ['t3-chat-md', U('optT3ChatMd', 'T3 Chat (Markdown)')],
-              ['t3-code-md', U('optT3CodeMd', 'T3 Code (Markdown)')],
-            ]),
+            { key: 'windowPalette', title: U('setWindowPaletteTitle', 'Current Window Theme'), desc: formatWindowPaletteDesc(ui), opts: [['follow', U('optFollowPalette', 'Follow Global Default')], ...palOpts] },
+            RS('palette', palOpts),
             RS('lightPreset', [['crystal', U('optLightCrystal')], ['alabaster', U('optLightAlabaster')]]),
             RS('accentTone', [['follow', U('optToneFollow')], ['cobalt', U('optToneCobalt')], ['iris', U('optToneIris')], ['amber', U('optToneAmber')], ['mono', U('optToneMono')]]),
             RS('cornerStyle', [['sharp', U('optCornerSharp')], ['balanced', U('optCornerBalanced')], ['soft', U('optCornerSoft')]]),
@@ -2571,7 +2574,7 @@
           ]) rowDefs[r.key] = r;
 
           const groups = [
-            { id: 'appearance', title: U('grpAppearance'), keys: ['palette', 'lightPalette', 'lightPreset', 'darkAuraStyle', 'accentTone', 'cornerStyle', 'ambientIntensity', 'darkAura', 'motionLevel', 'targetFps', 'homeLayout', 'homeRipple', 'convRipple', 'logoInk', 'language', 'hostLocalization'] },
+            { id: 'appearance', title: U('grpAppearance'), keys: ['windowPalette', 'palette', 'lightPreset', 'darkAuraStyle', 'accentTone', 'cornerStyle', 'ambientIntensity', 'darkAura', 'motionLevel', 'targetFps', 'homeLayout', 'homeRipple', 'convRipple', 'logoInk', 'language', 'hostLocalization'] },
             { id: 'interaction', title: U('grpInteraction'), keys: ['composerRestyle', 'placeholderStyle', 'smoothCaret', 'scrollBottomMotion', 'contextMenu', 'codeFont', 'codeLigatures', 'mascot', 'sidebarRestyle', 'sidebarCompact', 'sidebarNavFold'] },
             { id: 'thought', title: U('grpThought'), keys: ['thoughtTranslate', 'thoughtTrigger', 'thoughtView'] },
             { id: 'modules', title: U('groupModules'), keys: ['telemetryModule', 'effortSliderModule', 'effortMemory', 'periodicModelPicker', 'omniModule', 'linkTarget'] },

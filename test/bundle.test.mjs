@@ -527,12 +527,12 @@ test('inject expression mounts cleanly without model-button or telemetry conflic
         .filter(Boolean)
     );
     assert.equal(settingKeys.size, 39);
-    assert.ok(settingKeys.has('lightPalette'), 'Expected lightPalette setting key in Appearance panel');
+    assert.ok(settingKeys.has('windowPalette'), 'Expected windowPalette setting key in Appearance panel');
     assert.ok(settingKeys.has('darkAura'), 'Expected darkAura setting key in Appearance panel');
     assert.ok(settingKeys.has('darkAuraStyle'), 'Expected darkAuraStyle setting key in Appearance panel');
     for (const expectedKey of [
+      'windowPalette',
       'palette',
-      'lightPalette',
       'lightPreset',
       'motionLevel',
       'scrollBottomMotion',
