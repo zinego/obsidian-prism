@@ -691,6 +691,33 @@ test('URI decoding, line range parsing, relative path calculation, stable hash &
   assert.equal(ideScheme.filePath, 'd:\\projects\\prism-app\\README.md');
   assert.equal(ideScheme.lineStart, 7);
 
+  const sshPlain = omniMod.parseFileUriToPath(
+    'vscode-remote://ssh-remote+10.37.100.48/data00/home/zhouqihan/01-solution-fishbone.svg'
+  );
+  assert.equal(sshPlain.filePath, '/data00/home/zhouqihan/01-solution-fishbone.svg');
+  assert.equal(sshPlain.sshHost, '10.37.100.48');
+
+  const sshEncoded = omniMod.parseFileUriToPath(
+    'vscode-remote://ssh-remote+user%4010.37.100.48/data00/home/dev/arch.svg#L12'
+  );
+  assert.equal(sshEncoded.filePath, '/data00/home/dev/arch.svg');
+  assert.equal(sshEncoded.sshHost, 'user@10.37.100.48');
+  assert.equal(sshEncoded.lineStart, 12);
+
+  const hexHostName = Buffer.from(JSON.stringify({ hostName: '10.37.100.48' }), 'utf8').toString('hex');
+  const sshHexHostName = omniMod.parseFileUriToPath(
+    `vscode-remote://ssh-remote+${hexHostName}/data00/home/dev/diagram.svg`
+  );
+  assert.equal(sshHexHostName.filePath, '/data00/home/dev/diagram.svg');
+  assert.equal(sshHexHostName.sshHost, '10.37.100.48');
+
+  const hexHost = Buffer.from(JSON.stringify({ host: 'dev-box.internal' }), 'utf8').toString('hex');
+  const sshHexHost = omniMod.parseFileUriToPath(
+    `vscode-remote://ssh-remote+${hexHost}/data00/home/dev/flow.svg`
+  );
+  assert.equal(sshHexHost.filePath, '/data00/home/dev/flow.svg');
+  assert.equal(sshHexHost.sshHost, 'dev-box.internal');
+
   assert.equal(
     omniMod.computeRelativePath('D:\\projects\\prism-app\\src\\ui\\card.ts#L10-L20', 'd:/projects/prism-app'),
     'src/ui/card.ts#L10-L20'
@@ -1844,6 +1871,270 @@ test('renders inline SVG preview card for standalone Markdown .svg pill (double-
   assert.equal(standaloneWrap.hasAttribute('data-omni-inline-svg'), false, 'destroy() must remove data-omni-inline-svg');
   assert.equal(standaloneWrap.children.length, 1);
   assert.equal(standaloneWrap.children[0], bdi1);
+});
+
+test('remote SSH window waits for window.sshRemote.getState(), loads inline SVG via readInlineAsset data URI, and opens native DOM zoom modal without /stream or /viewer', async () => {
+  const { window, document } = createFakeDomEnvironment({ enableCssHighlights: true });
+  delete window.electronNative;
+  const host = mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const svgBase64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"/>', 'utf8').toString('base64');
+  const rpcCalls = [];
+  window.__agPrismOmniBridge = {
+    call: async (req) => {
+      rpcCalls.push(req);
+      if (req.action === 'readInlineAsset') {
+        return {
+          ok: true,
+          status: 200,
+          mime: 'image/svg+xml',
+          base64: svgBase64,
+          path: req.path,
+          ssh: req.sshHost,
+        };
+      }
+      if (req.action === 'openExternal') {
+        return { ok: true, target: req.target };
+      }
+      return { ok: false };
+    },
+  };
+
+  let getStateCalls = 0;
+  let resolveState;
+  window.sshRemote = {
+    kind: 'ssh',
+    getState: () => {
+      getStateCalls += 1;
+      return new Promise((resolve) => {
+        resolveState = resolve;
+      });
+    },
+  };
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const auxShell = document.createElement('div');
+  auxShell.setAttribute('data-testid', 'aux-pane-shell');
+  const mdRoot = document.createElement('div');
+  mdRoot.className = 'markdown-body';
+
+  const remotePath = '/data00/home/zhouqihan/01-solution-fishbone.svg';
+  const wrap = document.createElement('div');
+  const bdi = document.createElement('bdi');
+  bdi.className = 'context-scope-mention';
+  const btn = document.createElement('button');
+  btn.className = 'inline-pill';
+  btn.setAttribute('data-uri', `file://${remotePath}`);
+  btn.textContent = '01-solution-fishbone.svg';
+  bdi.appendChild(btn);
+  wrap.appendChild(bdi);
+  mdRoot.appendChild(wrap);
+  auxShell.appendChild(mdRoot);
+  auxSplit.appendChild(auxShell);
+  document.body.appendChild(auxSplit);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:48123', token: 'tok_ssh' }
+  );
+
+  // Immediately after sync, card exists but img.src MUST NOT be set yet (wait for sshRemote.getState())
+  const card = mdRoot.querySelector('[data-testid="ag-omni-inline-svg"]');
+  assert.ok(card, 'Inline SVG card should be mounted');
+  const img = card.querySelector('img.ag-omni-inline-svg-img');
+  assert.ok(img, 'Inline SVG img should exist');
+  assert.equal(img.src || '', '', 'img.src must wait for window.sshRemote.getState()');
+
+  // Resolve sshRemote.getState()
+  resolveState({
+    currentHost: '10.37.100.48',
+    connectedHosts: ['10.37.100.48'],
+    connected: [{ host: '10.37.100.48' }],
+  });
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(getStateCalls, 1, 'Concurrent/repeated sshRemote.getState() calls should be cached');
+  const inlineAssetCalls = rpcCalls.filter((c) => c.action === 'readInlineAsset');
+  assert.equal(inlineAssetCalls.length, 1);
+  assert.equal(inlineAssetCalls[0].path, remotePath);
+  assert.equal(inlineAssetCalls[0].sshHost, '10.37.100.48');
+  assert.equal(img.src, `data:image/svg+xml;base64,${svgBase64}`);
+  assert.equal(img.src.includes('http://127.0.0.1'), false, 'SSH window must never set localhost /stream URL');
+
+  // Re-scanning or repairing a stale blocked loopback src reuses cache or repairs without localhost URL
+  client._scanRoot(mdRoot);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(rpcCalls.filter((c) => c.action === 'readInlineAsset').length, 1, 'Client cache must avoid duplicate RPC');
+
+  img.src = 'http://127.0.0.1:48123/stream?token=tok_ssh&path=/data00/home/zhouqihan/01-solution-fishbone.svg&ssh=10.37.100.48';
+  client._scanRoot(mdRoot);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(img.src, `data:image/svg+xml;base64,${svgBase64}`, 'Blocked loopback img.src must be auto-repaired');
+
+  // Click card to open native DOM zoom modal (no localhost /viewer iframe tab)
+  img.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const paneTabs = host.state.sidePanelV2.conversationPanes[host.cascadeId].tabs;
+  assert.equal(paneTabs.length, 0, 'SSH window must not open blocked /viewer iframe tab');
+
+  const modal = document.querySelector('[data-testid="ag-omni-svg-preview-modal"]');
+  assert.ok(modal, 'Native DOM SVG preview modal must open');
+  const modalImg = modal.querySelector('[data-testid="ag-omni-svg-modal-img"]');
+  assert.equal(modalImg.src, `data:image/svg+xml;base64,${svgBase64}`);
+
+  // Zoom controls work without inline scripts
+  const zoomLabel = modal.querySelector('[data-testid="ag-omni-svg-zoom-label"]');
+  assert.equal(zoomLabel.textContent, 'Fit');
+  modal.querySelector('[data-testid="ag-omni-svg-zoom-in"]').click();
+  assert.equal(zoomLabel.textContent, '125%');
+  modal.querySelector('[data-testid="ag-omni-svg-zoom-100"]').click();
+  assert.equal(zoomLabel.textContent, '100%');
+  modal.querySelector('[data-testid="ag-omni-svg-zoom-fit"]').click();
+  assert.equal(zoomLabel.textContent, 'Fit');
+
+  // Open in Browser triggers openExternal RPC with /viewer?...&ssh=
+  modal.querySelector('[data-testid="ag-omni-svg-open-external"]').click();
+  await new Promise((r) => setTimeout(r, 10));
+  const extCalls = rpcCalls.filter((c) => c.action === 'openExternal');
+  assert.equal(extCalls.length, 1);
+  assert.match(extCalls[0].target, /\/viewer\?.*kind=svg/);
+  assert.ok(extCalls[0].target.includes(`ssh=${encodeURIComponent('10.37.100.48')}`));
+
+  // Close button removes modal
+  modal.querySelector('[data-testid="ag-omni-svg-close"]').click();
+  assert.equal(document.querySelector('[data-testid="ag-omni-svg-preview-modal"]'), null);
+
+  client.destroy();
+});
+
+test('SSH inline SVG client dedups concurrent RPCs, respects DOM unmount race, and removes card on 404', async () => {
+  const { window, document } = createFakeDomEnvironment({ enableCssHighlights: true });
+  window.sshRemote = {
+    kind: 'ssh',
+    getState: async () => ({ currentHost: '10.37.100.48' }),
+  };
+
+  let resolveShared;
+  const rpcCalls = [];
+  window.__agPrismOmniBridge = {
+    call: (req) => {
+      rpcCalls.push(req);
+      if (req.path === '/data00/shared.svg') {
+        return new Promise((resolve) => {
+          resolveShared = resolve;
+        });
+      }
+      if (req.path === '/data00/missing.svg') {
+        return Promise.resolve({ ok: false, status: 404, error: 'Remote file not found' });
+      }
+      return Promise.resolve({ ok: false });
+    },
+  };
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const mdRoot = document.createElement('div');
+  mdRoot.className = 'markdown-body';
+
+  const makeWrap = (p) => {
+    const w = document.createElement('div');
+    const bdi = document.createElement('bdi');
+    bdi.className = 'context-scope-mention';
+    const b = document.createElement('button');
+    b.className = 'inline-pill';
+    b.setAttribute('data-uri', `file://${p}`);
+    b.textContent = p;
+    bdi.appendChild(b);
+    w.appendChild(bdi);
+    return w;
+  };
+
+  const w1 = makeWrap('/data00/shared.svg');
+  const w2 = makeWrap('/data00/shared.svg');
+  const w3 = makeWrap('/data00/missing.svg');
+  mdRoot.appendChild(w1);
+  mdRoot.appendChild(w2);
+  mdRoot.appendChild(w3);
+  auxSplit.appendChild(mdRoot);
+  document.body.appendChild(auxSplit);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync({ omniModule: 'on', linkTarget: 'builtin' }, { baseUrl: 'http://127.0.0.1:48123', token: 'tok' });
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Missing 404 card is removed
+  assert.equal(w3.querySelector('[data-testid="ag-omni-inline-svg"]'), null, '404 readInlineAsset must remove card');
+  // Concurrent shared.svg cards only trigger 1 RPC
+  assert.equal(
+    rpcCalls.filter((c) => c.action === 'readInlineAsset' && c.path === '/data00/shared.svg').length,
+    1,
+    'In-flight deduplication must coalesce concurrent readInlineAsset calls'
+  );
+
+  // Unmount w2 before RPC resolves -> w2 img.src stays untouched, w1 receives data URI
+  const c2 = w2.querySelector('[data-testid="ag-omni-inline-svg"]');
+  const img2 = c2.querySelector('img');
+  w2.remove();
+
+  const b64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>', 'utf8').toString('base64');
+  resolveShared({ ok: true, status: 200, mime: 'image/svg+xml', base64: b64 });
+  await new Promise((r) => setTimeout(r, 15));
+
+  const img1 = w1.querySelector('img.ag-omni-inline-svg-img');
+  assert.equal(img1.src, `data:image/svg+xml;base64,${b64}`);
+  assert.equal(img2.src || '', '', 'Disconnected card must not be mutated after unmount');
+
+  client.destroy();
+});
+
+test('local window (sshRemote.kind === "local") never appends &ssh= to /stream or /viewer', async () => {
+  const { window, document } = createFakeDomEnvironment({ enableCssHighlights: true });
+  const host = mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+  window.sshRemote = {
+    kind: 'local',
+    getState: async () => ({ currentHost: '10.37.100.48' }),
+  };
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const mdRoot = document.createElement('div');
+  mdRoot.className = 'markdown-body';
+  const wrap = document.createElement('div');
+  const bdi = document.createElement('bdi');
+  bdi.className = 'context-scope-mention';
+  const btn = document.createElement('button');
+  btn.className = 'inline-pill';
+  btn.setAttribute('data-uri', 'file:///Users/demo/local.svg');
+  btn.textContent = 'local.svg';
+  bdi.appendChild(btn);
+  wrap.appendChild(bdi);
+  mdRoot.appendChild(wrap);
+  auxSplit.appendChild(mdRoot);
+  document.body.appendChild(auxSplit);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:48123', token: 'tok_local' }
+  );
+  await new Promise((r) => setTimeout(r, 10));
+
+  const img = mdRoot.querySelector('img.ag-omni-inline-svg-img');
+  assert.equal(
+    img.src,
+    `http://127.0.0.1:48123/stream?token=tok_local&path=${encodeURIComponent('/Users/demo/local.svg')}`
+  );
+  assert.equal(img.src.includes('&ssh='), false);
+
+  img.click();
+  await new Promise((r) => setTimeout(r, 20));
+  const paneTabs = host.state.sidePanelV2.conversationPanes[host.cascadeId].tabs;
+  const viewerInputs = JSON.parse(paneTabs[0].content.customView.serializedInputs);
+  assert.equal(viewerInputs.initialUrl.includes('ssh='), false);
+
+  client.destroy();
 });
 
 // ── 7. CSS Token Alignment, Zero Legacy Dock Residue, vm.Script & Bundle Budget ─

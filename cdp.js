@@ -9678,6 +9678,7 @@ function buildOmniClientExpression(serverMeta = null, customClientSource = null,
         revealInFolder: (opts) => sendOmniRpc({ ...(typeof opts === 'string' ? { path: opts } : opts), action: 'revealInFolder' }, 10000),
         openExternal: (opts) => sendOmniRpc({ ...(typeof opts === 'string' ? { target: opts } : opts), action: 'openExternal' }, 10000),
         readTextSlice: (opts) => sendOmniRpc({ ...(typeof opts === 'string' ? { path: opts } : opts), action: 'readTextSlice' }, 15000),
+        readInlineAsset: (opts) => sendOmniRpc({ ...(typeof opts === 'string' ? { path: opts } : opts), action: 'readInlineAsset' }, 15000),
         resolve: (id, res) => {
           const item = pending.get(id);
           if (!item) return;

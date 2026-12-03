@@ -599,6 +599,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     baseUrl: INIT_STATE.baseUrl || (typeof location !== 'undefined' ? location.origin : ''),
     token: INIT_STATE.token || urlQs.get('token') || '',
     path: INIT_STATE.path || urlQs.get('path') || '',
+    ssh: INIT_STATE.ssh || urlQs.get('ssh') || '',
     name: INIT_STATE.name || hashQs.get('title') || urlQs.get('name') || urlQs.get('title') || '',
     kind: INIT_STATE.kind || urlQs.get('kind') || 'auto',
     theme: INIT_STATE.theme || urlQs.get('theme') || 'dark',
@@ -638,6 +639,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     const qs = new URLSearchParams();
     if (state.token) qs.set('token', state.token);
     if (state.path && extraParams.path === undefined) qs.set('path', state.path);
+    if (state.ssh && extraParams.ssh === undefined) qs.set('ssh', state.ssh);
     for (const [k, v] of Object.entries(extraParams)) {
       if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
     }
@@ -2861,6 +2863,7 @@ export function renderWorkbenchHtml(ctx = {}) {
     baseUrl: ctx.baseUrl || '',
     token: ctx.token || '',
     path: filePath,
+    ssh: ctx.ssh ? String(ctx.ssh) : '',
     name: ctx.name !== undefined || ctx.fileName !== undefined ? String(ctx.name ?? ctx.fileName) : '',
     kind: initKind,
     theme: ctx.theme ? theme : '',

@@ -12,6 +12,8 @@ import {
   isSensitiveFilePath,
   isBlockedUncPath,
   detectPreviewKind,
+  normalizeSshHost,
+  normalizeRemotePosixPath,
 } from '../vendor/omni-viewer/omni-server.mjs';
 
 function httpGetRaw(urlStr, headers = {}) {
@@ -707,4 +709,245 @@ test('OmniServer CORS hardening: zero wildcard *, reflects verified local Origin
   const evilOpt = await httpReq('OPTIONS', streamUrl, { Origin: 'https://evil.example.com' });
   assert.equal(evilOpt.statusCode, 403);
   assert.equal(evilOpt.headers['access-control-allow-origin'], undefined);
+});
+
+test('OmniServer remote SSH validation: normalizeSshHost and normalizeRemotePosixPath block injection and traversal', () => {
+  assert.equal(normalizeSshHost('10.37.100.48'), '10.37.100.48');
+  assert.equal(normalizeSshHost('dev@10.37.100.48'), 'dev@10.37.100.48');
+  assert.equal(normalizeSshHost('[::1]'), '[::1]');
+  assert.equal(normalizeSshHost('-oProxyCommand=id'), '');
+  assert.equal(normalizeSshHost('host;rm -rf /'), '');
+  assert.equal(normalizeSshHost('host name'), '');
+  assert.equal(normalizeSshHost('host\n10.0.0.1'), '');
+  assert.equal(normalizeSshHost('a'.repeat(256)), '');
+
+  assert.equal(normalizeRemotePosixPath('/data00/home/dev/a.svg').cleanPath, '/data00/home/dev/a.svg');
+  assert.equal(normalizeRemotePosixPath('/data00/home/dev/./a.svg').cleanPath, '/data00/home/dev/a.svg');
+  assert.equal(normalizeRemotePosixPath('relative/a.svg').statusCode, 400);
+  assert.equal(normalizeRemotePosixPath('/data00/home/../etc/passwd').statusCode, 403);
+  assert.equal(normalizeRemotePosixPath('/data00/home/dev/.env').statusCode, 403);
+  assert.equal(normalizeRemotePosixPath('/data00/home/dev/.ssh/id_rsa').statusCode, 403);
+  assert.equal(normalizeRemotePosixPath('/data00/home/dev/\0a.svg').statusCode, 400);
+});
+
+test('OmniServer remote SSH /stream, /meta, /viewer, /sandbox-init with mock sshFetcher, dedup, cache & error mapping', async () => {
+  const remoteSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle cx="10" cy="10" r="5"/></svg>', 'utf8');
+  const remotePath = '/data00/home/zhouqihan/docs/01-solution-fishbone.svg';
+  const fetchCalls = [];
+  let pendingResolve = null;
+
+  const srv = new OmniServer({
+    sshFetcher: async ({ sshHost, remotePath: rp }) => {
+      fetchCalls.push(`${sshHost}:${rp}`);
+      if (rp === '/data00/home/missing.svg') {
+        const err = new Error('not found');
+        err.code = 44;
+        throw err;
+      }
+      if (rp === '/data00/home/huge.svg') {
+        const err = new Error('too large');
+        err.code = 43;
+        throw err;
+      }
+      if (rp === '/data00/home/slow.svg') {
+        const err = new Error('timed out');
+        err.code = 'ETIMEDOUT';
+        throw err;
+      }
+      if (rp === '/data00/home/broken.svg') {
+        throw new Error('ssh connection refused');
+      }
+      if (rp === '/data00/home/concurrent.svg') {
+        await new Promise((resolve) => {
+          pendingResolve = resolve;
+        });
+        return remoteSvg;
+      }
+      return remoteSvg;
+    },
+  });
+
+  const info = await srv.start();
+  try {
+    // 1. /stream?ssh=...&path=... serves SVG with strict CSP & nosniff
+    const streamRes = await httpGetRaw(
+      `${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent(remotePath)}&ssh=10.37.100.48`
+    );
+    assert.equal(streamRes.statusCode, 200);
+    assert.equal(streamRes.headers['content-type'], 'image/svg+xml');
+    assert.equal(streamRes.headers['x-content-type-options'], 'nosniff');
+    assert.match(String(streamRes.headers['content-security-policy']), /sandbox/);
+    assert.equal(streamRes.body.toString('utf8'), remoteSvg.toString('utf8'));
+    assert.equal(fetchCalls.length, 1);
+
+    // 2. TTL cache hit + Range 206 support (does not re-invoke sshFetcher)
+    const rangeRes = await httpGetRaw(
+      `${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent(remotePath)}&ssh=10.37.100.48`,
+      { Range: 'bytes=0-9' }
+    );
+    assert.equal(rangeRes.statusCode, 206);
+    assert.equal(rangeRes.headers['content-range'], `bytes 0-9/${remoteSvg.length}`);
+    assert.equal(rangeRes.body.toString('utf8'), remoteSvg.subarray(0, 10).toString('utf8'));
+    assert.equal(fetchCalls.length, 1, 'TTL cache must serve repeated /stream without re-fetching');
+
+    // 3. /meta?ssh=...&path=... hits cache and returns metadata + textSlice
+    const metaRes = await httpGetRaw(
+      `${info.baseUrl}/meta?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent(remotePath)}&ssh=10.37.100.48`
+    );
+    assert.equal(metaRes.statusCode, 200);
+    const metaJson = JSON.parse(metaRes.body.toString('utf8'));
+    assert.equal(metaJson.ok, true);
+    assert.equal(metaJson.ssh, '10.37.100.48');
+    assert.equal(metaJson.previewKind, 'svg');
+    assert.equal(metaJson.size, remoteSvg.length);
+    assert.equal(metaJson.textSlice, remoteSvg.toString('utf8'));
+    assert.equal(fetchCalls.length, 1);
+
+    // 4. /viewer?ssh=...&path=... renders HTML with ssh in INIT_STATE and buildApiUrl propagation
+    const viewerRes = await httpGetRaw(
+      `${info.baseUrl}/viewer?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent(remotePath)}&kind=svg&ssh=10.37.100.48`
+    );
+    assert.equal(viewerRes.statusCode, 200);
+    const viewerHtml = viewerRes.body.toString('utf8');
+    assert.ok(viewerHtml.includes('"ssh":"10.37.100.48"'));
+    assert.ok(viewerHtml.includes("if (state.ssh && extraParams.ssh === undefined) qs.set('ssh', state.ssh)"));
+
+    // 5. /sandbox-init?ssh=...&path=... returns 501 without touching local fs
+    const sbRes = await httpGetRaw(
+      `${info.baseUrl}/sandbox-init?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent(remotePath)}&ssh=10.37.100.48`
+    );
+    assert.equal(sbRes.statusCode, 501);
+
+    // 6. Concurrent deduplication: 5 parallel requests invoke sshFetcher once
+    const concUrl = `${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent('/data00/home/concurrent.svg')}&ssh=10.37.100.48`;
+    const concPromises = [httpGetRaw(concUrl), httpGetRaw(concUrl), httpGetRaw(concUrl), httpGetRaw(concUrl), httpGetRaw(concUrl)];
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(fetchCalls.filter((x) => x.endsWith('/concurrent.svg')).length, 1, 'In-flight dedup must coalesce concurrent fetches');
+    pendingResolve();
+    const concResults = await Promise.all(concPromises);
+    for (const r of concResults) {
+      assert.equal(r.statusCode, 200);
+      assert.equal(r.body.toString('utf8'), remoteSvg.toString('utf8'));
+    }
+
+    // 7. Error mappings & security rejections
+    const r404 = await httpGetRaw(`${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent('/data00/home/missing.svg')}&ssh=10.37.100.48`);
+    assert.equal(r404.statusCode, 404);
+
+    const r413 = await httpGetRaw(`${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent('/data00/home/huge.svg')}&ssh=10.37.100.48`);
+    assert.equal(r413.statusCode, 413);
+
+    const r504 = await httpGetRaw(`${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent('/data00/home/slow.svg')}&ssh=10.37.100.48`);
+    assert.equal(r504.statusCode, 504);
+
+    const r502 = await httpGetRaw(`${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent('/data00/home/broken.svg')}&ssh=10.37.100.48`);
+    assert.equal(r502.statusCode, 502);
+
+    const rBadHost = await httpGetRaw(`${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent(remotePath)}&ssh=${encodeURIComponent('-oProxyCommand=id')}`);
+    assert.equal(rBadHost.statusCode, 400);
+
+    const rTraversal = await httpGetRaw(`${info.baseUrl}/stream?token=${encodeURIComponent(info.token)}&path=${encodeURIComponent('/data00/home/../../etc/passwd')}&ssh=10.37.100.48`);
+    assert.equal(rTraversal.statusCode, 403);
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('OmniServer.readStreamAsset & readInlineAsset RPC handle remote SSH, local security, 8MB/maxBytes 413, bad host 400, and error sanitization', async () => {
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'omni-inline-asset-'));
+  const localSvg = path.join(tmpDir, 'diagram.svg');
+  const localBig = path.join(tmpDir, 'big.svg');
+  const localEnv = path.join(tmpDir, '.env');
+  const svgContent = '<svg xmlns="http://www.w3.org/2000/svg"><text>hello</text></svg>';
+  await fs.promises.writeFile(localSvg, svgContent, 'utf8');
+  await fs.promises.writeFile(localBig, Buffer.alloc(1024, 65));
+  await fs.promises.writeFile(localEnv, 'SECRET=123\n', 'utf8');
+
+  let sshCalls = 0;
+  const srv = new OmniServer({
+    rootDir: tmpDir,
+    sshFetcher: async ({ sshHost, remotePath }) => {
+      sshCalls += 1;
+      if (remotePath === '/data00/home/leak.svg') {
+        throw new Error('Command failed: ssh -T -n 10.37.100.48 sh -c "cat /secret" stderr: Permission denied (publickey)');
+      }
+      if (remotePath === '/data00/home/huge.svg') {
+        return Buffer.alloc(2048, 66);
+      }
+      return Buffer.from(`<svg data-host="${sshHost}" data-path="${remotePath}"/>`, 'utf8');
+    },
+  });
+
+  try {
+    // 1. Remote SSH read via RPC + cache hit on second call
+    const r1 = await srv.handleRpcAction('readInlineAsset', {
+      path: '/data00/home/arch.svg',
+      sshHost: '10.37.100.48',
+    });
+    assert.equal(r1.ok, true);
+    assert.equal(r1.status, 200);
+    assert.equal(r1.mime, 'image/svg+xml');
+    assert.equal(r1.ssh, '10.37.100.48');
+    assert.equal(r1.path, '/data00/home/arch.svg');
+    assert.equal(
+      Buffer.from(r1.base64, 'base64').toString('utf8'),
+      '<svg data-host="10.37.100.48" data-path="/data00/home/arch.svg"/>'
+    );
+    assert.equal(sshCalls, 1);
+
+    const r1Cached = await srv.readStreamAsset({
+      path: '/data00/home/arch.svg',
+      sshHost: '10.37.100.48',
+    });
+    assert.equal(r1Cached.ok, true);
+    assert.equal(sshCalls, 1, 'TTL cache must prevent duplicate sshFetcher call');
+
+    // 2. Remote oversize -> 413
+    const rBigRemote = await srv.readStreamAsset({
+      path: '/data00/home/huge.svg',
+      sshHost: '10.37.100.48',
+      maxBytes: 1024,
+    });
+    assert.equal(rBigRemote.ok, false);
+    assert.equal(rBigRemote.status, 413);
+    assert.equal(rBigRemote.error, 'File too large for inline transfer');
+
+    // 3. Invalid SSH host -> 400
+    const rBadHost = await srv.readStreamAsset({
+      path: '/data00/home/arch.svg',
+      sshHost: '-oProxyCommand=id',
+    });
+    assert.equal(rBadHost.ok, false);
+    assert.equal(rBadHost.status, 400);
+
+    // 4. SSH error sanitization: must not expose ssh command or stderr
+    const rLeak = await srv.readStreamAsset({
+      path: '/data00/home/leak.svg',
+      sshHost: '10.37.100.48',
+    });
+    assert.equal(rLeak.ok, false);
+    assert.equal(rLeak.status, 502);
+    assert.equal(rLeak.error.includes('ssh -T'), false);
+    assert.equal(rLeak.error.includes('publickey'), false);
+
+    // 5. Local file read + sensitive file block + local maxBytes 413
+    const rLocal = await srv.readStreamAsset({ path: localSvg });
+    assert.equal(rLocal.ok, true);
+    assert.equal(rLocal.status, 200);
+    assert.equal(rLocal.mime, 'image/svg+xml');
+    assert.equal(rLocal.ssh, '');
+    assert.equal(Buffer.from(rLocal.base64, 'base64').toString('utf8'), svgContent);
+
+    const rSens = await srv.readStreamAsset({ path: localEnv });
+    assert.equal(rSens.ok, false);
+    assert.equal(rSens.status, 403);
+
+    const rLocalBig = await srv.readStreamAsset({ path: localBig, maxBytes: 512 });
+    assert.equal(rLocalBig.ok, false);
+    assert.equal(rLocalBig.status, 413);
+    assert.equal(rLocalBig.error, 'File too large for inline transfer');
+  } finally {
+    await srv.stop();
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  }
 });

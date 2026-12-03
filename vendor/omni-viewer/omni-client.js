@@ -248,11 +248,35 @@
     return { pathPart: str, lineStart, lineEnd };
   }
 
+  function decodeSshRemoteAuthority(rawAuthority) {
+    let auth = String(rawAuthority || '').trim();
+    if (!auth) return '';
+    try { auth = decodeURIComponent(auth); } catch (_) {}
+    auth = auth.trim();
+    if (/^[0-9a-fA-F]+$/.test(auth) && auth.length >= 4 && auth.length % 2 === 0) {
+      try {
+        const pct = auth.replace(/(..)/g, '%$1');
+        const jsonStr = decodeURIComponent(pct);
+        const parsed = JSON.parse(jsonStr);
+        if (parsed && typeof parsed === 'object') {
+          const host = String(parsed.hostName || parsed.host || '').trim();
+          if (host) return host;
+        }
+      } catch (_) {}
+    }
+    return auth;
+  }
+
   function parseFileUriToPath(rawUriOrPath) {
     const input = String(rawUriOrPath || '').trim();
     if (!input) return { filePath: '', lineStart: null, lineEnd: null };
     let cleaned = input;
-    if (/^antigravity-ide:\/\/file/i.test(cleaned)) {
+    let sshHost = '';
+    const sshRemoteMatch = /^vscode-remote:\/\/ssh-remote(?:\+|%2B)([^/?#]+)(\/.*)?$/i.exec(cleaned);
+    if (sshRemoteMatch) {
+      sshHost = decodeSshRemoteAuthority(sshRemoteMatch[1]);
+      cleaned = 'file://' + (sshRemoteMatch[2] || '/');
+    } else if (/^antigravity-ide:\/\/file/i.test(cleaned)) {
       cleaned = 'file://' + cleaned.replace(/^antigravity-ide:\/\/file/i, '');
     } else if (/^vscode-file:\/\/vscode-app/i.test(cleaned)) {
       cleaned = 'file://' + cleaned.replace(/^vscode-file:\/\/vscode-app/i, '');
@@ -279,6 +303,7 @@
       filePath: post.pathPart || pathStr,
       lineStart: preStart || post.lineStart || null,
       lineEnd: preEnd || post.lineEnd || null,
+      ...(sshHost ? { sshHost } : {}),
     };
   }
 
@@ -589,11 +614,12 @@
           return {
             kind: 'file',
             filePath: parsed.filePath,
-            rawUri: rawRef.startsWith('file://') ? rawRef : toFileUri(parsed.filePath),
+            rawUri: rawRef.startsWith('file://') || rawRef.startsWith('vscode-remote://') ? rawRef : toFileUri(parsed.filePath),
             lineStart,
             lineEnd,
             text: labelText || getBaseName(parsed.filePath),
             element: pillEl,
+            ...(parsed.sshHost ? { sshHost: parsed.sshHost } : {}),
           };
         }
       }
@@ -609,7 +635,7 @@
         }
         return null;
       }
-      if (/^(?:file|vscode-file|antigravity-ide):/i.test(href)) {
+      if (/^(?:file|vscode-file|antigravity-ide|vscode-remote):/i.test(href)) {
         const parsed = parseFileUriToPath(href);
         if (parsed.filePath) {
           return {
@@ -620,6 +646,7 @@
             lineEnd: parsed.lineEnd,
             text: (anchor.textContent || '').trim() || getBaseName(parsed.filePath),
             element: anchor,
+            ...(parsed.sshHost ? { sshHost: parsed.sshHost } : {}),
           };
         }
       }
@@ -725,6 +752,15 @@
     '.ag-omni-sandbox-badge{margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.2)));background:var(--ag-cs-tonal-1,rgba(255,255,255,.04));color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));font-size:11px;font-weight:500;letter-spacing:.01em;line-height:1;white-space:nowrap;user-select:none;opacity:.86}',
     '.ag-omni-aux-overlay{width:100%;flex:1 1 0%;min-height:360px;border:0;display:block;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));opacity:0;transition:opacity 140ms ease}',
     '.ag-omni-aux-overlay[data-wb-ready="1"]{opacity:1}',
+    '.ag-omni-svg-modal-backdrop{position:fixed;inset:0;z-index:2147483642;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(6,8,12,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}',
+    '.ag-omni-svg-modal{display:flex;flex-direction:column;width:min(1120px,92vw);height:min(820px,88vh);border-radius:var(--ag-cs-r-lg,12px);border:1px solid var(--ag-cs-border-2,rgba(148,163,184,.24));background:var(--ag-cs-popover-bg,var(--card,#14171f));color:var(--foreground,#f1f5f9);box-shadow:0 24px 64px rgba(0,0,0,.55);font-family:var(--font-sans,system-ui,sans-serif);overflow:hidden}',
+    '.ag-omni-svg-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--ag-cs-border-1,rgba(148,163,184,.16));background:var(--ag-cs-tonal-2,rgba(255,255,255,.03));flex-shrink:0}',
+    '.ag-omni-svg-modal-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}',
+    '.ag-omni-svg-modal-toolbar{display:flex;align-items:center;gap:6px;flex-shrink:0}',
+    '.ag-omni-svg-zoom-label{min-width:44px;text-align:center;font-size:11px;font-family:var(--ag-cs-mono-stack,ui-monospace,SFMono-Regular,Menlo,monospace);color:var(--muted-foreground,#94a3b8)}',
+    '.ag-omni-svg-modal-stage{position:relative;flex:1 1 0%;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:18px;background:#fff;cursor:grab;user-select:none}',
+    '.ag-omni-svg-modal-stage[data-dragging="1"]{cursor:grabbing}',
+    '.ag-omni-svg-modal-img{display:block;max-width:100%;max-height:100%;transform-origin:center center;transition:transform 60ms ease-out;pointer-events:none}',
   ].join('');
 
   function createOmniClient(env = {}) {
@@ -735,8 +771,74 @@
     let linkTarget = 'builtin';
     let serverMeta = null;
     let cachedWorkspaceRoot = '';
+    let cachedWindowSshHost = '';
+    let sshHostFetchPromise = null;
+    let sshHostCooldownUntil = 0;
     let mounted = false;
     let destroyed = false;
+
+    function readRemoteAuthorityFromLocation() {
+      try {
+        const search = W?.location?.search;
+        if (!search || typeof URLSearchParams !== 'function') return '';
+        const auth = new URLSearchParams(search).get('remoteAuthority') || '';
+        const m = /^ssh-remote(?:\+|%2B)(.+)$/i.exec(String(auth).trim());
+        return m ? decodeSshRemoteAuthority(m[1]) : '';
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function isSshRemoteWindow() {
+      const kind = W?.sshRemote?.kind;
+      if (kind === 'local') return false;
+      if (kind === 'ssh') return true;
+      return Boolean(readRemoteAuthorityFromLocation());
+    }
+
+    function resolveEffectiveSshHost(explicitSshHost = '') {
+      if (W?.sshRemote?.kind === 'local') return '';
+      return String(explicitSshHost || cachedWindowSshHost || readRemoteAuthorityFromLocation() || '').trim();
+    }
+
+    async function ensureWindowSshHost() {
+      if (W?.sshRemote?.kind === 'local') return '';
+      if (cachedWindowSshHost) return cachedWindowSshHost;
+      if (W?.sshRemote && W.sshRemote.kind === 'ssh' && typeof W.sshRemote.getState === 'function') {
+        if (sshHostFetchPromise) return sshHostFetchPromise;
+        if (Date.now() < sshHostCooldownUntil) {
+          return readRemoteAuthorityFromLocation();
+        }
+        sshHostFetchPromise = (async () => {
+          try {
+            const st = await W.sshRemote.getState();
+            const host = String(
+              st?.currentHost || st?.connectedHosts?.[0] || st?.connected?.[0]?.host || ''
+            ).trim();
+            if (host) {
+              cachedWindowSshHost = host;
+              return host;
+            }
+          } catch (_) {}
+          const fallback = readRemoteAuthorityFromLocation();
+          if (fallback) {
+            cachedWindowSshHost = fallback;
+            return fallback;
+          }
+          sshHostCooldownUntil = Date.now() + 2000;
+          return '';
+        })().finally(() => {
+          sshHostFetchPromise = null;
+        });
+        return sshHostFetchPromise;
+      }
+      const fallback = readRemoteAuthorityFromLocation();
+      if (fallback) {
+        cachedWindowSshHost = fallback;
+        return fallback;
+      }
+      return '';
+    }
 
     let rpcSeq = 0;
     let tabSeq = 0;
@@ -746,6 +848,10 @@
     const decoratedMermaidBoxes = new Set();
     const decoratedInlineSvgWrappers = new Set();
     const mountedAuxSwitches = new Set();
+    const INLINE_SVG_CACHE_MAX = 64;
+    const inlineSvgDataCache = new Map();
+    const inlineSvgInFlight = new Map();
+    let activeSvgModalCleanup = null;
 
     // Zero-DOM-mutation CSS Custom Highlight API state
     const textNodeTokenMap = new WeakMap();
@@ -1455,6 +1561,7 @@
     // ── Streaming Workbench URL Builder & Aux Sync ───────────────────────────
     function buildViewerUrl(meta, opts = {}) {
       const vs = readVisualState();
+      const sshHost = resolveEffectiveSshHost(opts.sshHost);
       const params = [
         `token=${encodeURIComponent(meta.token)}`,
         `path=${encodeURIComponent(opts.filePath || '')}`,
@@ -1466,6 +1573,7 @@
         `corners=${encodeURIComponent(vs.corners)}`,
         `lang=${encodeURIComponent(vs.lang)}`,
       ];
+      if (sshHost) params.push(`ssh=${encodeURIComponent(sshHost)}`);
       if (opts.name) params.push(`name=${encodeURIComponent(String(opts.name))}`);
       if (opts.lineStart) params.push(`lineStart=${encodeURIComponent(String(opts.lineStart))}`);
       if (opts.lineEnd) params.push(`lineEnd=${encodeURIComponent(String(opts.lineEnd))}`);
@@ -1475,10 +1583,13 @@
       return `${meta.baseUrl}/viewer?${params.join('&')}${hash}`;
     }
 
-    function buildStreamUrl(meta, filePath) {
+    function buildStreamUrl(meta, filePath, explicitSshHost = '') {
       if (!meta || !meta.baseUrl || !meta.token || !filePath) return '';
       const base = String(meta.baseUrl).replace(/\/+$/, '');
-      return `${base}/stream?token=${encodeURIComponent(meta.token)}&path=${encodeURIComponent(filePath)}`;
+      const sshHost = resolveEffectiveSshHost(explicitSshHost);
+      let url = `${base}/stream?token=${encodeURIComponent(meta.token)}&path=${encodeURIComponent(filePath)}`;
+      if (sshHost) url += `&ssh=${encodeURIComponent(sshHost)}`;
+      return url;
     }
 
     function buildSyncPayload(sessionOverride) {
@@ -1568,12 +1679,12 @@
         else if (wsHint) finalPath = normalizeSlashes(wsHint).replace(/\/$/, '') + '/' + finalPath.replace(/^\.\//, '');
       }
 
-      const meta = await ensureServerMeta();
-      if (!meta) {
-        if (finalPath) return openExternalTarget(finalPath);
-        return false;
-      }
+      const [meta, resolvedWindowSsh] = await Promise.all([
+        ensureServerMeta(),
+        !opts.sshHost && !parsed.sshHost && isSshRemoteWindow() ? ensureWindowSshHost() : Promise.resolve(''),
+      ]);
 
+      const sshHost = resolveEffectiveSshHost(opts.sshHost || parsed.sshHost || resolvedWindowSsh);
       const resolvedKind = isInlineMermaid ? 'mermaid' : detectPreviewKind(finalPath, opts.kind);
       const s = getStrings();
       const baseTitle = opts.title || (finalPath ? getBaseName(finalPath) : s.omniZoomDiagram);
@@ -1583,14 +1694,44 @@
         ? 'prism-omni__mermaid'
         : `prism-omni__${shortStableHash(normalizeSlashes(finalPath).toLowerCase())}`;
 
-      const viewerUrl = buildViewerUrl(meta, {
-        filePath: finalPath,
-        kind: resolvedKind,
-        name: baseTitle,
-        lineStart,
-        lineEnd,
-        rawContent: isInlineMermaid ? opts.rawContent || '' : '',
-      });
+      const viewerUrl = meta
+        ? buildViewerUrl(meta, {
+            filePath: finalPath,
+            kind: resolvedKind,
+            name: baseTitle,
+            lineStart,
+            lineEnd,
+            sshHost,
+            rawContent: isInlineMermaid ? opts.rawContent || '' : '',
+          })
+        : '';
+
+      if (resolvedKind === 'svg' && (isSshRemoteWindow() || Boolean(sshHost) || opts.inlineDataUrl)) {
+        let dataUrl = typeof opts.inlineDataUrl === 'string' && opts.inlineDataUrl ? opts.inlineDataUrl : '';
+        if (!dataUrl && finalPath) {
+          const assetRes = await fetchInlineSvgDataUri(finalPath, sshHost);
+          if (assetRes && assetRes.ok && assetRes.dataUrl) {
+            dataUrl = assetRes.dataUrl;
+          }
+        }
+        if (dataUrl) {
+          return openSvgPreviewModal({
+            dataUrl,
+            title: tabTitle,
+            filePath: finalPath,
+            sshHost,
+            viewerUrl,
+          });
+        }
+        if (viewerUrl) return openExternalTarget(viewerUrl);
+        if (finalPath) return openExternalTarget(finalPath);
+        return false;
+      }
+
+      if (!meta) {
+        if (finalPath) return openExternalTarget(finalPath);
+        return false;
+      }
 
       return openInHostNativeBrowserTab(viewerUrl, {
         title: tabTitle,
@@ -1751,6 +1892,7 @@
             openFile(absBase, {
               mode: 'workbench',
               rawUri: meta.rawUri,
+              ...(meta.sshHost ? { sshHost: meta.sshHost } : {}),
               lineStart: meta.lineStart,
               lineEnd: meta.lineEnd,
             }),
@@ -2404,24 +2546,29 @@
     }
 
     function decodeSvgPillCandidate(raw) {
-      if (!raw) return '';
-      let fp = parseFileUriToPath(raw).filePath;
-      if (!fp) return '';
+      if (!raw) return { filePath: '', sshHost: '' };
+      const parsed = parseFileUriToPath(raw);
+      let fp = parsed.filePath;
+      if (!fp) return { filePath: '', sshHost: parsed.sshHost || '' };
       if (/%[0-9A-Fa-f]{2}/.test(fp)) {
         try { fp = decodeURIComponent(fp); } catch (_) {}
       }
-      return fp;
+      return { filePath: fp, sshHost: parsed.sshHost || '' };
     }
 
-    function resolveMarkdownSvgPillPath(btn) {
-      if (!btn || typeof btn.getAttribute !== 'function') return '';
+    function resolveMarkdownSvgPillInfo(btn) {
+      if (!btn || typeof btn.getAttribute !== 'function') return { filePath: '', sshHost: '' };
       const titleRaw = btn.getAttribute('title') || '';
-      const titlePath = decodeSvgPillCandidate(titleRaw);
+      const titleInfo = decodeSvgPillCandidate(titleRaw);
+      const titlePath = titleInfo.filePath;
       const isAbs = (p) => /^(\/|[A-Za-z]:[\\/])/.test(p);
+      let fallbackSshHost = titleInfo.sshHost || '';
       for (const attr of ['data-uri', 'data-file-uri', 'data-active-file-uri', 'title']) {
         const raw = btn.getAttribute(attr);
         if (!raw) continue;
-        const fp = decodeSvgPillCandidate(raw);
+        const info = decodeSvgPillCandidate(raw);
+        if (info.sshHost && !fallbackSshHost) fallbackSshHost = info.sshHost;
+        const fp = info.filePath;
         if (fp && getFileExt(fp) === 'svg') {
           if (
             /%[0-9A-Fa-f]{2}/.test(fp) &&
@@ -2430,12 +2577,16 @@
             getFileExt(titlePath) === 'svg' &&
             !/%[0-9A-Fa-f]{2}/.test(titlePath)
           ) {
-            return titlePath;
+            return { filePath: titlePath, sshHost: info.sshHost || fallbackSshHost };
           }
-          return fp;
+          return { filePath: fp, sshHost: info.sshHost || fallbackSshHost };
         }
       }
-      return '';
+      return { filePath: '', sshHost: '' };
+    }
+
+    function resolveMarkdownSvgPillPath(btn) {
+      return resolveMarkdownSvgPillInfo(btn).filePath;
     }
 
     function isStandaloneSvgWrapper(wrapper, bdi) {
@@ -2452,16 +2603,283 @@
       return true;
     }
 
-    function setInlineSvgCardSrc(card, img, filePath) {
+    async function fetchInlineSvgDataUri(filePath, sshHost = '') {
+      const cleanHost = String(sshHost || '').trim();
+      const cacheKey = `${cleanHost}\0${filePath}`;
+      if (inlineSvgDataCache.has(cacheKey)) {
+        const cached = inlineSvgDataCache.get(cacheKey);
+        inlineSvgDataCache.delete(cacheKey);
+        inlineSvgDataCache.set(cacheKey, cached);
+        return { ok: true, dataUrl: cached };
+      }
+      const existing = inlineSvgInFlight.get(cacheKey);
+      if (existing) return existing;
+
+      const promise = (async () => {
+        const res = await callOmniRpc(
+          'readInlineAsset',
+          { path: filePath, ...(cleanHost ? { sshHost: cleanHost } : {}) },
+          15000
+        );
+        if (!res || !res.ok || !res.base64) {
+          return {
+            ok: false,
+            disposed: Boolean(res?.disposed),
+            status: res?.status || 0,
+            error: res?.error || 'Failed to load inline SVG',
+          };
+        }
+        const mime = String(res.mime || 'image/svg+xml').split(';')[0].trim() || 'image/svg+xml';
+        const dataUrl = `data:${mime};base64,${res.base64}`;
+        inlineSvgDataCache.set(cacheKey, dataUrl);
+        while (inlineSvgDataCache.size > INLINE_SVG_CACHE_MAX) {
+          const oldest = inlineSvgDataCache.keys().next().value;
+          if (oldest === undefined) break;
+          inlineSvgDataCache.delete(oldest);
+        }
+        return { ok: true, dataUrl };
+      })().finally(() => {
+        inlineSvgInFlight.delete(cacheKey);
+      });
+
+      inlineSvgInFlight.set(cacheKey, promise);
+      return promise;
+    }
+
+    function closeSvgPreviewModal() {
+      if (typeof activeSvgModalCleanup === 'function') {
+        try { activeSvgModalCleanup(); } catch (_) {}
+        activeSvgModalCleanup = null;
+      }
+    }
+
+    function openSvgPreviewModal({ dataUrl, title, filePath, viewerUrl }) {
+      if (!D || !D.body || !dataUrl) return false;
+      closeSvgPreviewModal();
+
+      const s = getStrings();
+      const backdrop = markNoTranslate(D.createElement('div'));
+      backdrop.className = 'ag-omni-svg-modal-backdrop';
+      backdrop.setAttribute('role', 'dialog');
+      backdrop.setAttribute('aria-modal', 'true');
+      backdrop.setAttribute('data-testid', 'ag-omni-svg-preview-modal');
+      backdrop.setAttribute('data-ag-prism-omni-owned', '1');
+
+      const modal = D.createElement('div');
+      modal.className = 'ag-omni-svg-modal';
+
+      const header = D.createElement('div');
+      header.className = 'ag-omni-svg-modal-header';
+
+      const titleEl = D.createElement('div');
+      titleEl.className = 'ag-omni-svg-modal-title';
+      titleEl.textContent = title || getBaseName(filePath) || s.omniZoomDiagram;
+
+      const toolbar = D.createElement('div');
+      toolbar.className = 'ag-omni-svg-modal-toolbar';
+
+      const makeToolBtn = (label, testId, ariaLabel) => {
+        const b = D.createElement('button');
+        b.type = 'button';
+        b.className = 'ag-omni-btn';
+        b.setAttribute('data-testid', testId);
+        b.setAttribute('data-ag-prism-omni-owned', '1');
+        b.textContent = label;
+        if (ariaLabel) b.setAttribute('aria-label', ariaLabel);
+        return b;
+      };
+
+      const btnZoomOut = makeToolBtn('−', 'ag-omni-svg-zoom-out', 'Zoom Out');
+      const zoomLabel = D.createElement('span');
+      zoomLabel.className = 'ag-omni-svg-zoom-label';
+      zoomLabel.setAttribute('data-testid', 'ag-omni-svg-zoom-label');
+      const btnZoomIn = makeToolBtn('+', 'ag-omni-svg-zoom-in', 'Zoom In');
+      const btnFit = makeToolBtn('Fit', 'ag-omni-svg-zoom-fit', 'Fit');
+      const btnActual = makeToolBtn('100%', 'ag-omni-svg-zoom-100', '100%');
+      const btnExternal = makeToolBtn(s.omniOpenBrowser, 'ag-omni-svg-open-external', s.omniOpenBrowser);
+      const btnClose = makeToolBtn('×', 'ag-omni-svg-close', 'Close');
+
+      toolbar.appendChild(btnZoomOut);
+      toolbar.appendChild(zoomLabel);
+      toolbar.appendChild(btnZoomIn);
+      toolbar.appendChild(btnFit);
+      toolbar.appendChild(btnActual);
+      toolbar.appendChild(btnExternal);
+      toolbar.appendChild(btnClose);
+
+      header.appendChild(titleEl);
+      header.appendChild(toolbar);
+
+      const stage = D.createElement('div');
+      stage.className = 'ag-omni-svg-modal-stage';
+      stage.setAttribute('data-testid', 'ag-omni-svg-modal-stage');
+
+      const img = D.createElement('img');
+      img.className = 'ag-omni-svg-modal-img';
+      img.setAttribute('data-testid', 'ag-omni-svg-modal-img');
+      img.setAttribute('draggable', 'false');
+      img.alt = titleEl.textContent;
+      img.src = dataUrl;
+
+      stage.appendChild(img);
+      modal.appendChild(header);
+      modal.appendChild(stage);
+      backdrop.appendChild(modal);
+
+      let scaleMode = 'fit';
+      let scale = 1;
+      let panX = 0;
+      let panY = 0;
+      let dragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let origPanX = 0;
+      let origPanY = 0;
+
+      const applyTransform = () => {
+        if (scaleMode === 'fit') {
+          img.style.maxWidth = '100%';
+          img.style.maxHeight = '100%';
+          btnFit.setAttribute('data-active', '1');
+          btnActual.removeAttribute('data-active');
+          zoomLabel.textContent = scale === 1 ? 'Fit' : `${Math.round(scale * 100)}%`;
+        } else {
+          img.style.maxWidth = 'none';
+          img.style.maxHeight = 'none';
+          btnFit.removeAttribute('data-active');
+          if (Math.abs(scale - 1) < 0.001) btnActual.setAttribute('data-active', '1');
+          else btnActual.removeAttribute('data-active');
+          zoomLabel.textContent = `${Math.round(scale * 100)}%`;
+        }
+        img.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+      };
+
+      const setZoom = (nextScale, nextMode = 'manual') => {
+        scaleMode = nextMode;
+        scale = Math.min(12, Math.max(0.1, nextScale));
+        applyTransform();
+      };
+
+      btnZoomIn.addEventListener('click', () => setZoom(scale * 1.25, 'manual'));
+      btnZoomOut.addEventListener('click', () => setZoom(scale / 1.25, 'manual'));
+      btnFit.addEventListener('click', () => {
+        panX = 0;
+        panY = 0;
+        setZoom(1, 'fit');
+      });
+      btnActual.addEventListener('click', () => {
+        panX = 0;
+        panY = 0;
+        setZoom(1, 'manual');
+      });
+      btnExternal.addEventListener('click', () => {
+        const target = viewerUrl || filePath;
+        if (target) void openExternalTarget(target);
+      });
+
+      const onStageWheel = (ev) => {
+        ev.preventDefault();
+        const factor = ev.deltaY < 0 ? 1.15 : 1 / 1.15;
+        setZoom(scale * factor, 'manual');
+      };
+      const onStageMouseDown = (ev) => {
+        if (ev.button !== 0) return;
+        dragging = true;
+        dragStartX = ev.clientX;
+        dragStartY = ev.clientY;
+        origPanX = panX;
+        origPanY = panY;
+        stage.setAttribute('data-dragging', '1');
+      };
+      const onDocMouseMove = (ev) => {
+        if (!dragging) return;
+        panX = origPanX + (ev.clientX - dragStartX);
+        panY = origPanY + (ev.clientY - dragStartY);
+        applyTransform();
+      };
+      const onDocMouseUp = () => {
+        if (!dragging) return;
+        dragging = false;
+        stage.removeAttribute('data-dragging');
+      };
+      const onKeyDown = (ev) => {
+        if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          closeSvgPreviewModal();
+        }
+      };
+      const onBackdropClick = (ev) => {
+        if (ev.target === backdrop) closeSvgPreviewModal();
+      };
+
+      btnClose.addEventListener('click', closeSvgPreviewModal);
+      backdrop.addEventListener('click', onBackdropClick);
+      stage.addEventListener('wheel', onStageWheel, { passive: false });
+      stage.addEventListener('mousedown', onStageMouseDown);
+      D.addEventListener('mousemove', onDocMouseMove);
+      D.addEventListener('mouseup', onDocMouseUp);
+      D.addEventListener('keydown', onKeyDown, true);
+
+      activeSvgModalCleanup = () => {
+        D.removeEventListener('mousemove', onDocMouseMove);
+        D.removeEventListener('mouseup', onDocMouseUp);
+        D.removeEventListener('keydown', onKeyDown, true);
+        try { backdrop.remove(); } catch (_) {}
+      };
+
+      applyTransform();
+      D.body.appendChild(backdrop);
+      return true;
+    }
+
+    function isBlockedLoopbackImgSrc(src) {
+      return /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//i.test(String(src || '').trim());
+    }
+
+    function setInlineSvgCardSrc(card, img, filePath, explicitSshHost = '') {
       if (!card || !img || !filePath) return;
+      const immediateSsh = resolveEffectiveSshHost(explicitSshHost || card.__agOmniSvgSshHost || '');
+      const sshWindow = isSshRemoteWindow();
+      const needsSshWait = sshWindow && !immediateSsh;
+
+      if (sshWindow || immediateSsh) {
+        if (!needsSshWait) {
+          const cacheKey = `${immediateSsh}\0${filePath}`;
+          const cached = inlineSvgDataCache.get(cacheKey);
+          if (cached) {
+            inlineSvgDataCache.delete(cacheKey);
+            inlineSvgDataCache.set(cacheKey, cached);
+            card.__agOmniSvgDataUrl = cached;
+            if (img.src !== cached) img.src = cached;
+            return;
+          }
+        }
+        void (needsSshWait ? ensureWindowSshHost() : Promise.resolve(immediateSsh)).then((resolvedSsh) => {
+          if (destroyed || !card.isConnected || card.__agOmniSvgPath !== filePath) return;
+          const sshHost = resolveEffectiveSshHost(explicitSshHost || card.__agOmniSvgSshHost || resolvedSsh);
+          if (sshHost && !card.__agOmniSvgSshHost) card.__agOmniSvgSshHost = sshHost;
+          return fetchInlineSvgDataUri(filePath, sshHost).then((res) => {
+            if (destroyed || !card.isConnected || card.__agOmniSvgPath !== filePath) return;
+            if (res && res.ok && res.dataUrl) {
+              card.__agOmniSvgDataUrl = res.dataUrl;
+              if (img.src !== res.dataUrl) img.src = res.dataUrl;
+            } else if (res && !res.disposed) {
+              try { card.remove?.(); } catch (_) {}
+            }
+          });
+        });
+        return;
+      }
+
       if (serverMeta?.baseUrl && serverMeta?.token) {
-        const url = buildStreamUrl(serverMeta, filePath);
+        const url = buildStreamUrl(serverMeta, filePath, '');
         if (url) img.src = url;
         return;
       }
       void ensureServerMeta().then((meta) => {
-        if (!meta || !card.isConnected || card.__agOmniSvgPath !== filePath) return;
-        const url = buildStreamUrl(meta, filePath);
+        if (destroyed || !meta || !card.isConnected || card.__agOmniSvgPath !== filePath) return;
+        const url = buildStreamUrl(meta, filePath, '');
         if (url) img.src = url;
       });
     }
@@ -2488,26 +2906,41 @@
           const bdi = btn.parentElement;
           const wrapper = bdi?.parentElement;
           if (!isStandaloneSvgWrapper(wrapper, bdi)) continue;
-          const filePath = resolveMarkdownSvgPillPath(btn);
+          const { filePath, sshHost } = resolveMarkdownSvgPillInfo(btn);
           if (!filePath) continue;
 
           const label = (btn.textContent || '').trim() || getBaseName(filePath);
           const existingCard = Array.from(wrapper.children || []).find(
             (ch) => ch.getAttribute?.('data-testid') === 'ag-omni-inline-svg'
           );
-          if (wrapper.getAttribute?.('data-omni-inline-svg') === '1') {
-            if (wrapper.getAttribute?.('data-omni-svg-path') === filePath) continue;
-            wrapper.setAttribute('data-omni-svg-path', filePath);
-            if (existingCard) {
-              existingCard.__agOmniSvgPath = filePath;
-              existingCard.__agOmniSvgTitle = label;
-              const existingImg = existingCard.querySelector?.('.ag-omni-inline-svg-img');
-              if (existingImg) {
-                existingImg.alt = label;
-                setInlineSvgCardSrc(existingCard, existingImg, filePath);
-              }
+          if (wrapper.getAttribute?.('data-omni-inline-svg') === '1' && existingCard) {
+            const existingImg = existingCard.querySelector?.('.ag-omni-inline-svg-img');
+            const isSshMode = isSshRemoteWindow() || Boolean(sshHost || existingCard.__agOmniSvgSshHost);
+            const needsReload = Boolean(
+              existingImg &&
+              isSshMode &&
+              (
+                !existingImg.src ||
+                isBlockedLoopbackImgSrc(existingImg.src) ||
+                (existingImg.complete && existingImg.naturalWidth === 0)
+              )
+            );
+            if (
+              !needsReload &&
+              wrapper.getAttribute?.('data-omni-svg-path') === filePath &&
+              (!sshHost || existingCard.__agOmniSvgSshHost === sshHost)
+            ) {
               continue;
             }
+            wrapper.setAttribute('data-omni-svg-path', filePath);
+            existingCard.__agOmniSvgPath = filePath;
+            existingCard.__agOmniSvgTitle = label;
+            if (sshHost) existingCard.__agOmniSvgSshHost = sshHost;
+            if (existingImg) {
+              existingImg.alt = label;
+              setInlineSvgCardSrc(existingCard, existingImg, filePath, existingCard.__agOmniSvgSshHost || sshHost);
+            }
+            continue;
           }
 
           const card = markNoTranslate(D.createElement('div'));
@@ -2516,6 +2949,7 @@
           card.setAttribute('data-ag-prism-omni-owned', '1');
           card.__agOmniSvgPath = filePath;
           card.__agOmniSvgTitle = label;
+          card.__agOmniSvgSshHost = sshHost || '';
 
           const img = D.createElement('img');
           img.className = 'ag-omni-inline-svg-img';
@@ -2531,6 +2965,8 @@
               mode: 'workbench',
               kind: 'svg',
               title: card.__agOmniSvgTitle,
+              ...(card.__agOmniSvgSshHost ? { sshHost: card.__agOmniSvgSshHost } : {}),
+              ...(card.__agOmniSvgDataUrl ? { inlineDataUrl: card.__agOmniSvgDataUrl } : {}),
             });
           };
           img.addEventListener('click', openSvg);
@@ -2554,7 +2990,7 @@
           wrapper.setAttribute('data-omni-svg-path', filePath);
           decoratedInlineSvgWrappers.add(wrapper);
 
-          setInlineSvgCardSrc(card, img, filePath);
+          setInlineSvgCardSrc(card, img, filePath, sshHost);
         }
       }
     }
@@ -3000,9 +3436,12 @@
 
         const switchMode = async (toWorkbench, opts = {}) => {
           if (toWorkbench) {
-            const meta = await ensureServerMeta();
+            const [meta, sshHost] = await Promise.all([
+              ensureServerMeta(),
+              isSshRemoteWindow() ? ensureWindowSshHost() : Promise.resolve(''),
+            ]);
             if (!meta) {
-              if (!opts.auto) void openFile(rec.filePath, { mode: 'workbench' });
+              if (!opts.auto) void openFile(rec.filePath, { mode: 'workbench', sshHost });
               return;
             }
             btnWb.setAttribute('data-active', '1');
@@ -3037,7 +3476,7 @@
               hostEl.appendChild(ifr);
             }
             rec.activeMode = 'workbench';
-            const nextSrc = buildViewerUrl(meta, { filePath: rec.filePath, kind: detectPreviewKind(rec.filePath) });
+            const nextSrc = buildViewerUrl(meta, { filePath: rec.filePath, kind: detectPreviewKind(rec.filePath), sshHost });
             rec.iframe.hidden = false;
             if (rec.iframe.src !== nextSrc) {
               rec.iframe.removeAttribute('data-wb-ready');
@@ -3339,6 +3778,7 @@
       if (mounted || !D || !W) return;
       mounted = true;
       installRpcResolver();
+      if (isSshRemoteWindow()) void ensureWindowSshHost();
       ensureStyleInjected();
       ensureRootAttrObserver();
 
@@ -3456,6 +3896,7 @@
         rootAttrObserver = null;
       }
       closeContextMenu();
+      closeSvgPreviewModal();
       purgeLegacyOmniDock();
       unwrapAllModifications();
 
@@ -3543,6 +3984,8 @@
       }
       pendingRpc.clear();
       logicalTabIdMap.clear();
+      inlineSvgDataCache.clear();
+      inlineSvgInFlight.clear();
       detachRuntime(true);
     }
 

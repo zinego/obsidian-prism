@@ -3556,6 +3556,17 @@ test('v1.0.1 compiler safety fixes, unified shared string pool (< 690 KiB CI bud
   assert.equal(rpcResult.ok, true);
   assert.equal(rpcResult.line, 5);
 
+  const pendingInlineRpc = hostWin.__agPrismOmniBridge.readInlineAsset({ path: '/data00/a.svg', sshHost: '10.37.100.48' });
+  assert.equal(rpcPayloads.length, 2);
+  assert.equal(rpcPayloads[1].action, 'readInlineAsset');
+  assert.equal(rpcPayloads[1].path, '/data00/a.svg');
+  assert.equal(rpcPayloads[1].sshHost, '10.37.100.48');
+  hostWin.__agPrismOmniBridge.resolve(rpcPayloads[1].id, { ok: true, status: 200, mime: 'image/svg+xml', base64: 'PHN2Zy8+' });
+  const inlineRpcResult = await pendingInlineRpc;
+  assert.equal(inlineRpcResult.ok, true);
+  assert.equal(inlineRpcResult.mime, 'image/svg+xml');
+  assert.equal(inlineRpcResult.base64, 'PHN2Zy8+');
+
   // Disabling omniModule puts window.__agPrismOmni into dormant state while keeping handle alive for re-enable
   hostWin.__agPrism = { getState: () => ({ cfg: { omniModule: 'off', linkTarget: 'external' } }) };
   const disableRes = vm.runInNewContext(omniExpr, omniSandbox);
