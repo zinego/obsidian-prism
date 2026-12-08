@@ -902,6 +902,21 @@ test('OmniServer.readStreamAsset & readInlineAsset RPC handle remote SSH, local 
     assert.equal(r1Cached.ok, true);
     assert.equal(sshCalls, 1, 'TTL cache must prevent duplicate sshFetcher call');
 
+    const r1Bypass = await srv.handleRpcAction('readInlineAsset', {
+      path: '/data00/home/arch.svg',
+      sshHost: '10.37.100.48',
+      bypassCache: true,
+    });
+    assert.equal(r1Bypass.ok, true);
+    assert.equal(sshCalls, 2, 'bypassCache: true must skip 10s TTL cache and invoke sshFetcher');
+
+    const r1AfterBypass = await srv.readStreamAsset({
+      path: '/data00/home/arch.svg',
+      sshHost: '10.37.100.48',
+    });
+    assert.equal(r1AfterBypass.ok, true);
+    assert.equal(sshCalls, 2, 'bypassCache: true must refresh TTL cache for subsequent reads');
+
     // 2. Remote oversize -> 413
     const rBigRemote = await srv.readStreamAsset({
       path: '/data00/home/huge.svg',

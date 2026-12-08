@@ -2137,6 +2137,224 @@ test('local window (sshRemote.kind === "local") never appends &ssh= to /stream o
   client.destroy();
 });
 
+test('SSH remote window aux preview mounts native DOM viewer for .svg (zoom/fit/100%/refresh/openExternal/cleanup/race/hot-reload), sandboxed srcdoc for .html, and prompt for unsupported; local window keeps /viewer iframe', async () => {
+  const { window, document } = createFakeDomEnvironment({ enableCssHighlights: true });
+  delete window.electronNative;
+  window.sshRemote = {
+    kind: 'ssh',
+    getState: async () => ({ currentHost: '10.37.100.48', connectedHosts: ['10.37.100.48'] }),
+  };
+
+  let docMouseMoveCount = 0;
+  let docMouseUpCount = 0;
+  const origAdd = document.addEventListener.bind(document);
+  const origRemove = document.removeEventListener.bind(document);
+  document.addEventListener = (type, fn, opts) => {
+    if (type === 'mousemove') docMouseMoveCount += 1;
+    if (type === 'mouseup') docMouseUpCount += 1;
+    return origAdd(type, fn, opts);
+  };
+  document.removeEventListener = (type, fn, opts) => {
+    if (type === 'mousemove') docMouseMoveCount = Math.max(0, docMouseMoveCount - 1);
+    if (type === 'mouseup') docMouseUpCount = Math.max(0, docMouseUpCount - 1);
+    return origRemove(type, fn, opts);
+  };
+
+  let svgRev = 1;
+  let pendingResolver = null;
+  let deferNextSvg = false;
+  const rpcCalls = [];
+  window.__agPrismOmniBridge = {
+    call: async (req) => {
+      rpcCalls.push(req);
+      if (req.action === 'readInlineAsset') {
+        if (req.path.endsWith('.html')) {
+          return {
+            ok: true,
+            status: 200,
+            mime: 'text/html',
+            base64: Buffer.from('<h1>Remote HTML</h1><script>window.x=1</script>', 'utf8').toString('base64'),
+            path: req.path,
+          };
+        }
+        if (req.path.endsWith('fail.svg')) {
+          return { ok: false, status: 502, error: 'SSH fetch failed' };
+        }
+        if (deferNextSvg && req.path.endsWith('slow.svg')) {
+          return await new Promise((resolve) => {
+            pendingResolver = resolve;
+          });
+        }
+        return {
+          ok: true,
+          status: 200,
+          mime: 'image/svg+xml',
+          base64: Buffer.from(`<svg data-rev="${svgRev}" xmlns="http://www.w3.org/2000/svg"/>`, 'utf8').toString('base64'),
+          path: req.path,
+        };
+      }
+      if (req.action === 'openExternal') {
+        return { ok: true, target: req.target };
+      }
+      return { ok: false };
+    },
+  };
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const fileShell = document.createElement('div');
+  fileShell.className = 'relative h-full w-full';
+  fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/arch.svg');
+  // Simulate stale pre-hot-reload switcher + blank iframe + mounted attrs
+  fileShell.setAttribute('data-omni-aux-mounted', '1');
+  const staleBar = document.createElement('div');
+  staleBar.setAttribute('data-testid', 'ag-omni-aux-switcher');
+  staleBar.setAttribute('data-ag-prism-omni-owned', '1');
+  const staleIframe = document.createElement('iframe');
+  staleIframe.setAttribute('data-testid', 'ag-omni-aux-iframe');
+  staleIframe.setAttribute('data-ag-prism-omni-owned', '1');
+  staleIframe.src = 'http://127.0.0.1:48123/viewer?token=old';
+  const rawBody = document.createElement('div');
+  rawBody.className = 'raw-source';
+  rawBody.textContent = '<svg/>';
+  rawBody.style.display = 'none';
+  fileShell.appendChild(staleBar);
+  fileShell.appendChild(staleIframe);
+  fileShell.appendChild(rawBody);
+  auxSplit.appendChild(fileShell);
+  document.body.appendChild(auxSplit);
+
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:48123', token: 'tok_ssh' }
+  );
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 1. Hot-reload cleaned stale iframe, mounted native DOM preview without localhost /viewer iframe
+  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'SSH window must never mount localhost /viewer iframe');
+  const inlinePreview = fileShell.querySelector('[data-testid="ag-omni-aux-inline-preview"]');
+  assert.ok(inlinePreview, 'SSH window must mount native DOM inline preview');
+  const img = inlinePreview.querySelector('[data-testid="ag-omni-aux-inline-img"]');
+  const expectedRev1 = `data:image/svg+xml;base64,${Buffer.from('<svg data-rev="1" xmlns="http://www.w3.org/2000/svg"/>', 'utf8').toString('base64')}`;
+  assert.equal(img.src, expectedRev1);
+
+  // 2. Zoom controls: +, -, 100%, Fit
+  const zoomLabel = inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-label"]');
+  assert.equal(zoomLabel.textContent, 'Fit');
+  inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-in"]').click();
+  assert.equal(zoomLabel.textContent, '125%');
+  inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-out"]').click();
+  assert.equal(zoomLabel.textContent, '100%');
+  inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-100"]').click();
+  assert.equal(zoomLabel.textContent, '100%');
+  assert.equal(inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-100"]').getAttribute('data-active'), '1');
+  inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-fit"]').click();
+  assert.equal(zoomLabel.textContent, 'Fit');
+
+  // 3. Refresh button bypasses cache (bypassCache: true) and updates image
+  svgRev = 2;
+  inlinePreview.querySelector('[data-testid="ag-omni-aux-refresh"]').click();
+  await new Promise((r) => setTimeout(r, 20));
+  const refreshCall = rpcCalls.filter((c) => c.action === 'readInlineAsset').at(-1);
+  assert.equal(refreshCall.bypassCache, true, 'Refresh button must pass bypassCache: true');
+  const expectedRev2 = `data:image/svg+xml;base64,${Buffer.from('<svg data-rev="2" xmlns="http://www.w3.org/2000/svg"/>', 'utf8').toString('base64')}`;
+  assert.equal(img.src, expectedRev2);
+
+  // 4. Open in browser button calls openExternal with /viewer?...&ssh=...
+  inlinePreview.querySelector('[data-testid="ag-omni-aux-open-external"]').click();
+  await new Promise((r) => setTimeout(r, 10));
+  const extCall = rpcCalls.filter((c) => c.action === 'openExternal').at(-1);
+  assert.ok(extCall, 'Open external button must call openExternal RPC');
+  assert.match(extCall.target, /^http:\/\/127\.0\.0\.1:48123\/viewer\?/);
+  assert.match(extCall.target, /ssh=10\.37\.100\.48/);
+
+  // 5. Switch back to Source removes inline preview & cleans up document mouse listeners
+  assert.equal(docMouseMoveCount, 2, 'Expected host pointermove + inline preview mousemove');
+  assert.equal(docMouseUpCount, 1, 'Expected inline preview mouseup');
+  const switcher = fileShell.querySelector('[data-testid="ag-omni-aux-switcher"]');
+  const [, btnRaw] = switcher.querySelectorAll('button');
+  btnRaw.click();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-inline-preview"]'), null, 'Switching to Source must remove inline preview');
+  assert.equal(docMouseMoveCount, 1, 'Inline preview document mousemove listener must be cleaned up');
+  assert.equal(docMouseUpCount, 0, 'Inline preview document mouseup listener must be cleaned up');
+  assert.equal(rawBody.style.display, '', 'Original raw content must be restored');
+
+  // 6. Race guard when switching .svg files in reconcileMountedAuxSwitches
+  const [btnWb] = switcher.querySelectorAll('button');
+  btnWb.click();
+  await new Promise((r) => setTimeout(r, 20));
+  deferNextSvg = true;
+  fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/slow.svg');
+  client._scanRoot(auxSplit);
+  await new Promise((r) => setTimeout(r, 15));
+
+  // Switch immediately to fast.svg before slow.svg resolves
+  fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/fast.svg');
+  client._scanRoot(auxSplit);
+  await new Promise((r) => setTimeout(r, 20));
+  const fastImg = fileShell.querySelector('[data-testid="ag-omni-aux-inline-img"]');
+  assert.equal(fastImg.src, expectedRev2);
+
+  // Now resolve stale slow.svg with different content -> must be ignored
+  const staleB64 = Buffer.from('<svg data-rev="STALE"/>', 'utf8').toString('base64');
+  pendingResolver({ ok: true, status: 200, mime: 'image/svg+xml', base64: staleB64 });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-inline-img"]').src, expectedRev2, 'Stale slow.svg response must be discarded');
+
+  // 7. Error state shows retry button
+  fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/fail.svg');
+  client._scanRoot(auxSplit);
+  await new Promise((r) => setTimeout(r, 20));
+  const retryBtn = fileShell.querySelector('[data-testid="ag-omni-aux-retry"]');
+  assert.ok(retryBtn && !retryBtn.hidden, 'Failed load must expose retry button');
+
+  // 8. SSH window opening .html uses sandbox="allow-scripts" (without allow-same-origin) + srcdoc
+  fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/page.html');
+  client._scanRoot(auxSplit);
+  await new Promise((r) => setTimeout(r, 25));
+  const htmlFrame = fileShell.querySelector('[data-testid="ag-omni-aux-inline-html-iframe"]');
+  assert.ok(htmlFrame, 'SSH .html must mount sandboxed srcdoc iframe');
+  assert.equal(htmlFrame.getAttribute('sandbox'), 'allow-scripts');
+  assert.match(htmlFrame.getAttribute('srcdoc'), /<h1>Remote HTML<\/h1>/);
+  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null);
+
+  // 9. Unsupported remote file type shows open-external prompt when Preview is clicked
+  fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/doc.pdf');
+  fileShell.setAttribute('data-testid', 'artifact-pdf-no-preview');
+  client._scanRoot(auxSplit);
+  await new Promise((r) => setTimeout(r, 25));
+  assert.ok(fileShell.querySelector('[data-testid="ag-omni-aux-open-external"]'), 'Unsupported remote type must show open-external button');
+
+  client.destroy();
+  assert.equal(docMouseMoveCount, 0);
+  assert.equal(docMouseUpCount, 0);
+
+  // 10. Local window regression check: opening .svg still mounts /viewer iframe
+  const localEnv = createFakeDomEnvironment({ enableCssHighlights: true });
+  localEnv.window.sshRemote = { kind: 'local', getState: async () => ({ currentHost: '10.37.100.48' }) };
+  const localSplit = localEnv.document.createElement('div');
+  localSplit.setAttribute('data-testid', 'aux-pane-split');
+  const localShell = localEnv.document.createElement('div');
+  localShell.className = 'relative h-full w-full';
+  localShell.setAttribute('data-omni-aux-file', 'file:///Users/demo/local.svg');
+  localSplit.appendChild(localShell);
+  localEnv.document.body.appendChild(localSplit);
+
+  const localClient = omniMod.createOmniClient({ window: localEnv.window, document: localEnv.document });
+  localClient.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:48123', token: 'tok_local' }
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  const localIframe = localShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  assert.ok(localIframe, 'Local window must still mount /viewer iframe');
+  assert.match(localIframe.src, /^http:\/\/127\.0\.0\.1:48123\/viewer\?/);
+  assert.equal(localShell.querySelector('[data-testid="ag-omni-aux-inline-preview"]'), null);
+  localClient.destroy();
+});
+
 // ── 7. CSS Token Alignment, Zero Legacy Dock Residue, vm.Script & Bundle Budget ─
 test('omni-client.js has zero persist:ag-prism-omni or custom dock creation, aligns style.css tokens, passes vm.Script + buildOmniClientExpression', () => {
   const clientCode = fs.readFileSync(CLIENT_PATH, 'utf8');

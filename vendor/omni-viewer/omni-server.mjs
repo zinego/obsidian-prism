@@ -915,22 +915,30 @@ export class OmniServer {
     });
   }
 
-  async _fetchRemoteFile(sshHost, remotePath) {
+  async _fetchRemoteFile(sshHost, remotePath, { bypassCache = false } = {}) {
     const key = `${sshHost}\0${remotePath}`;
-    const now = Date.now();
-    const cached = this._sshCache.get(key);
-    if (cached) {
-      if (now - cached.cachedAt < REMOTE_SSH_CACHE_TTL_MS) {
+    if (!bypassCache) {
+      const now = Date.now();
+      const cached = this._sshCache.get(key);
+      if (cached) {
+        if (now - cached.cachedAt < REMOTE_SSH_CACHE_TTL_MS) {
+          this._sshCache.delete(key);
+          this._sshCache.set(key, cached);
+          return cached.buffer;
+        }
         this._sshCache.delete(key);
-        this._sshCache.set(key, cached);
-        return cached.buffer;
+        this._sshCacheBytes = Math.max(0, this._sshCacheBytes - cached.size);
       }
-      this._sshCache.delete(key);
-      this._sshCacheBytes = Math.max(0, this._sshCacheBytes - cached.size);
-    }
 
-    const existing = this._sshInFlight.get(key);
-    if (existing) return await existing;
+      const existing = this._sshInFlight.get(key);
+      if (existing) return await existing;
+    } else {
+      const cached = this._sshCache.get(key);
+      if (cached) {
+        this._sshCache.delete(key);
+        this._sshCacheBytes = Math.max(0, this._sshCacheBytes - cached.size);
+      }
+    }
 
     const promise = (async () => {
       const buf = await this._execSshReadFile(sshHost, remotePath);
@@ -951,10 +959,14 @@ export class OmniServer {
       }
       return buf;
     })().finally(() => {
-      this._sshInFlight.delete(key);
+      if (this._sshInFlight.get(key) === promise) {
+        this._sshInFlight.delete(key);
+      }
     });
 
-    this._sshInFlight.set(key, promise);
+    if (!bypassCache) {
+      this._sshInFlight.set(key, promise);
+    }
     return await promise;
   }
 
@@ -1070,7 +1082,7 @@ export class OmniServer {
     stream.pipe(res);
   }
 
-  async readStreamAsset({ path: rawPath, sshHost: rawSshHost, maxBytes = 8 * 1024 * 1024 } = {}) {
+  async readStreamAsset({ path: rawPath, sshHost: rawSshHost, maxBytes = 8 * 1024 * 1024, bypassCache = false } = {}) {
     const rawLimit = Number(maxBytes);
     const safeMaxBytes = Number.isFinite(rawLimit) && rawLimit > 0
       ? Math.min(Math.floor(rawLimit), REMOTE_SSH_MAX_BYTES)
@@ -1087,7 +1099,7 @@ export class OmniServer {
         return { ok: false, status: rp.statusCode, error: rp.error };
       }
       try {
-        const buf = await this._fetchRemoteFile(sshHost, rp.cleanPath);
+        const buf = await this._fetchRemoteFile(sshHost, rp.cleanPath, { bypassCache: Boolean(bypassCache) });
         if (buf.length > safeMaxBytes) {
           return { ok: false, status: 413, error: 'File too large for inline transfer' };
         }
@@ -1789,6 +1801,7 @@ export class OmniServer {
         path: rawParams.path ?? rawParams.rawPath ?? '',
         sshHost: rawParams.sshHost ?? rawParams.ssh ?? '',
         maxBytes: rawParams.maxBytes,
+        bypassCache: Boolean(rawParams.bypassCache),
       });
     }
 
