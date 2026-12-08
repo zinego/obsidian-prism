@@ -943,6 +943,11 @@ export class OmniServer {
     const promise = (async () => {
       const buf = await this._execSshReadFile(sshHost, remotePath);
       if (buf.length <= REMOTE_SSH_CACHE_MAX_BYTES) {
+        const prev = this._sshCache.get(key);
+        if (prev) {
+          this._sshCache.delete(key);
+          this._sshCacheBytes = Math.max(0, this._sshCacheBytes - prev.size);
+        }
         const entry = { buffer: buf, cachedAt: Date.now(), size: buf.length };
         this._sshCache.set(key, entry);
         this._sshCacheBytes += entry.size;
@@ -1080,6 +1085,233 @@ export class OmniServer {
       else res.destroy();
     });
     stream.pipe(res);
+  }
+
+  async _buildMetaPayload({
+    path: rawPath = '',
+    sshHost: rawSsh = '',
+    headBytes = DEFAULT_HEAD_BYTES,
+    offset = 0,
+    bypassCache = false,
+  } = {}) {
+    let sshHost = '';
+    if (rawSsh !== null && rawSsh !== undefined && String(rawSsh).trim() !== '') {
+      sshHost = normalizeSshHost(rawSsh);
+      if (!sshHost) return { status: 400, body: { ok: false, error: 'Invalid ssh host parameter' } };
+    }
+
+    let absPath = '';
+    let sliceRes;
+    if (sshHost) {
+      const rp = normalizeRemotePosixPath(rawPath);
+      if (!rp.cleanPath) return { status: rp.statusCode, body: { ok: false, error: rp.error } };
+      absPath = rp.cleanPath;
+      try {
+        const remoteBuf = await this._fetchRemoteFile(sshHost, absPath, { bypassCache: Boolean(bypassCache) });
+        const safeOffset = Math.max(0, Number.isFinite(offset) ? Math.floor(offset) : 0);
+        const safeLimit = Math.min(
+          MAX_TEXT_SLICE_BYTES,
+          Math.max(1, Number.isFinite(headBytes) ? Math.floor(headBytes) : DEFAULT_HEAD_BYTES)
+        );
+        const rawSlice = remoteBuf.subarray(safeOffset, safeOffset + safeLimit);
+        const sliced = sliceBufferTextSafe(rawSlice, safeOffset, safeLimit, remoteBuf.length);
+        sliceRes = {
+          stat: { size: remoteBuf.length, mtimeMs: 0 },
+          ...sliced,
+        };
+      } catch (err) {
+        const code = err?.statusCode || 502;
+        return { status: code, body: { ok: false, error: err?.message || 'Unable to read remote file metadata' } };
+      }
+    } else {
+      const parsed = parseRawPathInput(rawPath);
+      if (parsed.blockedUnc) return { status: 403, body: { ok: false, error: 'Blocked remote UNC path' } };
+      absPath = parsed.cleanPath;
+      if (!absPath) return { status: 400, body: { ok: false, error: 'Missing path parameter' } };
+      try {
+        sliceRes = await readSafeFileSlice(absPath, offset, headBytes);
+      } catch (err) {
+        const code = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 400);
+        return { status: code, body: { ok: false, error: err?.message || 'Unable to read file metadata' } };
+      }
+    }
+
+    const ext = (sshHost ? path.posix.extname(absPath) : path.extname(absPath)).toLowerCase();
+    const previewKind = detectPreviewKind(absPath, MIME_BY_EXT[ext] || '');
+    const forceBinary =
+      previewKind === 'video' || previewKind === 'audio' || previewKind === 'pdf' || previewKind === 'font' ||
+      (previewKind === 'image' && ext !== '.svg');
+    const isBinary = forceBinary || sliceRes.hasNullByte;
+    const mime = lookupMimeType(absPath, isBinary);
+
+    const payload = {
+      ok: true,
+      path: absPath,
+      name: sshHost ? path.posix.basename(absPath) : path.basename(absPath),
+      ext,
+      size: sliceRes.stat.size,
+      mtimeMs: sliceRes.stat.mtimeMs,
+      mime,
+      isBinary,
+      previewKind,
+    };
+    if (sshHost) payload.ssh = sshHost;
+    if (!isBinary) {
+      payload.textSlice = sliceRes.buffer.toString('utf8');
+      payload.truncated = sliceRes.truncated;
+      payload.nextOffset = sliceRes.nextOffset;
+    }
+    return { status: 200, body: payload };
+  }
+
+  async _renderWorkbenchDocumentPayload(params = {}) {
+    const rawPath = String(params.path ?? params.filePath ?? '');
+    const reqKind = String(params.kind || 'auto').trim().toLowerCase();
+    const rawSsh = params.sshHost ?? params.ssh ?? '';
+    let sshHost = '';
+    if (rawSsh !== null && rawSsh !== undefined && String(rawSsh).trim() !== '') {
+      sshHost = normalizeSshHost(rawSsh);
+      if (!sshHost) return { ok: false, status: 400, error: 'Invalid ssh host parameter' };
+    }
+
+    let absPath = '';
+    let st = null;
+    let realTargetPath = '';
+    if (sshHost) {
+      if (rawPath) {
+        const rp = normalizeRemotePosixPath(rawPath);
+        if (!rp.cleanPath) return { ok: false, status: rp.statusCode, error: rp.error };
+        absPath = rp.cleanPath;
+        try {
+          const remoteBuf = await this._fetchRemoteFile(sshHost, absPath, { bypassCache: Boolean(params.bypassCache) });
+          st = { size: remoteBuf.length, mtimeMs: 0 };
+        } catch (err) {
+          if (reqKind !== 'mermaid') {
+            const code = err?.statusCode || 502;
+            return { ok: false, status: code, error: err?.message || 'Remote file unavailable' };
+          }
+          st = null;
+        }
+      } else if (reqKind !== 'mermaid') {
+        return { ok: false, status: 400, error: 'Missing path parameter' };
+      }
+    } else {
+      const parsed = rawPath ? parseRawPathInput(rawPath) : { cleanPath: '', blockedUnc: false };
+      if (parsed.blockedUnc) {
+        return { ok: false, status: 403, error: 'Blocked remote UNC path' };
+      }
+      absPath = parsed.cleanPath;
+
+      if (absPath) {
+        try {
+          const resolved = await resolveSafeFileRealPath(absPath, { allowDir: false });
+          realTargetPath = resolved.realTarget;
+          st = resolved.stat;
+        } catch (err) {
+          if (err?.statusCode === 403) {
+            return { ok: false, status: 403, error: err.message };
+          }
+          st = null;
+        }
+        if (!st && reqKind !== 'mermaid') {
+          return { ok: false, status: 404, error: 'Target file not found' };
+        }
+      } else if (reqKind !== 'mermaid') {
+        return { ok: false, status: 400, error: 'Missing path parameter' };
+      }
+    }
+
+    const wbMod = await this._loadWorkbenchModule();
+    const mime = absPath ? lookupMimeType(absPath, false) : 'text/plain; charset=utf-8';
+    let resolvedKind = reqKind;
+    if (!resolvedKind || resolvedKind === 'auto') {
+      if (wbMod && typeof wbMod.detectWorkbenchKind === 'function') {
+        resolvedKind = wbMod.detectWorkbenchKind(absPath, mime) || detectPreviewKind(absPath, mime);
+      } else {
+        resolvedKind = detectPreviewKind(absPath, mime);
+      }
+    }
+
+    const transport = params.transport === 'postMessage' ? 'postMessage' : 'http';
+    let sandboxUrl = '';
+    if (transport !== 'postMessage' && !sshHost && resolvedKind === 'html' && realTargetPath && st) {
+      const mountId = this._registerSandboxDir(path.dirname(realTargetPath));
+      const sandboxTok = this._deriveSandboxToken(mountId);
+      sandboxUrl = `${this.baseUrl}/sandbox/${sandboxTok}/${mountId}/${encodeURIComponent(path.basename(realTargetPath))}`;
+    }
+
+    const theme = params.theme === 'light' ? 'light' : 'dark';
+    const rawPal = String(params.palette || 'obsidian');
+    const palette = rawPal === 'warm' || rawPal === 'host' ? rawPal : 'obsidian';
+    const lightPreset = params.lightPreset === 'alabaster' ? 'alabaster' : 'crystal';
+    const rawAccent = String(params.accent || 'follow');
+    const accent = ['follow', 'cobalt', 'iris', 'amber', 'mono'].includes(rawAccent) ? rawAccent : 'follow';
+    const rawCorners = String(params.corners || 'balanced');
+    const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
+    const rawLang = String(params.lang || 'zh-CN');
+    const lang = SUPPORTED_VIEWER_LANGS.includes(rawLang) ? rawLang : 'zh-CN';
+    const sshSuffix = sshHost ? `&ssh=${encodeURIComponent(sshHost)}` : '';
+    const displayName = absPath
+      ? sshHost
+        ? path.posix.basename(absPath)
+        : path.basename(absPath)
+      : String(params.name || params.title || 'Mermaid Diagram');
+
+    const ctx = {
+      baseUrl: transport === 'postMessage' ? '' : this.baseUrl,
+      port: this.port,
+      token: transport === 'postMessage' ? '' : this.token,
+      transport,
+      bridgeToken: transport === 'postMessage' && typeof params.bridgeToken === 'string' ? params.bridgeToken : '',
+      path: absPath,
+      filePath: absPath,
+      ssh: sshHost,
+      name: displayName,
+      fileName: displayName,
+      ext: absPath ? (sshHost ? path.posix.extname(absPath) : path.extname(absPath)).toLowerCase() : '',
+      size: st ? st.size : 0,
+      mtimeMs: st ? st.mtimeMs : 0,
+      mime,
+      kind: resolvedKind,
+      previewKind: resolvedKind,
+      rawContent: typeof params.rawContent === 'string' ? params.rawContent : '',
+      streamUrl:
+        transport !== 'postMessage' && absPath
+          ? `${this.baseUrl}/stream?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
+          : '',
+      metaUrl:
+        transport !== 'postMessage' && absPath
+          ? `${this.baseUrl}/meta?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
+          : '',
+      sandboxInitUrl:
+        transport !== 'postMessage' && absPath
+          ? `${this.baseUrl}/sandbox-init?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
+          : '',
+      sandboxUrl,
+      theme,
+      palette,
+      lightPreset,
+      accent,
+      accentTone: accent,
+      corners,
+      cornerStyle: corners,
+      lang,
+      language: lang,
+      version: this.version,
+    };
+
+    const html =
+      wbMod && typeof wbMod.renderWorkbenchHtml === 'function'
+        ? await wbMod.renderWorkbenchHtml(ctx)
+        : buildFallbackViewerHtml(ctx);
+    return {
+      ok: true,
+      status: 200,
+      html: String(html || ''),
+      kind: resolvedKind,
+      path: absPath,
+      ssh: sshHost,
+    };
   }
 
   async readStreamAsset({ path: rawPath, sshHost: rawSshHost, maxBytes = 8 * 1024 * 1024, bypassCache = false } = {}) {
@@ -1268,79 +1500,17 @@ export class OmniServer {
       if (pathname === '/meta') {
         const rawPath = u.searchParams.get('path') || '';
         const rawSsh = u.searchParams.get('ssh');
-        let sshHost = '';
-        if (rawSsh !== null && rawSsh !== '') {
-          sshHost = normalizeSshHost(rawSsh);
-          if (!sshHost) return this._sendJson(res, 400, { ok: false, error: 'Invalid ssh host parameter' });
-        }
-
         const headBytes = u.searchParams.has('headBytes')
           ? parseInt(u.searchParams.get('headBytes'), 10)
           : DEFAULT_HEAD_BYTES;
         const offset = u.searchParams.has('offset') ? parseInt(u.searchParams.get('offset'), 10) : 0;
-
-        let absPath = '';
-        let sliceRes;
-        if (sshHost) {
-          const rp = normalizeRemotePosixPath(rawPath);
-          if (!rp.cleanPath) return this._sendJson(res, rp.statusCode, { ok: false, error: rp.error });
-          absPath = rp.cleanPath;
-          try {
-            const remoteBuf = await this._fetchRemoteFile(sshHost, absPath);
-            const safeOffset = Math.max(0, Number.isFinite(offset) ? Math.floor(offset) : 0);
-            const safeLimit = Math.min(
-              MAX_TEXT_SLICE_BYTES,
-              Math.max(1, Number.isFinite(headBytes) ? Math.floor(headBytes) : DEFAULT_HEAD_BYTES)
-            );
-            const rawSlice = remoteBuf.subarray(safeOffset, safeOffset + safeLimit);
-            const sliced = sliceBufferTextSafe(rawSlice, safeOffset, safeLimit, remoteBuf.length);
-            sliceRes = {
-              stat: { size: remoteBuf.length, mtimeMs: 0 },
-              ...sliced,
-            };
-          } catch (err) {
-            const code = err?.statusCode || 502;
-            return this._sendJson(res, code, { ok: false, error: err?.message || 'Unable to read remote file metadata' });
-          }
-        } else {
-          const parsed = parseRawPathInput(rawPath);
-          if (parsed.blockedUnc) return this._sendJson(res, 403, { ok: false, error: 'Blocked remote UNC path' });
-          absPath = parsed.cleanPath;
-          if (!absPath) return this._sendJson(res, 400, { ok: false, error: 'Missing path parameter' });
-          try {
-            sliceRes = await readSafeFileSlice(absPath, offset, headBytes);
-          } catch (err) {
-            const code = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 400);
-            return this._sendJson(res, code, { ok: false, error: err?.message || 'Unable to read file metadata' });
-          }
-        }
-
-        const ext = (sshHost ? path.posix.extname(absPath) : path.extname(absPath)).toLowerCase();
-        const previewKind = detectPreviewKind(absPath, MIME_BY_EXT[ext] || '');
-        const forceBinary =
-          previewKind === 'video' || previewKind === 'audio' || previewKind === 'pdf' || previewKind === 'font' ||
-          (previewKind === 'image' && ext !== '.svg');
-        const isBinary = forceBinary || sliceRes.hasNullByte;
-        const mime = lookupMimeType(absPath, isBinary);
-
-        const payload = {
-          ok: true,
-          path: absPath,
-          name: sshHost ? path.posix.basename(absPath) : path.basename(absPath),
-          ext,
-          size: sliceRes.stat.size,
-          mtimeMs: sliceRes.stat.mtimeMs,
-          mime,
-          isBinary,
-          previewKind,
-        };
-        if (sshHost) payload.ssh = sshHost;
-        if (!isBinary) {
-          payload.textSlice = sliceRes.buffer.toString('utf8');
-          payload.truncated = sliceRes.truncated;
-          payload.nextOffset = sliceRes.nextOffset;
-        }
-        return this._sendJson(res, 200, payload);
+        const resMeta = await this._buildMetaPayload({
+          path: rawPath,
+          sshHost: rawSsh,
+          headBytes,
+          offset,
+        });
+        return this._sendJson(res, resMeta.status, resMeta.body);
       }
 
       if (pathname === '/stream') {
@@ -1408,134 +1578,23 @@ export class OmniServer {
       }
 
       if (pathname === '/viewer') {
-        const rawPath = u.searchParams.get('path') || '';
-        const reqKind = (u.searchParams.get('kind') || 'auto').trim().toLowerCase();
-        const rawSsh = u.searchParams.get('ssh');
-        let sshHost = '';
-        if (rawSsh !== null && rawSsh !== '') {
-          sshHost = normalizeSshHost(rawSsh);
-          if (!sshHost) return this._sendJson(res, 400, { ok: false, error: 'Invalid ssh host parameter' });
+        const rendered = await this._renderWorkbenchDocumentPayload({
+          path: u.searchParams.get('path') || '',
+          kind: u.searchParams.get('kind') || 'auto',
+          sshHost: u.searchParams.get('ssh') || '',
+          name: u.searchParams.get('name') || '',
+          theme: u.searchParams.get('theme') || 'dark',
+          palette: u.searchParams.get('palette') || 'obsidian',
+          lightPreset: u.searchParams.get('lightPreset') || 'crystal',
+          accent: u.searchParams.get('accent') || 'follow',
+          corners: u.searchParams.get('corners') || 'balanced',
+          lang: u.searchParams.get('lang') || 'zh-CN',
+          transport: 'http',
+        });
+        if (!rendered.ok) {
+          return this._sendJson(res, rendered.status || 400, { ok: false, error: rendered.error });
         }
-
-        let absPath = '';
-        let st = null;
-        let realTargetPath = '';
-        if (sshHost) {
-          if (rawPath) {
-            const rp = normalizeRemotePosixPath(rawPath);
-            if (!rp.cleanPath) return this._sendJson(res, rp.statusCode, { ok: false, error: rp.error });
-            absPath = rp.cleanPath;
-            try {
-              const remoteBuf = await this._fetchRemoteFile(sshHost, absPath);
-              st = { size: remoteBuf.length, mtimeMs: 0 };
-            } catch (err) {
-              if (reqKind !== 'mermaid') {
-                const code = err?.statusCode || 502;
-                return this._sendJson(res, code, { ok: false, error: err?.message || 'Remote file unavailable' });
-              }
-              st = null;
-            }
-          } else if (reqKind !== 'mermaid') {
-            return this._sendJson(res, 400, { ok: false, error: 'Missing path parameter' });
-          }
-        } else {
-          const parsed = rawPath ? parseRawPathInput(rawPath) : { cleanPath: '', blockedUnc: false };
-          if (parsed.blockedUnc) {
-            return this._sendJson(res, 403, { ok: false, error: 'Blocked remote UNC path' });
-          }
-          absPath = parsed.cleanPath;
-
-          if (absPath) {
-            try {
-              const resolved = await resolveSafeFileRealPath(absPath, { allowDir: false });
-              realTargetPath = resolved.realTarget;
-              st = resolved.stat;
-            } catch (err) {
-              if (err?.statusCode === 403) {
-                return this._sendJson(res, 403, { ok: false, error: err.message });
-              }
-              st = null;
-            }
-            if (!st && reqKind !== 'mermaid') {
-              return this._sendJson(res, 404, { ok: false, error: 'Target file not found' });
-            }
-          } else if (reqKind !== 'mermaid') {
-            return this._sendJson(res, 400, { ok: false, error: 'Missing path parameter' });
-          }
-        }
-
-        const wbMod = await this._loadWorkbenchModule();
-        const mime = absPath ? lookupMimeType(absPath, false) : 'text/plain; charset=utf-8';
-        let resolvedKind = reqKind;
-        if (!resolvedKind || resolvedKind === 'auto') {
-          if (wbMod && typeof wbMod.detectWorkbenchKind === 'function') {
-            resolvedKind = wbMod.detectWorkbenchKind(absPath, mime) || detectPreviewKind(absPath, mime);
-          } else {
-            resolvedKind = detectPreviewKind(absPath, mime);
-          }
-        }
-
-        let sandboxUrl = '';
-        if (!sshHost && resolvedKind === 'html' && realTargetPath && st) {
-          const mountId = this._registerSandboxDir(path.dirname(realTargetPath));
-          const sandboxTok = this._deriveSandboxToken(mountId);
-          sandboxUrl = `${this.baseUrl}/sandbox/${sandboxTok}/${mountId}/${encodeURIComponent(path.basename(realTargetPath))}`;
-        }
-
-        const theme = u.searchParams.get('theme') === 'light' ? 'light' : 'dark';
-        const rawPal = u.searchParams.get('palette') || 'obsidian';
-        const palette = rawPal === 'warm' || rawPal === 'host' ? rawPal : 'obsidian';
-        const lightPreset = u.searchParams.get('lightPreset') === 'alabaster' ? 'alabaster' : 'crystal';
-        const rawAccent = u.searchParams.get('accent') || 'follow';
-        const accent = ['follow', 'cobalt', 'iris', 'amber', 'mono'].includes(rawAccent) ? rawAccent : 'follow';
-        const rawCorners = u.searchParams.get('corners') || 'balanced';
-        const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
-        const rawLang = u.searchParams.get('lang') || 'zh-CN';
-        const lang = SUPPORTED_VIEWER_LANGS.includes(rawLang) ? rawLang : 'zh-CN';
-        const sshSuffix = sshHost ? `&ssh=${encodeURIComponent(sshHost)}` : '';
-
-        const ctx = {
-          baseUrl: this.baseUrl,
-          port: this.port,
-          token: this.token,
-          path: absPath,
-          filePath: absPath,
-          ssh: sshHost,
-          name: absPath ? (sshHost ? path.posix.basename(absPath) : path.basename(absPath)) : u.searchParams.get('name') || 'Mermaid Diagram',
-          fileName: absPath ? (sshHost ? path.posix.basename(absPath) : path.basename(absPath)) : u.searchParams.get('name') || 'Mermaid Diagram',
-          ext: absPath ? (sshHost ? path.posix.extname(absPath) : path.extname(absPath)).toLowerCase() : '',
-          size: st ? st.size : 0,
-          mtimeMs: st ? st.mtimeMs : 0,
-          mime,
-          kind: resolvedKind,
-          previewKind: resolvedKind,
-          streamUrl: absPath
-            ? `${this.baseUrl}/stream?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
-            : '',
-          metaUrl: absPath
-            ? `${this.baseUrl}/meta?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
-            : '',
-          sandboxInitUrl: absPath
-            ? `${this.baseUrl}/sandbox-init?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
-            : '',
-          sandboxUrl,
-          theme,
-          palette,
-          lightPreset,
-          accent,
-          accentTone: accent,
-          corners,
-          cornerStyle: corners,
-          lang,
-          language: lang,
-          version: this.version,
-        };
-
-        const html =
-          wbMod && typeof wbMod.renderWorkbenchHtml === 'function'
-            ? await wbMod.renderWorkbenchHtml(ctx)
-            : buildFallbackViewerHtml(ctx);
-        const bodyBuf = Buffer.from(String(html || ''), 'utf8');
+        const bodyBuf = Buffer.from(rendered.html, 'utf8');
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': bodyBuf.length,
@@ -1801,6 +1860,46 @@ export class OmniServer {
         path: rawParams.path ?? rawParams.rawPath ?? '',
         sshHost: rawParams.sshHost ?? rawParams.ssh ?? '',
         maxBytes: rawParams.maxBytes,
+        bypassCache: Boolean(rawParams.bypassCache),
+      });
+    }
+
+    if (act === 'renderWorkbenchDocument') {
+      const rendered = await this._renderWorkbenchDocumentPayload({
+        ...rawParams,
+        transport: 'postMessage',
+        bridgeToken: typeof rawParams.bridgeToken === 'string' ? rawParams.bridgeToken : '',
+      });
+      if (!rendered.ok) {
+        return { ok: false, status: rendered.status || 400, error: rendered.error || 'Failed to render workbench' };
+      }
+      return {
+        ok: true,
+        html: rendered.html,
+        kind: rendered.kind,
+        path: rendered.path,
+        ssh: rendered.ssh,
+      };
+    }
+
+    if (act === 'workbenchMeta') {
+      const headBytes = rawParams.headBytes !== undefined ? parseInt(rawParams.headBytes, 10) : DEFAULT_HEAD_BYTES;
+      const offset = rawParams.offset !== undefined ? parseInt(rawParams.offset, 10) : 0;
+      const resMeta = await this._buildMetaPayload({
+        path: rawParams.path ?? rawParams.rawPath ?? '',
+        sshHost: rawParams.sshHost ?? rawParams.ssh ?? '',
+        headBytes,
+        offset,
+        bypassCache: Boolean(rawParams.bypassCache),
+      });
+      return resMeta.body;
+    }
+
+    if (act === 'workbenchStream') {
+      return await this.readStreamAsset({
+        path: rawParams.path ?? rawParams.rawPath ?? '',
+        sshHost: rawParams.sshHost ?? rawParams.ssh ?? '',
+        maxBytes: rawParams.maxBytes ?? REMOTE_SSH_MAX_BYTES,
         bypassCache: Boolean(rawParams.bypassCache),
       });
     }

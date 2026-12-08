@@ -598,6 +598,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
   const state = {
     baseUrl: INIT_STATE.baseUrl || (typeof location !== 'undefined' ? location.origin : ''),
     token: INIT_STATE.token || urlQs.get('token') || '',
+    transport: INIT_STATE.transport === 'postMessage' ? 'postMessage' : 'http',
+    bridgeToken: typeof INIT_STATE.bridgeToken === 'string' ? INIT_STATE.bridgeToken : '',
     path: INIT_STATE.path || urlQs.get('path') || '',
     ssh: INIT_STATE.ssh || urlQs.get('ssh') || '',
     name: INIT_STATE.name || hashQs.get('title') || urlQs.get('name') || urlQs.get('title') || '',
@@ -614,9 +616,102 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     textBuffer: '',
     truncated: false,
     nextOffset: 0,
+    bypassCache: false,
     onThemeRefresh: null,
     cleanupFn: null,
   };
+  const isPostMessageTransport = state.transport === 'postMessage' && Boolean(state.bridgeToken);
+  const pendingBridgeRpc = new Map();
+  let bridgeSeq = 0;
+
+  function bridgeRpc(action, payload = {}) {
+    if (!isPostMessageTransport || !window.parent || window.parent === window) {
+      return Promise.reject(new Error('Workbench bridge unavailable'));
+    }
+    const id = `wb-${++bridgeSeq}-${Date.now().toString(36)}`;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingBridgeRpc.delete(id);
+        reject(new Error('Workbench bridge RPC timeout'));
+      }, 30000);
+      pendingBridgeRpc.set(id, { resolve, reject, timer });
+      try {
+        window.parent.postMessage(
+          {
+            __agOmniWbBridge: true,
+            token: state.bridgeToken,
+            id,
+            action,
+            payload,
+          },
+          '*'
+        );
+      } catch (err) {
+        clearTimeout(timer);
+        pendingBridgeRpc.delete(id);
+        reject(err);
+      }
+    });
+  }
+
+  function decodeBase64ToBytes(b64) {
+    const bin = atob(String(b64 || ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  async function fetchMeta(params = {}) {
+    if (isPostMessageTransport) {
+      return await bridgeRpc('workbenchMeta', params);
+    }
+    const res = await fetch(buildApiUrl('/meta', params));
+    const meta = await res.json();
+    if (!res.ok) {
+      return { ok: false, error: meta?.error || `HTTP ${res.status}` };
+    }
+    return meta;
+  }
+
+  async function fetchStreamText(params = {}) {
+    if (isPostMessageTransport) {
+      const res = await bridgeRpc('workbenchStream', params);
+      if (!res || !res.ok || typeof res.base64 !== 'string') return '';
+      return new TextDecoder('utf-8').decode(decodeBase64ToBytes(res.base64));
+    }
+    const r = await fetch(buildApiUrl('/stream', params));
+    return r.ok ? await r.text() : '';
+  }
+
+  async function fetchStreamArrayBuffer(params = {}, signal) {
+    if (isPostMessageTransport) {
+      const res = await bridgeRpc('workbenchStream', params);
+      if (!res || !res.ok || typeof res.base64 !== 'string') return null;
+      return decodeBase64ToBytes(res.base64).buffer;
+    }
+    const r = await fetch(buildApiUrl('/stream', params), signal ? { signal } : undefined);
+    return r.ok ? await r.arrayBuffer() : null;
+  }
+
+  async function resolveStreamMediaUrl(params = {}) {
+    if (isPostMessageTransport) {
+      const res = await bridgeRpc('workbenchStream', params);
+      if (!res || !res.ok || typeof res.base64 !== 'string') {
+        return { url: '', mime: '', revoke: () => {} };
+      }
+      const bytes = decodeBase64ToBytes(res.base64);
+      const blob = new Blob([bytes], { type: res.mime || 'application/octet-stream' });
+      const objUrl = URL.createObjectURL(blob);
+      return {
+        url: objUrl,
+        mime: res.mime || '',
+        revoke: () => {
+          try { URL.revokeObjectURL(objUrl); } catch {}
+        },
+      };
+    }
+    return { url: buildApiUrl('/stream', params), mime: '', revoke: () => {} };
+  }
 
   function tr(key) {
     const row = I18N_TABLE[key];
@@ -666,9 +761,19 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
   }
 
   async function copyPlainText(txt) {
+    const textStr = String(txt || '');
+    if (isPostMessageTransport) {
+      try {
+        const res = await bridgeRpc('copyText', { text: textStr });
+        if (res && res.ok) {
+          showToast(tr('copiedOk'));
+          return true;
+        }
+      } catch {}
+    }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(String(txt || ''));
+        await navigator.clipboard.writeText(textStr);
         showToast(tr('copiedOk'));
         return true;
       }
@@ -1716,13 +1821,27 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
 
-    const streamUrl = buildApiUrl('/stream');
     const wrap = el('div', 'wb-media-wrap');
     const mediaEl = document.createElement(isAudio ? 'audio' : 'video');
     mediaEl.crossOrigin = 'anonymous';
     mediaEl.controls = true;
     mediaEl.preload = 'metadata';
-    mediaEl.src = streamUrl;
+    let mediaDisposed = false;
+    let revokeMediaUrl = null;
+    if (isPostMessageTransport) {
+      resolveStreamMediaUrl()
+        .then((resolved) => {
+          if (mediaDisposed) {
+            resolved.revoke();
+            return;
+          }
+          revokeMediaUrl = resolved.revoke;
+          if (resolved.url) mediaEl.src = resolved.url;
+        })
+        .catch(() => {});
+    } else {
+      mediaEl.src = buildApiUrl('/stream');
+    }
 
     let pointA = null;
     let pointB = null;
@@ -2066,8 +2185,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       const waveAbortCtl = typeof AbortController === 'function' ? new AbortController() : null;
       const maxDecodeBytes = 8 * 1024 * 1024;
       if (state.meta && state.meta.size > 0 && state.meta.size <= maxDecodeBytes && typeof AudioContext !== 'undefined') {
-        fetch(streamUrl, waveAbortCtl ? { signal: waveAbortCtl.signal } : undefined)
-          .then((r) => (r.ok ? r.arrayBuffer() : null))
+        fetchStreamArrayBuffer({}, waveAbortCtl ? waveAbortCtl.signal : undefined)
           .then(async (buf) => {
             if (!buf || waveAborted) return;
             const OfflineOrCtx = window.OfflineAudioContext || window.AudioContext;
@@ -2109,6 +2227,11 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     state.onThemeRefresh = isAudio ? drawWaveformOnce : null;
 
     return () => {
+      mediaDisposed = true;
+      if (typeof revokeMediaUrl === 'function') {
+        revokeMediaUrl();
+        revokeMediaUrl = null;
+      }
       state.onThemeRefresh = null;
       if (typeof state._abortWaveDecode === 'function') {
         state._abortWaveDecode();
@@ -2158,16 +2281,38 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
 
     if (isPdf && isVerifiedPdfResource()) {
       const frame = el('iframe', 'wb-pdf-frame');
-      frame.src = buildApiUrl('/stream');
+      let pdfDisposed = false;
+      let revokePdfUrl = null;
+      const loadPdfFrame = async (bypassCache = false) => {
+        if (isPostMessageTransport) {
+          const resolved = await resolveStreamMediaUrl(bypassCache ? { bypassCache: true } : {});
+          if (pdfDisposed) {
+            resolved.revoke();
+            return;
+          }
+          if (typeof revokePdfUrl === 'function') revokePdfUrl();
+          revokePdfUrl = resolved.revoke;
+          if (resolved.url) frame.src = resolved.url;
+        } else {
+          frame.src = buildApiUrl('/stream', bypassCache ? { _t: Date.now() } : {});
+        }
+      };
+      void loadPdfFrame(false);
       const btnReload = el('button', 'wb-btn', tr('reloadBtn'));
       btnReload.type = 'button';
       btnReload.onclick = () => {
-        frame.src = buildApiUrl('/stream', { _t: Date.now() });
+        void loadPdfFrame(true);
       };
       toolsEl.appendChild(btnReload);
       setMetaPills([state.meta?.size ? formatBytes(state.meta.size) : 'PDF']);
       stageEl.appendChild(frame);
-      return () => {};
+      return () => {
+        pdfDisposed = true;
+        if (typeof revokePdfUrl === 'function') {
+          revokePdfUrl();
+          revokePdfUrl = null;
+        }
+      };
     }
 
     let vpMode = 'desktop';
@@ -2220,7 +2365,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         srcPane.hidden = id === 'preview';
         if (id !== 'preview' && !state.textBuffer && state.path) {
           try {
-            const m = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: 0 })).then((r) => r.json());
+            const m = await fetchMeta({ headBytes: 262144, offset: 0 });
             if (m && typeof m.textSlice === 'string') {
               state.textBuffer = m.textSlice;
               srcPane.textContent = state.textBuffer;
@@ -2234,7 +2379,17 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     const btnReload = el('button', 'wb-btn', tr('reloadBtn'));
     btnReload.type = 'button';
     btnReload.onclick = () => {
-      if (sandboxUrl) {
+      if (isPostMessageTransport && state.path) {
+        void fetchStreamText({ bypassCache: true })
+          .then((freshHtml) => {
+            if (freshHtml) {
+              state.textBuffer = freshHtml;
+              srcPane.textContent = freshHtml;
+              frame.srcdoc = injectSrcdocCspMeta(freshHtml);
+            }
+          })
+          .catch(() => {});
+      } else if (sandboxUrl) {
         const sep = sandboxUrl.includes('?') ? '&' : '?';
         frame.src = `${sandboxUrl}${sep}_t=${Date.now()}`;
       } else if (state.rawContent && !state.path) {
@@ -2247,6 +2402,30 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     if (state.rawContent && !state.path) {
       frame.srcdoc = injectSrcdocCspMeta(state.rawContent);
       srcPane.textContent = state.rawContent;
+    } else if (isPostMessageTransport) {
+      const showSandboxFail = () => {
+        frame.removeAttribute('src');
+        frame.removeAttribute('srcdoc');
+        const errBox = el('div', 'wb-empty', tr('loadError'));
+        frameWrap.replaceChildren(errBox);
+      };
+      const loadRemoteHtml =
+        state.textBuffer && !state.truncated
+          ? Promise.resolve(state.textBuffer)
+          : fetchStreamText();
+      loadRemoteHtml
+        .then((htmlTxt) => {
+          if (htmlTxt) {
+            state.textBuffer = htmlTxt;
+            srcPane.textContent = htmlTxt;
+            frame.srcdoc = injectSrcdocCspMeta(htmlTxt);
+          } else {
+            showSandboxFail();
+          }
+        })
+        .catch(() => {
+          showSandboxFail();
+        });
     } else if (state.sandboxUrl) {
       sandboxUrl = state.sandboxUrl.startsWith('http')
         ? state.sandboxUrl
@@ -2433,7 +2612,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (!state.truncated || !state.nextOffset) return;
       btnMore.disabled = true;
       try {
-        const nextMeta = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: state.nextOffset })).then((r) => r.json());
+        const nextMeta = await fetchMeta({ headBytes: 262144, offset: state.nextOffset });
         if (nextMeta && typeof nextMeta.textSlice === 'string') {
           state.textBuffer += nextMeta.textSlice;
           state.truncated = Boolean(nextMeta.truncated);
@@ -2533,12 +2712,21 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
 
     let loadedFontFace = null;
     let disposed = false;
+    let revokeFontUrl = null;
     if (typeof FontFace === 'function' && document.fonts) {
-      const face = new FontFace(familyName, `url("${buildApiUrl('/stream')}")`);
-      face
-        .load()
+      resolveStreamMediaUrl()
+        .then((resolved) => {
+          if (disposed) {
+            resolved.revoke();
+            return null;
+          }
+          revokeFontUrl = resolved.revoke;
+          if (!resolved.url) throw new Error('Missing font URL');
+          const face = new FontFace(familyName, `url("${resolved.url}")`);
+          return face.load();
+        })
         .then((loaded) => {
-          if (disposed) return;
+          if (!loaded || disposed) return;
           loadedFontFace = loaded;
           document.fonts.add(loaded);
         })
@@ -2550,6 +2738,10 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return () => {
       disposed = true;
+      if (typeof revokeFontUrl === 'function') {
+        revokeFontUrl();
+        revokeFontUrl = null;
+      }
       if (loadedFontFace && document.fonts && typeof document.fonts.delete === 'function') {
         try { document.fonts.delete(loadedFontFace); } catch {}
         loadedFontFace = null;
@@ -2592,7 +2784,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         loadingMore = true;
         btnMore.disabled = true;
         try {
-          const nextMeta = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: state.nextOffset })).then((r) => r.json());
+          const nextMeta = await fetchMeta({ headBytes: 262144, offset: state.nextOffset });
           if (loadSeq !== mountSeq) return;
           if (nextMeta && typeof nextMeta.textSlice === 'string') {
             state.textBuffer += nextMeta.textSlice;
@@ -2634,11 +2826,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     // Fetch /meta when path is given and not pure in-memory payload
     if (state.path && !state.rawContent) {
       stageEl.replaceChildren(el('div', 'wb-empty', tr('loading')));
+      const bypass = Boolean(state.bypassCache);
+      state.bypassCache = false;
       try {
-        const res = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: 0 }));
-        const meta = await res.json();
+        const meta = await fetchMeta({ headBytes: 262144, offset: 0, bypassCache: bypass });
         if (seq !== loadSeq) return;
-        if (!res.ok || meta?.ok === false) {
+        if (!meta || meta.ok === false) {
           stageEl.replaceChildren(el('div', 'wb-empty', `${tr('loadError')}${meta?.error ? ': ' + meta.error : ''}`));
           return;
         }
@@ -2680,16 +2873,29 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     } else if (state.kind === 'audio') {
       state.cleanupFn = mountMediaStage(true);
     } else if (state.kind === 'image') {
-      state.cleanupFn = mountPanZoomStage({ isVector: false, imgUrl: buildApiUrl('/stream') });
+      if (isPostMessageTransport) {
+        const media = await resolveStreamMediaUrl();
+        if (seq !== loadSeq) {
+          media.revoke();
+          return;
+        }
+        const stageCleanup = mountPanZoomStage({ isVector: false, imgUrl: media.url });
+        state.cleanupFn = () => {
+          try { stageCleanup?.(); } catch {}
+          media.revoke();
+        };
+      } else {
+        state.cleanupFn = mountPanZoomStage({ isVector: false, imgUrl: buildApiUrl('/stream') });
+      }
     } else if (state.kind === 'svg' || state.kind === 'mermaid') {
       let svgTxt = state.rawContent || state.textBuffer || '';
       if (!svgTxt && state.path && state.kind === 'svg') {
         try {
-          svgTxt = await fetch(buildApiUrl('/stream')).then((r) => (r.ok ? r.text() : ''));
+          svgTxt = await fetchStreamText();
         } catch {}
       } else if (state.truncated && state.path && state.kind === 'svg') {
         try {
-          const fullTxt = await fetch(buildApiUrl('/stream')).then((r) => (r.ok ? r.text() : ''));
+          const fullTxt = await fetchStreamText();
           if (fullTxt) svgTxt = fullTxt;
         } catch {}
       }
@@ -2743,6 +2949,20 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     const d = ev.data;
     if (!d || typeof d !== 'object') return;
 
+    if (d.__agOmniWbBridgeResp === true && d.token === state.bridgeToken && typeof d.id === 'string') {
+      const pending = pendingBridgeRpc.get(d.id);
+      if (pending) {
+        pendingBridgeRpc.delete(d.id);
+        clearTimeout(pending.timer);
+        if (d.ok === false && d.transportError) {
+          pending.reject(new Error(d.error || 'Workbench bridge error'));
+        } else {
+          pending.resolve(d.result);
+        }
+      }
+      return;
+    }
+
     if (d.type === 'theme-change' && d.payload) {
       if (d.payload.themeType === 'light' || d.payload.themeType === 'dark') {
         state.theme = d.payload.themeType;
@@ -2768,6 +2988,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         if (!d.path || d.path === state.path) {
           state.meta = null;
           state.textBuffer = '';
+          state.bypassCache = true;
           void mountCurrentResource();
         }
       }
@@ -2862,6 +3083,8 @@ export function renderWorkbenchHtml(ctx = {}) {
   const initPayload = {
     baseUrl: ctx.baseUrl || '',
     token: ctx.token || '',
+    transport: ctx.transport === 'postMessage' ? 'postMessage' : 'http',
+    bridgeToken: typeof ctx.bridgeToken === 'string' ? ctx.bridgeToken : '',
     path: filePath,
     ssh: ctx.ssh ? String(ctx.ssh) : '',
     name: ctx.name !== undefined || ctx.fileName !== undefined ? String(ctx.name ?? ctx.fileName) : '',

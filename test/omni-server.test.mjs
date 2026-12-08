@@ -966,3 +966,87 @@ test('OmniServer.readStreamAsset & readInlineAsset RPC handle remote SSH, local 
     await fs.promises.rm(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('OmniServer RPC renderWorkbenchDocument, workbenchMeta, workbenchStream, and _sshCacheBytes overwrite accounting', async () => {
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'ag-omni-wb-rpc-'));
+  const localHtml = path.join(tmpDir, 'demo.html');
+  const localEnv = path.join(tmpDir, '.env');
+  await fs.promises.writeFile(localHtml, '<h1>Local Demo</h1>', 'utf8');
+  await fs.promises.writeFile(localEnv, 'SECRET=1', 'utf8');
+
+  let remoteRev = 1;
+  const srv = new OmniServer({
+    sshFetcher: async ({ remotePath }) => {
+      if (remotePath === '/data00/home/chart.svg') {
+        const body = remoteRev === 1
+          ? '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'
+          : '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" data-rev="2"/>';
+        return Buffer.from(body, 'utf8');
+      }
+      const e = new Error('not found');
+      e.statusCode = 404;
+      throw e;
+    },
+  });
+  await srv.start();
+
+  try {
+    // 1. renderWorkbenchDocument for remote SSH SVG injects postMessage transport & bridgeToken without localhost baseUrl
+    const docRes = await srv.handleRpcAction('renderWorkbenchDocument', {
+      path: '/data00/home/chart.svg',
+      sshHost: '10.37.100.48',
+      bridgeToken: 'bt_abc123',
+      theme: 'dark',
+      lang: 'zh-CN',
+    });
+    assert.equal(docRes.ok, true);
+    assert.equal(docRes.kind, 'svg');
+    assert.equal(docRes.path, '/data00/home/chart.svg');
+    assert.equal(docRes.ssh, '10.37.100.48');
+    assert.match(docRes.html, /"transport":"postMessage"/);
+    assert.match(docRes.html, /"bridgeToken":"bt_abc123"/);
+    assert.match(docRes.html, /"baseUrl":""/);
+
+    // 2. renderWorkbenchDocument blocks sensitive local files and invalid SSH hosts
+    const sensRes = await srv.handleRpcAction('renderWorkbenchDocument', { path: localEnv, bridgeToken: 'x' });
+    assert.equal(sensRes.ok, false);
+    assert.equal(sensRes.status, 403);
+    const badSsh = await srv.handleRpcAction('renderWorkbenchDocument', { path: '/data00/a.svg', sshHost: '-oProxyCommand=id' });
+    assert.equal(badSsh.ok, false);
+    assert.equal(badSsh.status, 400);
+
+    // 3. workbenchMeta & workbenchStream return identical payload & support bypassCache without inflating _sshCacheBytes
+    const meta1 = await srv.handleRpcAction('workbenchMeta', {
+      path: '/data00/home/chart.svg',
+      sshHost: '10.37.100.48',
+    });
+    assert.equal(meta1.ok, true);
+    assert.equal(meta1.mime, 'image/svg+xml');
+    assert.equal(meta1.ssh, '10.37.100.48');
+    const size1 = meta1.size;
+    assert.equal(srv._sshCacheBytes, size1);
+
+    remoteRev = 2;
+    const stream2 = await srv.handleRpcAction('workbenchStream', {
+      path: '/data00/home/chart.svg',
+      sshHost: '10.37.100.48',
+      bypassCache: true,
+    });
+    assert.equal(stream2.ok, true);
+    const decoded2 = Buffer.from(stream2.base64, 'base64').toString('utf8');
+    assert.match(decoded2, /data-rev="2"/);
+    assert.equal(srv._sshCacheBytes, stream2.size, '_sshCacheBytes must equal new entry size after overwrite');
+
+    // 4. Local HTML via renderWorkbenchDocument in postMessage mode omits sandboxUrl
+    const localDoc = await srv.handleRpcAction('renderWorkbenchDocument', {
+      path: localHtml,
+      bridgeToken: 'bt_local',
+    });
+    assert.equal(localDoc.ok, true);
+    assert.equal(localDoc.kind, 'html');
+    assert.match(localDoc.html, /"sandboxUrl":""/);
+  } finally {
+    await srv.stop();
+    await fs.promises.rm(tmpDir, { recursive: true, force: true });
+  }
+});

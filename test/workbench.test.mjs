@@ -276,3 +276,186 @@ test('workbench & host runtime enforce GPU compositor optimization, 32% aura hei
   }
   assert.equal(badCssChars, 0, 'style.css must stay strictly free of 0x00A1..0x1360 chars for packCssJsExpr');
 });
+
+test('renderWorkbenchHtml supports postMessage transport with zero fetch calls and full SVG/copyText bridge', async () => {
+  const { renderWorkbenchHtml } = await import('../vendor/omni-viewer/workbench-page.mjs');
+  const html = renderWorkbenchHtml({
+    transport: 'postMessage',
+    bridgeToken: 'tok_wb_test',
+    path: '/data00/home/diagram.svg',
+    ssh: '10.37.100.48',
+    kind: 'svg',
+    theme: 'dark',
+    lang: 'zh-CN',
+  });
+  assert.match(html, /"transport":"postMessage"/);
+  assert.match(html, /"bridgeToken":"tok_wb_test"/);
+  assert.match(html, /wb-panzoom-viewport|bootPrismWorkbench/);
+  assert.equal(html.includes('http://127.0.0.1'), false, 'postMessage mode HTML must not embed localhost URLs');
+
+  const scriptMatch = /<script>([\s\S]*)<\/script>/.exec(html);
+  assert.ok(scriptMatch, 'Workbench HTML must include inline boot script');
+
+  const vm = await import('node:vm');
+  const svgBody = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" width="200" height="100"><rect width="200" height="100"/></svg>';
+  const postedToParent = [];
+  const msgListeners = [];
+  let fetchCalled = false;
+
+  const makeEl = (tag) => {
+    const attrs = new Map();
+    const children = [];
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      nodeType: 1,
+      children,
+      style: { setProperty: () => {} },
+      className: '',
+      textContent: '',
+      hidden: false,
+      disabled: false,
+      title: '',
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      removeAttribute: (k) => attrs.delete(k),
+      appendChild: (c) => {
+        children.push(c);
+        return c;
+      },
+      append: (...cs) => children.push(...cs),
+      insertBefore: (c) => {
+        children.unshift(c);
+        return c;
+      },
+      replaceChildren: (...cs) => {
+        children.length = 0;
+        children.push(...cs);
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 640, height: 420 }),
+      remove: () => {},
+      select: () => {},
+      clientWidth: 640,
+      clientHeight: 420,
+      firstChild: null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    return el;
+  };
+
+  const docIds = new Map([
+    ['wb-kind-badge', makeEl('span')],
+    ['wb-title', makeEl('span')],
+    ['wb-meta-pills', makeEl('div')],
+    ['wb-mode-tools', makeEl('div')],
+    ['wb-stage', makeEl('main')],
+    ['wb-toast', makeEl('div')],
+  ]);
+
+  const fakeDoc = {
+    documentElement: makeEl('html'),
+    body: makeEl('body'),
+    title: '',
+    referrer: '',
+    visibilityState: 'visible',
+    getElementById: (id) => docIds.get(id) || null,
+    createElement: (tag) => makeEl(tag),
+    createElementNS: (_ns, tag) => makeEl(tag),
+    createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
+    execCommand: () => false,
+  };
+
+  const fakeWin = {
+    parent: {
+      postMessage: (msg) => {
+        postedToParent.push(msg);
+        if (msg && msg.__agOmniWbBridge === true) {
+          queueMicrotask(() => {
+            let result = { ok: true };
+            if (msg.action === 'workbenchMeta') {
+              result = {
+                ok: true,
+                path: '/data00/home/diagram.svg',
+                name: 'diagram.svg',
+                size: svgBody.length,
+                mime: 'image/svg+xml',
+                textSlice: svgBody,
+                truncated: false,
+                nextOffset: 0,
+              };
+            } else if (msg.action === 'workbenchStream') {
+              result = {
+                ok: true,
+                mime: 'image/svg+xml',
+                base64: Buffer.from(svgBody, 'utf8').toString('base64'),
+              };
+            } else if (msg.action === 'copyText') {
+              result = { ok: true };
+            }
+            for (const fn of msgListeners) {
+              fn({
+                source: fakeWin.parent,
+                data: {
+                  __agOmniWbBridgeResp: true,
+                  token: msg.token,
+                  id: msg.id,
+                  ok: true,
+                  result,
+                },
+              });
+            }
+          });
+        }
+      },
+    },
+    addEventListener: (type, fn) => {
+      if (type === 'message') msgListeners.push(fn);
+    },
+    removeEventListener: () => {},
+  };
+
+  const sandbox = {
+    window: fakeWin,
+    document: fakeDoc,
+    URLSearchParams,
+    URL,
+    TextDecoder,
+    atob: (b64) => Buffer.from(b64, 'base64').toString('binary'),
+    fetch: () => {
+      fetchCalled = true;
+      throw new Error('fetch must not be called in postMessage transport mode');
+    },
+    DOMParser: class {
+      parseFromString() {
+        const svgNode = makeEl('svg');
+        svgNode.setAttribute('viewBox', '0 0 200 100');
+        svgNode.setAttribute('width', '200');
+        svgNode.setAttribute('height', '100');
+        return { documentElement: svgNode, querySelector: () => null };
+      }
+    },
+    requestAnimationFrame: () => 0,
+    setTimeout,
+    clearTimeout,
+    navigator: {},
+  };
+  fakeWin.window = fakeWin;
+  vm.runInNewContext(scriptMatch[1], sandbox);
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(fetchCalled, false, 'postMessage mode must never call fetch()');
+  const metaReq = postedToParent.find((m) => m.__agOmniWbBridge && m.action === 'workbenchMeta');
+  assert.ok(metaReq, 'Workbench must request metadata via bridgeRpc');
+  assert.equal(metaReq.token, 'tok_wb_test');
+
+  const toolsEl = docIds.get('wb-mode-tools');
+  const copyBtn = toolsEl.children.find((b) => b.textContent === '复制 SVG');
+  assert.ok(copyBtn, 'SVG stage must render 复制 SVG button');
+  copyBtn.onclick();
+  await new Promise((r) => setTimeout(r, 20));
+  const copyReq = postedToParent.find((m) => m.__agOmniWbBridge && m.action === 'copyText');
+  assert.ok(copyReq, 'Clicking 复制 SVG must dispatch copyText via bridgeRpc');
+  assert.equal(copyReq.payload.text, svgBody);
+});

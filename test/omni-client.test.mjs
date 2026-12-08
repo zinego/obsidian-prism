@@ -1873,17 +1873,27 @@ test('renders inline SVG preview card for standalone Markdown .svg pill (double-
   assert.equal(standaloneWrap.children[0], bdi1);
 });
 
-test('remote SSH window waits for window.sshRemote.getState(), loads inline SVG via readInlineAsset data URI, and opens native DOM zoom modal without /stream or /viewer', async () => {
+test('remote SSH window waits for window.sshRemote.getState(), loads inline SVG via readInlineAsset data URI, and opens unified workbench srcdoc modal without /stream or /viewer', async () => {
   const { window, document } = createFakeDomEnvironment({ enableCssHighlights: true });
   delete window.electronNative;
   const host = mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
 
-  const svgBase64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"/>', 'utf8').toString('base64');
+  const copiedTexts = [];
+  window.navigator = {
+    clipboard: {
+      writeText: async (txt) => {
+        copiedTexts.push(txt);
+      },
+    },
+  };
+
+  const svgText = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"/>';
+  const svgBase64 = Buffer.from(svgText, 'utf8').toString('base64');
   const rpcCalls = [];
   window.__agPrismOmniBridge = {
     call: async (req) => {
       rpcCalls.push(req);
-      if (req.action === 'readInlineAsset') {
+      if (req.action === 'readInlineAsset' || req.action === 'workbenchStream') {
         return {
           ok: true,
           status: 200,
@@ -1891,6 +1901,24 @@ test('remote SSH window waits for window.sshRemote.getState(), loads inline SVG 
           base64: svgBase64,
           path: req.path,
           ssh: req.sshHost,
+        };
+      }
+      if (req.action === 'renderWorkbenchDocument') {
+        return {
+          ok: true,
+          html: `<!DOCTYPE html><html><script>bootPrismWorkbench({"transport":"postMessage","bridgeToken":"${req.bridgeToken}"})</script></html>`,
+          kind: req.kind || 'svg',
+          path: req.path,
+          ssh: req.sshHost,
+        };
+      }
+      if (req.action === 'workbenchMeta') {
+        return {
+          ok: true,
+          path: req.path,
+          ssh: req.sshHost,
+          mime: 'image/svg+xml',
+          textSlice: svgText,
         };
       }
       if (req.action === 'openExternal') {
@@ -1973,26 +2001,81 @@ test('remote SSH window waits for window.sshRemote.getState(), loads inline SVG 
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(img.src, `data:image/svg+xml;base64,${svgBase64}`, 'Blocked loopback img.src must be auto-repaired');
 
-  // Click card to open native DOM zoom modal (no localhost /viewer iframe tab)
+  // Click card to open unified workbench srcdoc modal (no localhost /viewer iframe tab)
   img.click();
-  await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 25));
   const paneTabs = host.state.sidePanelV2.conversationPanes[host.cascadeId].tabs;
   assert.equal(paneTabs.length, 0, 'SSH window must not open blocked /viewer iframe tab');
 
   const modal = document.querySelector('[data-testid="ag-omni-svg-preview-modal"]');
-  assert.ok(modal, 'Native DOM SVG preview modal must open');
-  const modalImg = modal.querySelector('[data-testid="ag-omni-svg-modal-img"]');
-  assert.equal(modalImg.src, `data:image/svg+xml;base64,${svgBase64}`);
+  assert.ok(modal, 'Workbench srcdoc modal must open');
+  const modalIframe = modal.querySelector('[data-testid="ag-omni-workbench-modal-iframe"]');
+  assert.ok(modalIframe, 'Modal must mount unified workbench iframe');
+  assert.equal(modalIframe.getAttribute('sandbox'), 'allow-scripts allow-forms allow-downloads');
+  assert.equal(modalIframe.getAttribute('referrerpolicy'), 'no-referrer');
+  assert.equal(modalIframe.src || '', '', 'Modal iframe must not use http://127.0.0.1 src');
+  const srcdoc = modalIframe.getAttribute('srcdoc') || modalIframe.srcdoc || '';
+  assert.match(srcdoc, /"transport":"postMessage"/);
+  const tokenMatch = /"bridgeToken":"([^"]+)"/.exec(srcdoc);
+  assert.ok(tokenMatch, 'srcdoc must contain bridgeToken');
+  const bridgeToken = tokenMatch[1];
 
-  // Zoom controls work without inline scripts
-  const zoomLabel = modal.querySelector('[data-testid="ag-omni-svg-zoom-label"]');
-  assert.equal(zoomLabel.textContent, 'Fit');
-  modal.querySelector('[data-testid="ag-omni-svg-zoom-in"]').click();
-  assert.equal(zoomLabel.textContent, '125%');
-  modal.querySelector('[data-testid="ag-omni-svg-zoom-100"]').click();
-  assert.equal(zoomLabel.textContent, '100%');
-  modal.querySelector('[data-testid="ag-omni-svg-zoom-fit"]').click();
-  assert.equal(zoomLabel.textContent, 'Fit');
+  // Simulate postMessage bridge calls from modalIframe.contentWindow
+  const postedToIframe = [];
+  const fakeChildWin = {
+    postMessage: (msg) => {
+      postedToIframe.push(msg);
+    },
+  };
+  modalIframe.contentWindow = fakeChildWin;
+
+  // 1) Wrong token or wrong source must be ignored
+  window.dispatchEvent({
+    type: 'message',
+    source: {},
+    data: { __agOmniWbBridge: true, token: bridgeToken, id: 'bad-src', action: 'workbenchMeta', payload: {} },
+  });
+  window.dispatchEvent({
+    type: 'message',
+    source: fakeChildWin,
+    data: { __agOmniWbBridge: true, token: 'wrong-token', id: 'bad-tok', action: 'workbenchMeta', payload: {} },
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(postedToIframe.length, 0, 'Invalid source or token must be ignored');
+
+  // 2) Child trying to override path/sshHost must be bound to host filePath/sshHost
+  window.dispatchEvent({
+    type: 'message',
+    source: fakeChildWin,
+    data: {
+      __agOmniWbBridge: true,
+      token: bridgeToken,
+      id: 'meta-1',
+      action: 'workbenchMeta',
+      payload: { path: '/etc/passwd', sshHost: 'evil.host' },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  const metaRpc = rpcCalls.filter((c) => c.action === 'workbenchMeta').at(-1);
+  assert.equal(metaRpc.path, remotePath, 'Host must bind workbenchMeta to iframe filePath');
+  assert.equal(metaRpc.sshHost, '10.37.100.48', 'Host must bind workbenchMeta to iframe sshHost');
+  assert.equal(postedToIframe.at(-1).id, 'meta-1');
+  assert.equal(postedToIframe.at(-1).ok, true);
+
+  // 3) copyText via bridge writes to host clipboard
+  window.dispatchEvent({
+    type: 'message',
+    source: fakeChildWin,
+    data: {
+      __agOmniWbBridge: true,
+      token: bridgeToken,
+      id: 'copy-1',
+      action: 'copyText',
+      payload: { text: svgText },
+    },
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.deepEqual(copiedTexts, [svgText], 'copyText bridge action must write to host clipboard');
 
   // Open in Browser triggers openExternal RPC with /viewer?...&ssh=
   modal.querySelector('[data-testid="ag-omni-svg-open-external"]').click();
@@ -2137,7 +2220,7 @@ test('local window (sshRemote.kind === "local") never appends &ssh= to /stream o
   client.destroy();
 });
 
-test('SSH remote window aux preview mounts native DOM viewer for .svg (zoom/fit/100%/refresh/openExternal/cleanup/race/hot-reload), sandboxed srcdoc for .html, and prompt for unsupported; local window keeps /viewer iframe', async () => {
+test('SSH remote window aux preview mounts unified workbench srcdoc iframe, enforces postMessage bridge auth, handles race/error/switchMode(false)/destroy, and local window keeps /viewer iframe', async () => {
   const { window, document } = createFakeDomEnvironment({ enableCssHighlights: true });
   delete window.electronNative;
   window.sshRemote = {
@@ -2145,19 +2228,16 @@ test('SSH remote window aux preview mounts native DOM viewer for .svg (zoom/fit/
     getState: async () => ({ currentHost: '10.37.100.48', connectedHosts: ['10.37.100.48'] }),
   };
 
-  let docMouseMoveCount = 0;
-  let docMouseUpCount = 0;
-  const origAdd = document.addEventListener.bind(document);
-  const origRemove = document.removeEventListener.bind(document);
-  document.addEventListener = (type, fn, opts) => {
-    if (type === 'mousemove') docMouseMoveCount += 1;
-    if (type === 'mouseup') docMouseUpCount += 1;
-    return origAdd(type, fn, opts);
+  let msgListenerCount = 0;
+  const origWinAdd = window.addEventListener.bind(window);
+  const origWinRemove = window.removeEventListener.bind(window);
+  window.addEventListener = (type, fn, opts) => {
+    if (type === 'message') msgListenerCount += 1;
+    return origWinAdd(type, fn, opts);
   };
-  document.removeEventListener = (type, fn, opts) => {
-    if (type === 'mousemove') docMouseMoveCount = Math.max(0, docMouseMoveCount - 1);
-    if (type === 'mouseup') docMouseUpCount = Math.max(0, docMouseUpCount - 1);
-    return origRemove(type, fn, opts);
+  window.removeEventListener = (type, fn, opts) => {
+    if (type === 'message') msgListenerCount = Math.max(0, msgListenerCount - 1);
+    return origWinRemove(type, fn, opts);
   };
 
   let svgRev = 1;
@@ -2167,16 +2247,7 @@ test('SSH remote window aux preview mounts native DOM viewer for .svg (zoom/fit/
   window.__agPrismOmniBridge = {
     call: async (req) => {
       rpcCalls.push(req);
-      if (req.action === 'readInlineAsset') {
-        if (req.path.endsWith('.html')) {
-          return {
-            ok: true,
-            status: 200,
-            mime: 'text/html',
-            base64: Buffer.from('<h1>Remote HTML</h1><script>window.x=1</script>', 'utf8').toString('base64'),
-            path: req.path,
-          };
-        }
+      if (req.action === 'renderWorkbenchDocument') {
         if (req.path.endsWith('fail.svg')) {
           return { ok: false, status: 502, error: 'SSH fetch failed' };
         }
@@ -2187,11 +2258,23 @@ test('SSH remote window aux preview mounts native DOM viewer for .svg (zoom/fit/
         }
         return {
           ok: true,
+          html: `<!DOCTYPE html><html><script>bootPrismWorkbench({"transport":"postMessage","bridgeToken":"${req.bridgeToken}","path":"${req.path}"})</script></html>`,
+          kind: req.kind || 'auto',
+          path: req.path,
+          ssh: req.sshHost,
+        };
+      }
+      if (req.action === 'workbenchStream' || req.action === 'readInlineAsset') {
+        return {
+          ok: true,
           status: 200,
           mime: 'image/svg+xml',
           base64: Buffer.from(`<svg data-rev="${svgRev}" xmlns="http://www.w3.org/2000/svg"/>`, 'utf8').toString('base64'),
           path: req.path,
         };
+      }
+      if (req.action === 'workbenchMeta') {
+        return { ok: true, path: req.path, ssh: req.sshHost, mime: 'image/svg+xml' };
       }
       if (req.action === 'openExternal') {
         return { ok: true, target: req.target };
@@ -2231,57 +2314,27 @@ test('SSH remote window aux preview mounts native DOM viewer for .svg (zoom/fit/
   );
   await new Promise((r) => setTimeout(r, 30));
 
-  // 1. Hot-reload cleaned stale iframe, mounted native DOM preview without localhost /viewer iframe
-  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'SSH window must never mount localhost /viewer iframe');
-  const inlinePreview = fileShell.querySelector('[data-testid="ag-omni-aux-inline-preview"]');
-  assert.ok(inlinePreview, 'SSH window must mount native DOM inline preview');
-  const img = inlinePreview.querySelector('[data-testid="ag-omni-aux-inline-img"]');
-  const expectedRev1 = `data:image/svg+xml;base64,${Buffer.from('<svg data-rev="1" xmlns="http://www.w3.org/2000/svg"/>', 'utf8').toString('base64')}`;
-  assert.equal(img.src, expectedRev1);
+  // 1. Hot-reload cleaned stale localhost iframe, mounted unified workbench srcdoc iframe
+  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-inline-preview"]'), null, 'Legacy inline preview must not be mounted');
+  const auxIframe = fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  assert.ok(auxIframe, 'SSH window must mount unified workbench srcdoc iframe');
+  assert.equal(auxIframe.getAttribute('sandbox'), 'allow-scripts allow-forms allow-downloads');
+  assert.equal(auxIframe.src || '', '', 'SSH srcdoc iframe must not set localhost src');
+  const srcdoc1 = auxIframe.getAttribute('srcdoc') || auxIframe.srcdoc || '';
+  assert.match(srcdoc1, /"transport":"postMessage"/);
+  assert.match(srcdoc1, /\/data00\/home\/arch\.svg/);
+  assert.equal(msgListenerCount, 2, 'Expected host runtime + 1 postMessage bridge listener');
 
-  // 2. Zoom controls: +, -, 100%, Fit
-  const zoomLabel = inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-label"]');
-  assert.equal(zoomLabel.textContent, 'Fit');
-  inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-in"]').click();
-  assert.equal(zoomLabel.textContent, '125%');
-  inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-out"]').click();
-  assert.equal(zoomLabel.textContent, '100%');
-  inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-100"]').click();
-  assert.equal(zoomLabel.textContent, '100%');
-  assert.equal(inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-100"]').getAttribute('data-active'), '1');
-  inlinePreview.querySelector('[data-testid="ag-omni-aux-zoom-fit"]').click();
-  assert.equal(zoomLabel.textContent, 'Fit');
-
-  // 3. Refresh button bypasses cache (bypassCache: true) and updates image
-  svgRev = 2;
-  inlinePreview.querySelector('[data-testid="ag-omni-aux-refresh"]').click();
-  await new Promise((r) => setTimeout(r, 20));
-  const refreshCall = rpcCalls.filter((c) => c.action === 'readInlineAsset').at(-1);
-  assert.equal(refreshCall.bypassCache, true, 'Refresh button must pass bypassCache: true');
-  const expectedRev2 = `data:image/svg+xml;base64,${Buffer.from('<svg data-rev="2" xmlns="http://www.w3.org/2000/svg"/>', 'utf8').toString('base64')}`;
-  assert.equal(img.src, expectedRev2);
-
-  // 4. Open in browser button calls openExternal with /viewer?...&ssh=...
-  inlinePreview.querySelector('[data-testid="ag-omni-aux-open-external"]').click();
-  await new Promise((r) => setTimeout(r, 10));
-  const extCall = rpcCalls.filter((c) => c.action === 'openExternal').at(-1);
-  assert.ok(extCall, 'Open external button must call openExternal RPC');
-  assert.match(extCall.target, /^http:\/\/127\.0\.0\.1:48123\/viewer\?/);
-  assert.match(extCall.target, /ssh=10\.37\.100\.48/);
-
-  // 5. Switch back to Source removes inline preview & cleans up document mouse listeners
-  assert.equal(docMouseMoveCount, 2, 'Expected host pointermove + inline preview mousemove');
-  assert.equal(docMouseUpCount, 1, 'Expected inline preview mouseup');
+  // 2. Switch back to Source removes srcdoc iframe & cleans up message listener
   const switcher = fileShell.querySelector('[data-testid="ag-omni-aux-switcher"]');
   const [, btnRaw] = switcher.querySelectorAll('button');
   btnRaw.click();
-  await new Promise((r) => setTimeout(r, 10));
-  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-inline-preview"]'), null, 'Switching to Source must remove inline preview');
-  assert.equal(docMouseMoveCount, 1, 'Inline preview document mousemove listener must be cleaned up');
-  assert.equal(docMouseUpCount, 0, 'Inline preview document mouseup listener must be cleaned up');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'Switching to Source must remove srcdoc iframe');
+  assert.equal(msgListenerCount, 1, 'Switching to Source must remove bridge message listener');
   assert.equal(rawBody.style.display, '', 'Original raw content must be restored');
 
-  // 6. Race guard when switching .svg files in reconcileMountedAuxSwitches
+  // 3. Race guard when switching .svg files in reconcileMountedAuxSwitches
   const [btnWb] = switcher.querySelectorAll('button');
   btnWb.click();
   await new Promise((r) => setTimeout(r, 20));
@@ -2293,45 +2346,45 @@ test('SSH remote window aux preview mounts native DOM viewer for .svg (zoom/fit/
   // Switch immediately to fast.svg before slow.svg resolves
   fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/fast.svg');
   client._scanRoot(auxSplit);
-  await new Promise((r) => setTimeout(r, 20));
-  const fastImg = fileShell.querySelector('[data-testid="ag-omni-aux-inline-img"]');
-  assert.equal(fastImg.src, expectedRev2);
+  await new Promise((r) => setTimeout(r, 25));
+  const fastIframe = fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  assert.ok(fastIframe);
+  assert.match(fastIframe.getAttribute('srcdoc') || fastIframe.srcdoc || '', /fast\.svg/);
 
-  // Now resolve stale slow.svg with different content -> must be ignored
-  const staleB64 = Buffer.from('<svg data-rev="STALE"/>', 'utf8').toString('base64');
-  pendingResolver({ ok: true, status: 200, mime: 'image/svg+xml', base64: staleB64 });
+  // Now resolve stale slow.svg -> must be ignored
+  pendingResolver({
+    ok: true,
+    html: '<!DOCTYPE html><html><script>bootPrismWorkbench({"path":"/data00/home/slow.svg"})</script></html>',
+    kind: 'svg',
+    path: '/data00/home/slow.svg',
+    ssh: '10.37.100.48',
+  });
   await new Promise((r) => setTimeout(r, 15));
-  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-inline-img"]').src, expectedRev2, 'Stale slow.svg response must be discarded');
+  const slowResEl = fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]');
+  assert.match(
+    slowResEl.srcdoc || slowResEl.getAttribute('srcdoc') || '',
+    /fast\.svg/,
+    'Stale slow.svg response must be discarded'
+  );
 
-  // 7. Error state shows retry button
+  // 4. Error state shows retry + open-external buttons
   fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/fail.svg');
   client._scanRoot(auxSplit);
-  await new Promise((r) => setTimeout(r, 20));
-  const retryBtn = fileShell.querySelector('[data-testid="ag-omni-aux-retry"]');
-  assert.ok(retryBtn && !retryBtn.hidden, 'Failed load must expose retry button');
-
-  // 8. SSH window opening .html uses sandbox="allow-scripts" (without allow-same-origin) + srcdoc
-  fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/page.html');
-  client._scanRoot(auxSplit);
   await new Promise((r) => setTimeout(r, 25));
-  const htmlFrame = fileShell.querySelector('[data-testid="ag-omni-aux-inline-html-iframe"]');
-  assert.ok(htmlFrame, 'SSH .html must mount sandboxed srcdoc iframe');
-  assert.equal(htmlFrame.getAttribute('sandbox'), 'allow-scripts');
-  assert.match(htmlFrame.getAttribute('srcdoc'), /<h1>Remote HTML<\/h1>/);
-  assert.equal(fileShell.querySelector('[data-testid="ag-omni-aux-iframe"]'), null);
+  assert.ok(fileShell.querySelector('[data-testid="ag-omni-aux-retry"]'), 'Failed load must expose retry button');
+  const extBtn = fileShell.querySelector('[data-testid="ag-omni-aux-open-external"]');
+  assert.ok(extBtn, 'Failed load must expose open-external button');
+  extBtn.click();
+  await new Promise((r) => setTimeout(r, 10));
+  const extCall = rpcCalls.filter((c) => c.action === 'openExternal').at(-1);
+  assert.match(extCall.target, /^http:\/\/127\.0\.0\.1:48123\/viewer\?/);
+  assert.match(extCall.target, /ssh=10\.37\.100\.48/);
 
-  // 9. Unsupported remote file type shows open-external prompt when Preview is clicked
-  fileShell.setAttribute('data-omni-aux-file', 'file:///data00/home/doc.pdf');
-  fileShell.setAttribute('data-testid', 'artifact-pdf-no-preview');
-  client._scanRoot(auxSplit);
-  await new Promise((r) => setTimeout(r, 25));
-  assert.ok(fileShell.querySelector('[data-testid="ag-omni-aux-open-external"]'), 'Unsupported remote type must show open-external button');
-
+  // 5. Destroy cleans up all message listeners
   client.destroy();
-  assert.equal(docMouseMoveCount, 0);
-  assert.equal(docMouseUpCount, 0);
+  assert.equal(msgListenerCount, 0);
 
-  // 10. Local window regression check: opening .svg still mounts /viewer iframe
+  // 6. Local window regression check: opening .svg still mounts /viewer iframe
   const localEnv = createFakeDomEnvironment({ enableCssHighlights: true });
   localEnv.window.sshRemote = { kind: 'local', getState: async () => ({ currentHost: '10.37.100.48' }) };
   const localSplit = localEnv.document.createElement('div');

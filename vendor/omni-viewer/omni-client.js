@@ -757,26 +757,13 @@
     '.ag-omni-sandbox-badge{margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.2)));background:var(--ag-cs-tonal-1,rgba(255,255,255,.04));color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));font-size:11px;font-weight:500;letter-spacing:.01em;line-height:1;white-space:nowrap;user-select:none;opacity:.86}',
     '.ag-omni-aux-overlay{width:100%;flex:1 1 0%;min-height:360px;border:0;display:block;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));opacity:0;transition:opacity 140ms ease}',
     '.ag-omni-aux-overlay[data-wb-ready="1"]{opacity:1}',
-    '.ag-omni-aux-inline{display:flex;flex-direction:column;opacity:1;overflow:hidden;position:relative;color:var(--foreground,#f1f5f9);font-family:var(--font-sans,system-ui,sans-serif)}',
-    '.ag-omni-aux-inline[hidden],.ag-omni-aux-inline-status[hidden]{display:none}',
-    '.ag-omni-aux-inline-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.16)));background:var(--ag-cs-tonal-2,var(--card,rgba(20,23,30,.9)));flex-shrink:0;flex-wrap:wrap}',
-    '.ag-omni-aux-inline-title{font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:var(--foreground,inherit)}',
-    '.ag-omni-aux-inline-actions{display:flex;align-items:center;gap:4px;flex-shrink:0;margin-left:auto}',
-    '.ag-omni-aux-inline-stage{position:relative;flex:1 1 0%;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));cursor:grab;user-select:none}',
-    '.ag-omni-aux-inline-stage[data-kind="svg"]{background:#fff}',
-    '.ag-omni-aux-inline-stage[data-dragging="1"]{cursor:grabbing}',
-    '.ag-omni-aux-inline-img{display:block;max-width:100%;max-height:100%;transform-origin:center center;transition:transform 60ms ease-out;pointer-events:none}',
-    '.ag-omni-aux-inline-status{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));color:var(--muted-foreground,#94a3b8);font-size:13px;z-index:2}',
-    '.ag-omni-aux-inline-frame{width:100%;height:100%;flex:1 1 0%;border:0;display:block;background:#fff}',
+    '.ag-omni-aux-status{position:relative;flex:1 1 0%;min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));color:var(--muted-foreground,#94a3b8);font-size:13px}',
+    '.ag-omni-aux-status-actions{display:flex;align-items:center;gap:8px}',
     '.ag-omni-svg-modal-backdrop{position:fixed;inset:0;z-index:2147483642;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(6,8,12,.72);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}',
     '.ag-omni-svg-modal{display:flex;flex-direction:column;width:min(1120px,92vw);height:min(820px,88vh);border-radius:var(--ag-cs-r-lg,12px);border:1px solid var(--ag-cs-border-2,rgba(148,163,184,.24));background:var(--ag-cs-popover-bg,var(--card,#14171f));color:var(--foreground,#f1f5f9);box-shadow:0 24px 64px rgba(0,0,0,.55);font-family:var(--font-sans,system-ui,sans-serif);overflow:hidden}',
     '.ag-omni-svg-modal-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--ag-cs-border-1,rgba(148,163,184,.16));background:var(--ag-cs-tonal-2,rgba(255,255,255,.03));flex-shrink:0}',
     '.ag-omni-svg-modal-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}',
     '.ag-omni-svg-modal-toolbar{display:flex;align-items:center;gap:6px;flex-shrink:0}',
-    '.ag-omni-svg-zoom-label{min-width:44px;text-align:center;font-size:11px;font-family:var(--ag-cs-mono-stack,ui-monospace,SFMono-Regular,Menlo,monospace);color:var(--muted-foreground,#94a3b8)}',
-    '.ag-omni-svg-modal-stage{position:relative;flex:1 1 0%;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:18px;background:#fff;cursor:grab;user-select:none}',
-    '.ag-omni-svg-modal-stage[data-dragging="1"]{cursor:grabbing}',
-    '.ag-omni-svg-modal-img{display:block;max-width:100%;max-height:100%;transform-origin:center center;transition:transform 60ms ease-out;pointer-events:none}',
   ].join('');
 
   function createOmniClient(env = {}) {
@@ -868,6 +855,7 @@
     const inlineSvgDataCache = new Map();
     const inlineSvgInFlight = new Map();
     let activeSvgModalCleanup = null;
+    const activeBridgeCleanups = new Set();
 
     // Zero-DOM-mutation CSS Custom Highlight API state
     const textNodeTokenMap = new WeakMap();
@@ -1722,26 +1710,27 @@
           })
         : '';
 
-      if (resolvedKind === 'svg' && (isSshRemoteWindow() || Boolean(sshHost) || opts.inlineDataUrl)) {
-        let dataUrl = typeof opts.inlineDataUrl === 'string' && opts.inlineDataUrl ? opts.inlineDataUrl : '';
-        if (!dataUrl && finalPath) {
-          const assetRes = await fetchInlineSvgDataUri(finalPath, sshHost);
-          if (assetRes && assetRes.ok && assetRes.dataUrl) {
-            dataUrl = assetRes.dataUrl;
+      if (isSshRemoteWindow() || Boolean(sshHost) || (resolvedKind === 'svg' && opts.inlineDataUrl)) {
+        let inlineRaw = isInlineMermaid ? opts.rawContent || '' : '';
+        if (!inlineRaw && !finalPath && typeof opts.inlineDataUrl === 'string') {
+          const b64Prefix = 'data:image/svg+xml;base64,';
+          if (opts.inlineDataUrl.startsWith(b64Prefix) && typeof atob === 'function') {
+            try {
+              const bin = atob(opts.inlineDataUrl.slice(b64Prefix.length));
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              inlineRaw = new TextDecoder('utf-8').decode(bytes);
+            } catch (_) {}
           }
         }
-        if (dataUrl) {
-          return openSvgPreviewModal({
-            dataUrl,
-            title: tabTitle,
-            filePath: finalPath,
-            sshHost,
-            viewerUrl,
-          });
-        }
-        if (viewerUrl) return openExternalTarget(viewerUrl);
-        if (finalPath) return openExternalTarget(finalPath);
-        return false;
+        return openWorkbenchSrcdocModal({
+          title: tabTitle,
+          filePath: finalPath,
+          kind: resolvedKind,
+          sshHost,
+          rawContent: inlineRaw,
+          viewerUrl,
+        });
       }
 
       if (!meta) {
@@ -2704,10 +2693,193 @@
       }
     }
 
-    function openSvgPreviewModal({ dataUrl, title, filePath, viewerUrl }) {
-      if (!D || !D.body || !dataUrl) return false;
+    function generateBridgeToken() {
+      try {
+        const arr = new Uint8Array(16);
+        if (W && W.crypto && typeof W.crypto.getRandomValues === 'function') {
+          W.crypto.getRandomValues(arr);
+          return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+        }
+      } catch (_) {}
+      return `wb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+    }
+
+    async function copyTextOnHost(txt) {
+      const str = String(txt ?? '');
+      const nav = (W && W.navigator) || (D && D.defaultView && D.defaultView.navigator);
+      try {
+        if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
+          await nav.clipboard.writeText(str);
+          return { ok: true };
+        }
+      } catch (_) {}
+      if (D && D.body && typeof D.createElement === 'function') {
+        try {
+          const ta = D.createElement('textarea');
+          ta.value = str;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          D.body.appendChild(ta);
+          ta.select?.();
+          const ok = typeof D.execCommand === 'function' ? D.execCommand('copy') : false;
+          ta.remove?.();
+          return { ok: Boolean(ok) };
+        } catch (_) {}
+      }
+      return { ok: false };
+    }
+
+    function attachWorkbenchBridge({ iframe, bridgeToken, filePath, sshHost, viewerUrl, isDisposed }) {
+      const targetWin = W || D?.defaultView;
+      if (!targetWin || typeof targetWin.addEventListener !== 'function') {
+        return () => {};
+      }
+      let cleaned = false;
+      const sendReply = (id, ok, payload) => {
+        if (cleaned || (isDisposed && isDisposed())) return;
+        const cw = iframe?.contentWindow;
+        if (!cw || typeof cw.postMessage !== 'function') return;
+        const msg = {
+          __agOmniWbBridgeResp: true,
+          token: bridgeToken,
+          id,
+          ok: Boolean(ok),
+        };
+        if (ok) msg.result = payload;
+        else {
+          msg.transportError = true;
+          msg.error = payload || 'Bridge error';
+        }
+        try { cw.postMessage(msg, '*'); } catch (_) {}
+      };
+
+      const onMessage = async (ev) => {
+        if (cleaned || (isDisposed && isDisposed())) return;
+        if (!ev || !iframe || !iframe.contentWindow || ev.source !== iframe.contentWindow) return;
+        const d = ev.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.type === 'ag-prism-workbench-ready') {
+          if (!iframe.hasAttribute('data-wb-ready')) iframe.setAttribute('data-wb-ready', '1');
+          return;
+        }
+        if (d.__agOmniWbBridge !== true || d.token !== bridgeToken || typeof d.id !== 'string') return;
+        const act = String(d.action || '');
+        const p = d.payload && typeof d.payload === 'object' ? d.payload : {};
+        try {
+          if (act === 'workbenchMeta') {
+            const res = await callOmniRpc('workbenchMeta', {
+              path: filePath,
+              sshHost,
+              headBytes: p.headBytes,
+              offset: p.offset,
+              bypassCache: Boolean(p.bypassCache),
+            });
+            sendReply(d.id, true, res);
+          } else if (act === 'workbenchStream') {
+            const res = await callOmniRpc('workbenchStream', {
+              path: filePath,
+              sshHost,
+              bypassCache: Boolean(p.bypassCache),
+            });
+            sendReply(d.id, true, res);
+          } else if (act === 'copyText') {
+            const res = await copyTextOnHost(p.text ?? '');
+            sendReply(d.id, true, res);
+          } else if (act === 'openExternal') {
+            const target = viewerUrl || filePath;
+            if (target) void openExternalTarget(target);
+            sendReply(d.id, true, { ok: Boolean(target) });
+          } else {
+            sendReply(d.id, false, `Forbidden bridge action: ${act}`);
+          }
+        } catch (err) {
+          sendReply(d.id, false, err?.message || 'Bridge RPC failed');
+        }
+      };
+
+      targetWin.addEventListener('message', onMessage);
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        activeBridgeCleanups.delete(cleanup);
+        try { targetWin.removeEventListener('message', onMessage); } catch (_) {}
+      };
+      activeBridgeCleanups.add(cleanup);
+      return cleanup;
+    }
+
+    async function mountWorkbenchSrcdocIframe({
+      container,
+      filePath,
+      kind,
+      title,
+      sshHost,
+      rawContent,
+      viewerUrl,
+      isDisposed,
+      className,
+      testId,
+    }) {
+      if (!D || !container) return { ok: false, error: 'Missing container' };
+      const bridgeToken = generateBridgeToken();
+      const vs = readVisualState();
+      const res = await callOmniRpc('renderWorkbenchDocument', {
+        path: filePath || '',
+        kind: kind || 'auto',
+        title: title || '',
+        sshHost: sshHost || '',
+        rawContent: typeof rawContent === 'string' ? rawContent : '',
+        theme: vs.theme,
+        palette: vs.palette,
+        lightPreset: vs.lightPreset,
+        accent: vs.accent,
+        corners: vs.corners,
+        lang: vs.lang,
+        bridgeToken,
+      });
+      if (isDisposed && isDisposed()) return { ok: false, disposed: true };
+      if (!res || !res.ok || typeof res.html !== 'string') {
+        return { ok: false, error: res?.error || 'Failed to render workbench' };
+      }
+
+      const ifr = markNoTranslate(D.createElement('iframe'));
+      ifr.className = className || 'ag-omni-aux-overlay';
+      ifr.setAttribute('data-testid', testId || 'ag-omni-aux-iframe');
+      ifr.setAttribute('data-ag-prism-omni-owned', '1');
+      ifr.setAttribute('referrerpolicy', 'no-referrer');
+      ifr.setAttribute('sandbox', 'allow-scripts allow-forms allow-downloads');
+      if (ifr.style) ifr.style.backgroundColor = 'var(--ag-cs-tonal-0,var(--background,#0B0B0E))';
+
+      const cleanupBridge = attachWorkbenchBridge({
+        iframe: ifr,
+        bridgeToken,
+        filePath: res.path || filePath || '',
+        sshHost: res.ssh || sshHost || '',
+        viewerUrl,
+        isDisposed,
+      });
+
+      ifr.addEventListener('load', () => {
+        if (!ifr.hasAttribute('data-wb-ready')) ifr.setAttribute('data-wb-ready', '1');
+      });
+      ifr.srcdoc = res.html;
+      container.appendChild(ifr);
+
+      return {
+        ok: true,
+        iframe: ifr,
+        cleanup: () => {
+          cleanupBridge();
+          try { ifr.remove?.(); } catch (_) {}
+        },
+      };
+    }
+
+    async function openWorkbenchSrcdocModal({ title, filePath, kind, sshHost, rawContent, viewerUrl }) {
+      if (!D || !D.body) return false;
       closeSvgPreviewModal();
 
+      let modalDisposed = false;
       const s = getStrings();
       const backdrop = markNoTranslate(D.createElement('div'));
       backdrop.className = 'ag-omni-svg-modal-backdrop';
@@ -2740,119 +2912,21 @@
         return b;
       };
 
-      const btnZoomOut = makeToolBtn('−', 'ag-omni-svg-zoom-out', 'Zoom Out');
-      const zoomLabel = D.createElement('span');
-      zoomLabel.className = 'ag-omni-svg-zoom-label';
-      zoomLabel.setAttribute('data-testid', 'ag-omni-svg-zoom-label');
-      const btnZoomIn = makeToolBtn('+', 'ag-omni-svg-zoom-in', 'Zoom In');
-      const btnFit = makeToolBtn('Fit', 'ag-omni-svg-zoom-fit', 'Fit');
-      const btnActual = makeToolBtn('100%', 'ag-omni-svg-zoom-100', '100%');
       const btnExternal = makeToolBtn(s.omniOpenBrowser, 'ag-omni-svg-open-external', s.omniOpenBrowser);
       const btnClose = makeToolBtn('×', 'ag-omni-svg-close', 'Close');
-
-      toolbar.appendChild(btnZoomOut);
-      toolbar.appendChild(zoomLabel);
-      toolbar.appendChild(btnZoomIn);
-      toolbar.appendChild(btnFit);
-      toolbar.appendChild(btnActual);
       toolbar.appendChild(btnExternal);
       toolbar.appendChild(btnClose);
 
       header.appendChild(titleEl);
       header.appendChild(toolbar);
-
-      const stage = D.createElement('div');
-      stage.className = 'ag-omni-svg-modal-stage';
-      stage.setAttribute('data-testid', 'ag-omni-svg-modal-stage');
-
-      const img = D.createElement('img');
-      img.className = 'ag-omni-svg-modal-img';
-      img.setAttribute('data-testid', 'ag-omni-svg-modal-img');
-      img.setAttribute('draggable', 'false');
-      img.alt = titleEl.textContent;
-      img.src = dataUrl;
-
-      stage.appendChild(img);
       modal.appendChild(header);
-      modal.appendChild(stage);
       backdrop.appendChild(modal);
 
-      let scaleMode = 'fit';
-      let scale = 1;
-      let panX = 0;
-      let panY = 0;
-      let dragging = false;
-      let dragStartX = 0;
-      let dragStartY = 0;
-      let origPanX = 0;
-      let origPanY = 0;
-
-      const applyTransform = () => {
-        if (scaleMode === 'fit') {
-          img.style.maxWidth = '100%';
-          img.style.maxHeight = '100%';
-          btnFit.setAttribute('data-active', '1');
-          btnActual.removeAttribute('data-active');
-          zoomLabel.textContent = scale === 1 ? 'Fit' : `${Math.round(scale * 100)}%`;
-        } else {
-          img.style.maxWidth = 'none';
-          img.style.maxHeight = 'none';
-          btnFit.removeAttribute('data-active');
-          if (Math.abs(scale - 1) < 0.001) btnActual.setAttribute('data-active', '1');
-          else btnActual.removeAttribute('data-active');
-          zoomLabel.textContent = `${Math.round(scale * 100)}%`;
-        }
-        img.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
-      };
-
-      const setZoom = (nextScale, nextMode = 'manual') => {
-        scaleMode = nextMode;
-        scale = Math.min(12, Math.max(0.1, nextScale));
-        applyTransform();
-      };
-
-      btnZoomIn.addEventListener('click', () => setZoom(scale * 1.25, 'manual'));
-      btnZoomOut.addEventListener('click', () => setZoom(scale / 1.25, 'manual'));
-      btnFit.addEventListener('click', () => {
-        panX = 0;
-        panY = 0;
-        setZoom(1, 'fit');
-      });
-      btnActual.addEventListener('click', () => {
-        panX = 0;
-        panY = 0;
-        setZoom(1, 'manual');
-      });
       btnExternal.addEventListener('click', () => {
         const target = viewerUrl || filePath;
         if (target) void openExternalTarget(target);
       });
 
-      const onStageWheel = (ev) => {
-        ev.preventDefault();
-        const factor = ev.deltaY < 0 ? 1.15 : 1 / 1.15;
-        setZoom(scale * factor, 'manual');
-      };
-      const onStageMouseDown = (ev) => {
-        if (ev.button !== 0) return;
-        dragging = true;
-        dragStartX = ev.clientX;
-        dragStartY = ev.clientY;
-        origPanX = panX;
-        origPanY = panY;
-        stage.setAttribute('data-dragging', '1');
-      };
-      const onDocMouseMove = (ev) => {
-        if (!dragging) return;
-        panX = origPanX + (ev.clientX - dragStartX);
-        panY = origPanY + (ev.clientY - dragStartY);
-        applyTransform();
-      };
-      const onDocMouseUp = () => {
-        if (!dragging) return;
-        dragging = false;
-        stage.removeAttribute('data-dragging');
-      };
       const onKeyDown = (ev) => {
         if (ev.key === 'Escape') {
           ev.preventDefault();
@@ -2866,22 +2940,46 @@
 
       btnClose.addEventListener('click', closeSvgPreviewModal);
       backdrop.addEventListener('click', onBackdropClick);
-      stage.addEventListener('wheel', onStageWheel, { passive: false });
-      stage.addEventListener('mousedown', onStageMouseDown);
-      D.addEventListener('mousemove', onDocMouseMove);
-      D.addEventListener('mouseup', onDocMouseUp);
       D.addEventListener('keydown', onKeyDown, true);
 
+      let iframeCleanup = null;
       activeSvgModalCleanup = () => {
-        D.removeEventListener('mousemove', onDocMouseMove);
-        D.removeEventListener('mouseup', onDocMouseUp);
+        modalDisposed = true;
+        if (typeof iframeCleanup === 'function') {
+          try { iframeCleanup(); } catch (_) {}
+          iframeCleanup = null;
+        }
         D.removeEventListener('keydown', onKeyDown, true);
         try { backdrop.remove(); } catch (_) {}
       };
 
-      applyTransform();
       D.body.appendChild(backdrop);
-      return true;
+
+      const mounted = await mountWorkbenchSrcdocIframe({
+        container: modal,
+        filePath,
+        kind,
+        title: titleEl.textContent,
+        sshHost,
+        rawContent,
+        viewerUrl,
+        isDisposed: () => modalDisposed || destroyed || !backdrop.isConnected,
+        className: 'ag-omni-aux-overlay',
+        testId: 'ag-omni-workbench-modal-iframe',
+      });
+      if (modalDisposed || destroyed || !backdrop.isConnected) {
+        if (mounted && typeof mounted.cleanup === 'function') mounted.cleanup();
+        return false;
+      }
+      if (mounted && mounted.ok) {
+        iframeCleanup = mounted.cleanup;
+        return true;
+      }
+      const errBox = D.createElement('div');
+      errBox.className = 'ag-omni-aux-status';
+      errBox.textContent = mounted?.error || s.omniPreviewFailed;
+      modal.appendChild(errBox);
+      return false;
     }
 
     function isBlockedLoopbackImgSrc(src) {
@@ -3476,296 +3574,80 @@
       return candidates;
     }
 
-    function renderRemoteAuxPreview(rec, { filePath, kind, sshHost, meta, seq }) {
-      const s = getStrings();
+    async function mountRemoteAuxWorkbench(rec, { filePath, kind, sshHost, meta, seq }) {
       cleanupInlinePreview(rec);
+      if (rec.iframe) {
+        try { rec.iframe.remove?.(); } catch (_) {}
+        rec.iframe = null;
+      }
+      for (const staleIframe of Array.from(rec.hostEl.querySelectorAll?.('[data-testid="ag-omni-aux-iframe"]') || [])) {
+        try { staleIframe.remove?.(); } catch (_) {}
+      }
 
-      const surface = markNoTranslate(D.createElement('div'));
-      surface.className = 'ag-omni-aux-overlay ag-omni-aux-inline';
-      surface.setAttribute('data-testid', 'ag-omni-aux-inline-preview');
-      surface.setAttribute('data-ag-prism-omni-owned', '1');
-      surface.setAttribute('data-wb-ready', '1');
-      surface.setAttribute('data-kind', kind || 'unknown');
+      const viewerUrl = meta?.baseUrl && meta?.token
+        ? buildViewerUrl(meta, { filePath, kind, sshHost })
+        : filePath;
 
-      const makeBtn = (label, testId, ariaLabel) => {
-        const b = D.createElement('button');
-        b.type = 'button';
-        b.className = 'ag-omni-btn';
-        b.setAttribute('data-testid', testId);
-        b.setAttribute('data-ag-prism-omni-owned', '1');
-        b.textContent = label;
-        if (ariaLabel) b.setAttribute('aria-label', ariaLabel);
-        return b;
-      };
+      const isDisposed = () =>
+        destroyed ||
+        !rec.hostEl?.isConnected ||
+        rec.activeMode !== 'workbench' ||
+        rec.filePath !== filePath ||
+        seq !== rec.loadSeq;
 
-      const openInExternal = () => {
-        const viewerUrl = meta?.baseUrl && meta?.token
-          ? buildViewerUrl(meta, { filePath: rec.filePath, kind, sshHost })
-          : rec.filePath;
-        if (viewerUrl) void openExternalTarget(viewerUrl);
-      };
-
-      if (kind !== 'svg' && kind !== 'image' && kind !== 'html') {
-        const statusEl = D.createElement('div');
-        statusEl.className = 'ag-omni-aux-inline-status';
-        statusEl.setAttribute('data-testid', 'ag-omni-aux-inline-status');
-        const msgEl = D.createElement('div');
-        msgEl.textContent = s.omniRemoteOpenHint;
-        const btnExt = makeBtn(s.omniOpenBrowser, 'ag-omni-aux-open-external', s.omniOpenBrowser);
-        btnExt.addEventListener('click', openInExternal);
-        statusEl.appendChild(msgEl);
-        statusEl.appendChild(btnExt);
-        surface.appendChild(statusEl);
-        rec.inlineEl = surface;
-        rec.hostEl.appendChild(surface);
+      const mounted = await mountWorkbenchSrcdocIframe({
+        container: rec.hostEl,
+        filePath,
+        kind,
+        title: getBaseName(filePath),
+        sshHost,
+        viewerUrl,
+        isDisposed,
+        className: 'ag-omni-aux-overlay',
+        testId: 'ag-omni-aux-iframe',
+      });
+      if (isDisposed()) {
+        if (mounted && typeof mounted.cleanup === 'function') mounted.cleanup();
+        return;
+      }
+      if (mounted && mounted.ok) {
+        rec.iframe = mounted.iframe;
+        rec.inlineCleanup = mounted.cleanup;
         return;
       }
 
-      const toolbar = D.createElement('div');
-      toolbar.className = 'ag-omni-aux-inline-toolbar';
-      const titleEl = D.createElement('div');
-      titleEl.className = 'ag-omni-aux-inline-title';
-      titleEl.textContent = getBaseName(filePath) || filePath;
-      const actions = D.createElement('div');
-      actions.className = 'ag-omni-aux-inline-actions';
-      toolbar.appendChild(titleEl);
-      toolbar.appendChild(actions);
-
-      const stage = D.createElement('div');
-      stage.className = 'ag-omni-aux-inline-stage';
-      stage.setAttribute('data-testid', 'ag-omni-aux-inline-stage');
-      stage.setAttribute('data-kind', kind);
-
-      const statusEl = D.createElement('div');
-      statusEl.className = 'ag-omni-aux-inline-status';
-      statusEl.setAttribute('data-testid', 'ag-omni-aux-inline-status');
-      const statusText = D.createElement('div');
-      const btnRetry = makeBtn(s.omniRetry, 'ag-omni-aux-retry', s.omniRetry);
-      btnRetry.hidden = true;
-      if (btnRetry.style) btnRetry.style.display = 'none';
-      statusEl.appendChild(statusText);
-      statusEl.appendChild(btnRetry);
-
-      const showLoading = () => {
-        const curStrings = getStrings();
-        statusEl.hidden = false;
-        if (statusEl.style) statusEl.style.display = 'flex';
-        statusText.textContent = curStrings.omniLoadingPreview;
-        btnRetry.hidden = true;
-        if (btnRetry.style) btnRetry.style.display = 'none';
-      };
-
-      const showError = (errMsg) => {
-        const curStrings = getStrings();
-        statusEl.hidden = false;
-        if (statusEl.style) statusEl.style.display = 'flex';
-        statusText.textContent = errMsg ? `${curStrings.omniPreviewFailed}: ${errMsg}` : curStrings.omniPreviewFailed;
-        btnRetry.hidden = false;
-        if (btnRetry.style) btnRetry.style.display = 'inline-flex';
-      };
-
-      const hideStatus = () => {
-        statusEl.hidden = true;
-        if (statusEl.style) statusEl.style.display = 'none';
-      };
-
-      let onLoadedPayload = null;
-
-      if (kind === 'svg' || kind === 'image') {
-        const btnZoomOut = makeBtn('−', 'ag-omni-aux-zoom-out', 'Zoom Out');
-        const zoomLabel = D.createElement('span');
-        zoomLabel.className = 'ag-omni-svg-zoom-label';
-        zoomLabel.setAttribute('data-testid', 'ag-omni-aux-zoom-label');
-        const btnZoomIn = makeBtn('+', 'ag-omni-aux-zoom-in', 'Zoom In');
-        const btnFit = makeBtn('Fit', 'ag-omni-aux-zoom-fit', 'Fit');
-        const btnActual = makeBtn('100%', 'ag-omni-aux-zoom-100', '100%');
-        const btnRefresh = makeBtn(s.omniRefresh, 'ag-omni-aux-refresh', s.omniRefresh);
-        const btnExternal = makeBtn(s.omniOpenBrowser, 'ag-omni-aux-open-external', s.omniOpenBrowser);
-
-        actions.appendChild(btnZoomOut);
-        actions.appendChild(zoomLabel);
-        actions.appendChild(btnZoomIn);
-        actions.appendChild(btnFit);
-        actions.appendChild(btnActual);
-        actions.appendChild(btnRefresh);
-        actions.appendChild(btnExternal);
-
-        const img = D.createElement('img');
-        img.className = 'ag-omni-aux-inline-img';
-        img.setAttribute('data-testid', 'ag-omni-aux-inline-img');
-        img.setAttribute('draggable', 'false');
-        img.alt = titleEl.textContent;
-        stage.appendChild(img);
-        stage.appendChild(statusEl);
-
-        let scaleMode = 'fit';
-        let scale = 1;
-        let panX = 0;
-        let panY = 0;
-        let dragging = false;
-        let dragStartX = 0;
-        let dragStartY = 0;
-        let origPanX = 0;
-        let origPanY = 0;
-
-        const applyTransform = () => {
-          if (scaleMode === 'fit') {
-            img.style.maxWidth = '100%';
-            img.style.maxHeight = '100%';
-            btnFit.setAttribute('data-active', '1');
-            btnActual.removeAttribute('data-active');
-            zoomLabel.textContent = scale === 1 ? 'Fit' : `${Math.round(scale * 100)}%`;
-          } else {
-            img.style.maxWidth = 'none';
-            img.style.maxHeight = 'none';
-            btnFit.removeAttribute('data-active');
-            if (Math.abs(scale - 1) < 0.001) btnActual.setAttribute('data-active', '1');
-            else btnActual.removeAttribute('data-active');
-            zoomLabel.textContent = `${Math.round(scale * 100)}%`;
-          }
-          img.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
-        };
-
-        const setZoom = (nextScale, nextMode = 'manual') => {
-          scaleMode = nextMode;
-          scale = Math.min(12, Math.max(0.1, nextScale));
-          applyTransform();
-        };
-
-        btnZoomIn.addEventListener('click', () => setZoom(scale * 1.25, 'manual'));
-        btnZoomOut.addEventListener('click', () => setZoom(scale / 1.25, 'manual'));
-        btnFit.addEventListener('click', () => {
-          panX = 0;
-          panY = 0;
-          setZoom(1, 'fit');
-        });
-        btnActual.addEventListener('click', () => {
-          panX = 0;
-          panY = 0;
-          setZoom(1, 'manual');
-        });
-        btnExternal.addEventListener('click', openInExternal);
-
-        const onStageWheel = (ev) => {
-          ev.preventDefault();
-          const factor = ev.deltaY < 0 ? 1.15 : 1 / 1.15;
-          setZoom(scale * factor, 'manual');
-        };
-        const onStageDblClick = () => {
-          panX = 0;
-          panY = 0;
-          setZoom(1, scaleMode === 'fit' ? 'manual' : 'fit');
-        };
-        const onStageMouseDown = (ev) => {
-          if (ev.button !== 0) return;
-          dragging = true;
-          dragStartX = ev.clientX;
-          dragStartY = ev.clientY;
-          origPanX = panX;
-          origPanY = panY;
-          stage.setAttribute('data-dragging', '1');
-        };
-        const onDocMouseMove = (ev) => {
-          if (!dragging) return;
-          panX = origPanX + (ev.clientX - dragStartX);
-          panY = origPanY + (ev.clientY - dragStartY);
-          applyTransform();
-        };
-        const onDocMouseUp = () => {
-          if (!dragging) return;
-          dragging = false;
-          stage.removeAttribute('data-dragging');
-        };
-
-        stage.addEventListener('wheel', onStageWheel, { passive: false });
-        stage.addEventListener('dblclick', onStageDblClick);
-        stage.addEventListener('mousedown', onStageMouseDown);
-        D.addEventListener('mousemove', onDocMouseMove);
-        D.addEventListener('mouseup', onDocMouseUp);
-
-        rec.inlineCleanup = () => {
-          dragging = false;
-          stage.removeAttribute('data-dragging');
-          D.removeEventListener('mousemove', onDocMouseMove);
-          D.removeEventListener('mouseup', onDocMouseUp);
-        };
-
-        applyTransform();
-        onLoadedPayload = (res) => {
-          const fallbackMime = kind === 'svg' ? 'image/svg+xml' : 'image/png';
-          const mime = String(res.mime || fallbackMime).split(';')[0].trim() || fallbackMime;
-          img.src = res.dataUrl || `data:${mime};base64,${res.base64}`;
-          hideStatus();
-        };
-
-        btnRefresh.addEventListener('click', () => {
-          const nextSeq = ++rec.loadSeq;
-          void runLoad(nextSeq, true);
-        });
-      } else {
-        // kind === 'html'
-        const btnRefresh = makeBtn(s.omniRefresh, 'ag-omni-aux-refresh', s.omniRefresh);
-        const btnExternal = makeBtn(s.omniOpenBrowser, 'ag-omni-aux-open-external', s.omniOpenBrowser);
-        actions.appendChild(btnRefresh);
-        actions.appendChild(btnExternal);
-        btnExternal.addEventListener('click', openInExternal);
-
-        if (stage.style) {
-          stage.style.padding = '0';
-          stage.style.cursor = 'default';
-        }
-        const sandboxFrame = markNoTranslate(D.createElement('iframe'));
-        sandboxFrame.className = 'ag-omni-aux-inline-frame';
-        sandboxFrame.setAttribute('data-testid', 'ag-omni-aux-inline-html-iframe');
-        sandboxFrame.setAttribute('data-ag-prism-omni-owned', '1');
-        sandboxFrame.setAttribute('sandbox', 'allow-scripts');
-        sandboxFrame.setAttribute('referrerpolicy', 'no-referrer');
-        stage.appendChild(sandboxFrame);
-        stage.appendChild(statusEl);
-
-        onLoadedPayload = (res) => {
-          const htmlText = decodeBase64ToUtf8(res.base64 || '');
-          sandboxFrame.srcdoc = htmlText;
-          sandboxFrame.setAttribute('srcdoc', htmlText);
-          hideStatus();
-        };
-
-        btnRefresh.addEventListener('click', () => {
-          const nextSeq = ++rec.loadSeq;
-          void runLoad(nextSeq, true);
-        });
-      }
-
-      surface.appendChild(toolbar);
-      surface.appendChild(stage);
-      rec.inlineEl = surface;
-      rec.hostEl.appendChild(surface);
-
-      const runLoad = async (loadSeq, bypassCache) => {
-        showLoading();
-        const res = await fetchInlineAsset(filePath, sshHost, { bypassCache });
-        if (
-          destroyed ||
-          rec.activeMode !== 'workbench' ||
-          rec.filePath !== filePath ||
-          loadSeq !== rec.loadSeq ||
-          !surface.isConnected
-        ) {
-          return;
-        }
-        if (res && res.ok && (res.base64 || res.dataUrl)) {
-          onLoadedPayload(res);
-        } else {
-          showError(res?.error || '');
-        }
-      };
-
+      const s = getStrings();
+      const errSurface = markNoTranslate(D.createElement('div'));
+      errSurface.className = 'ag-omni-aux-status';
+      errSurface.setAttribute('data-testid', 'ag-omni-aux-error-status');
+      errSurface.setAttribute('data-ag-prism-omni-owned', '1');
+      const msgEl = D.createElement('div');
+      msgEl.textContent = mounted?.error ? `${s.omniPreviewFailed}: ${mounted.error}` : s.omniPreviewFailed;
+      const actRow = D.createElement('div');
+      actRow.className = 'ag-omni-aux-status-actions';
+      const btnRetry = D.createElement('button');
+      btnRetry.type = 'button';
+      btnRetry.className = 'ag-omni-btn';
+      btnRetry.setAttribute('data-testid', 'ag-omni-aux-retry');
+      btnRetry.textContent = s.omniRetry;
       btnRetry.addEventListener('click', () => {
         const nextSeq = ++rec.loadSeq;
-        void runLoad(nextSeq, true);
+        void mountRemoteAuxWorkbench(rec, { filePath, kind, sshHost, meta, seq: nextSeq });
       });
-
-      void runLoad(seq, false);
+      const btnExt = D.createElement('button');
+      btnExt.type = 'button';
+      btnExt.className = 'ag-omni-btn';
+      btnExt.setAttribute('data-testid', 'ag-omni-aux-open-external');
+      btnExt.textContent = s.omniOpenBrowser;
+      btnExt.addEventListener('click', () => {
+        if (viewerUrl) void openExternalTarget(viewerUrl);
+      });
+      actRow.appendChild(btnRetry);
+      actRow.appendChild(btnExt);
+      errSurface.appendChild(msgEl);
+      errSurface.appendChild(actRow);
+      rec.inlineEl = errSurface;
+      rec.hostEl.appendChild(errSurface);
     }
 
     function decorateAuxUnsupportedViews(scopeEl) {
@@ -3862,14 +3744,7 @@
             }
             rec.activeMode = 'workbench';
             if (isRemoteSsh) {
-              if (rec.iframe) {
-                try { rec.iframe.remove?.(); } catch (_) {}
-                rec.iframe = null;
-              }
-              for (const staleIframe of Array.from(hostEl.querySelectorAll?.('[data-testid="ag-omni-aux-iframe"]') || [])) {
-                try { staleIframe.remove?.(); } catch (_) {}
-              }
-              renderRemoteAuxPreview(rec, {
+              void mountRemoteAuxWorkbench(rec, {
                 filePath: targetPath,
                 kind: detectPreviewKind(targetPath),
                 sshHost,
@@ -3907,7 +3782,14 @@
             btnWb.removeAttribute('data-active');
             rec.activeMode = 'raw';
             cleanupInlinePreview(rec);
-            if (rec.iframe) rec.iframe.hidden = true;
+            if (rec.iframe) {
+              if (rec.iframe.hasAttribute('srcdoc')) {
+                try { rec.iframe.remove?.(); } catch (_) {}
+                rec.iframe = null;
+              } else {
+                rec.iframe.hidden = true;
+              }
+            }
             for (const item of rec.hiddenKids) {
               if (item.el?.style) item.el.style.display = item.display;
             }
@@ -4317,6 +4199,10 @@
       }
       closeContextMenu();
       closeSvgPreviewModal();
+      for (const cleanup of Array.from(activeBridgeCleanups)) {
+        try { cleanup(); } catch (_) {}
+      }
+      activeBridgeCleanups.clear();
       purgeLegacyOmniDock();
       unwrapAllModifications();
 
