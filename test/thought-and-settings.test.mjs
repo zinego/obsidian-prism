@@ -440,13 +440,14 @@ test('mountOrSyncSettingsSection mounts all 27 settings (including omniModule, l
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(clipboardWrites.length, 1);
     const exportedObj = JSON.parse(clipboardWrites[0]);
-    assert.equal(Object.keys(exportedObj.settings).length, 39);
-    assert.equal(exportedObj.settings.darkAura, 'balanced');
+    assert.equal(Object.keys(exportedObj.settings).length, 47);
+    assert.equal(exportedObj.settings.homeGlow, true);
+    assert.equal(exportedObj.settings.darkAura, 'subtle');
     assert.equal(exportedObj.settings.darkAuraStyle, 'prism');
     assert.equal(exportedObj.settings.convRipple, 'off');
     assert.equal(exportedObj.settings.autoArchiveOnExit, false);
     assert.equal(exportedObj.settings.effortMemory, 'on');
-    assert.equal(exportedObj.settings.periodicModelPicker, 'on');
+    assert.equal(exportedObj.settings.periodicModelPicker, 'standard');
     assert.equal(exportedObj.settings.sidebarNavFold, 'off');
     assert.equal(exportedObj.settings.scrollBottomMotion, 'smooth');
     assert.equal(exportedObj.settings.updateChannel, 'stable');
@@ -691,7 +692,7 @@ test('settings-panel lazy foldBody deferral on collapsed mount, memoized syncRoo
     // Updating state while collapsed updates fold summary in O(1) without building or scanning buttons
     state.palette = 'warm';
     mountOrSync();
-    assert.equal(summaryEl.textContent, 'zh-CN:warm:ultra');
+    assert.equal(summaryEl.textContent, 'auto:warm:ultra');
     assert.equal(foldBody.children.length, 0);
     assert.equal(matchCalls, 0);
 
@@ -987,4 +988,819 @@ test('Channel 9 hot-reload destroys stale settings node (clearing thought handle
   assert.equal(wpHeal.events.length, 0, 'Once wallpaperCodeHash matches, verifyAndHealEntry must settle with 0 further heals');
 
   await daemon.stop(false, { skipAutoArchive: true });
+});
+
+test('settings-panel export/import/reset regression for ext-beta4 settings and periodicModelPicker 3-state roundtrip', () => {
+  const { buildSanitizedConfigExport, validateImportedConfigJson, getDefaultSettingsPatch } = settingsPanel;
+
+  // 1. getDefaultSettingsPatch includes all 47 keys (ext-beta4 + periodicModelPicker 3-state) with exact defaults
+  const defaults = getDefaultSettingsPatch();
+  assert.equal(Object.keys(defaults).length, 47);
+  assert.equal(defaults.telemetryQuotaMode, 'compact');
+  assert.equal(defaults.projectPartitions, 'off');
+  assert.equal(defaults.performanceMode, 'balanced');
+  assert.equal(defaults.ignoreReducedMotion, false);
+  assert.equal(defaults.chatFont, 'default');
+  assert.equal(defaults.chatFontCustom, '');
+  assert.equal(defaults.codeFont, 'default');
+  assert.equal(defaults.codeFontCustom, '');
+  assert.equal(defaults.periodicModelPicker, 'standard');
+
+  // 2. buildSanitizedConfigExport preserves valid values, maps legacy values, coerces booleans, and sanitizes custom font strings
+  const exportedValid = buildSanitizedConfigExport(
+    {
+      telemetryQuotaMode: 'both',
+      projectPartitions: 'on',
+      performanceMode: 'quality',
+      ignoreReducedMotion: true,
+      chatFont: 'harmony',
+      chatFontCustom: 'Inter, Noto Sans SC',
+      codeFont: 'custom',
+      codeFontCustom: 'JetBrains Mono, Fira Code',
+      periodicModelPicker: 'keyboard3d',
+    },
+    null,
+    '1.0.8'
+  );
+  assert.equal(exportedValid.settings.telemetryQuotaMode, 'both');
+  assert.equal(exportedValid.settings.projectPartitions, 'on');
+  assert.equal(exportedValid.settings.performanceMode, 'quality');
+  assert.equal(exportedValid.settings.ignoreReducedMotion, true);
+  assert.equal(exportedValid.settings.chatFont, 'harmony');
+  assert.equal(exportedValid.settings.chatFontCustom, 'Inter, Noto Sans SC');
+  assert.equal(exportedValid.settings.codeFont, 'custom');
+  assert.equal(exportedValid.settings.codeFontCustom, 'JetBrains Mono, Fira Code');
+  assert.equal(exportedValid.settings.periodicModelPicker, 'keyboard3d');
+
+  // Roundtrip export -> import preserves all 3 periodicModelPicker states + all ext-beta4 keys
+  for (const ppMode of ['standard', 'keyboard3d', 'off']) {
+    const exp = buildSanitizedConfigExport(
+      { periodicModelPicker: ppMode, telemetryQuotaMode: 'both', projectPartitions: 'on', performanceMode: 'performance' },
+      null,
+      '1.0.8'
+    );
+    assert.equal(exp.settings.periodicModelPicker, ppMode);
+    const imp = validateImportedConfigJson(JSON.stringify(exp));
+    assert.equal(imp.ok, true);
+    assert.equal(imp.settings.periodicModelPicker, ppMode);
+    assert.equal(imp.settings.telemetryQuotaMode, 'both');
+    assert.equal(imp.settings.projectPartitions, 'on');
+    assert.equal(imp.settings.performanceMode, 'performance');
+  }
+
+  const overlongFont = 'A'.repeat(180);
+  const exportedNormalized = buildSanitizedConfigExport(
+    {
+      telemetryQuotaMode: 'invalid-quota',
+      projectPartitions: true,
+      performanceMode: 'eco',
+      ignoreReducedMotion: 'on',
+      chatFont: 'custom',
+      chatFontCustom: `Inter\0\r\n,${overlongFont}`,
+      codeFont: 'custom',
+      codeFontCustom: `Fira\0Code\r\n${overlongFont}`,
+      periodicModelPicker: '3d',
+    },
+    null,
+    '1.0.8'
+  );
+  assert.equal(exportedNormalized.settings.telemetryQuotaMode, 'compact');
+  assert.equal(exportedNormalized.settings.projectPartitions, 'on');
+  assert.equal(exportedNormalized.settings.performanceMode, 'performance');
+  assert.equal(exportedNormalized.settings.ignoreReducedMotion, true);
+  assert.equal(exportedNormalized.settings.chatFont, 'custom');
+  assert.equal(exportedNormalized.settings.chatFontCustom.length, 160);
+  assert.equal(/[\0\r\n]/.test(exportedNormalized.settings.chatFontCustom), false);
+  assert.equal(exportedNormalized.settings.chatFontCustom, `Inter,${'A'.repeat(154)}`);
+  assert.equal(exportedNormalized.settings.codeFont, 'custom');
+  assert.equal(exportedNormalized.settings.codeFontCustom.length, 160);
+  assert.equal(/[\0\r\n]/.test(exportedNormalized.settings.codeFontCustom), false);
+  assert.equal(exportedNormalized.settings.codeFontCustom, `FiraCode${'A'.repeat(152)}`);
+  assert.equal(exportedNormalized.settings.periodicModelPicker, 'keyboard3d');
+
+  const exportedAutoFalse = buildSanitizedConfigExport(
+    {
+      projectPartitions: false,
+      performanceMode: 'auto',
+      ignoreReducedMotion: 'off',
+      chatFontCustom: 12345,
+      codeFontCustom: null,
+      periodicModelPicker: false,
+    },
+    null,
+    '1.0.8'
+  );
+  assert.equal(exportedAutoFalse.settings.projectPartitions, 'off');
+  assert.equal(exportedAutoFalse.settings.performanceMode, 'balanced');
+  assert.equal(exportedAutoFalse.settings.ignoreReducedMotion, false);
+  assert.equal(exportedAutoFalse.settings.chatFontCustom, '');
+  assert.equal(exportedAutoFalse.settings.codeFontCustom, '');
+  assert.equal(exportedAutoFalse.settings.periodicModelPicker, 'off');
+
+  // 3. validateImportedConfigJson handles valid values, legacy mappings, coercions, control-char stripping, 160-char clamp, and invalid rejections
+  const importedValid = validateImportedConfigJson(
+    JSON.stringify({
+      settings: {
+        telemetryQuotaMode: 'both',
+        projectPartitions: 'on',
+        performanceMode: 'performance',
+        ignoreReducedMotion: true,
+        chatFont: 'custom',
+        chatFontCustom: 'LXGW WenKai, Inter',
+        codeFont: 'custom',
+        codeFontCustom: 'Cascadia Code, monospace',
+        periodicModelPicker: 'keyboard3d',
+      },
+    })
+  );
+  assert.equal(importedValid.ok, true);
+  assert.deepEqual(importedValid.settings, {
+    telemetryQuotaMode: 'both',
+    projectPartitions: 'on',
+    performanceMode: 'performance',
+    ignoreReducedMotion: true,
+    chatFont: 'custom',
+    chatFontCustom: 'LXGW WenKai, Inter',
+    codeFont: 'custom',
+    codeFontCustom: 'Cascadia Code, monospace',
+    periodicModelPicker: 'keyboard3d',
+  });
+
+  const importedCoerced = validateImportedConfigJson(
+    JSON.stringify({
+      settings: {
+        projectPartitions: true,
+        performanceMode: 'auto',
+        ignoreReducedMotion: 'on',
+        chatFont: 'noto-sans',
+        chatFontCustom: `Noto\0Sans\r\n${'B'.repeat(170)}`,
+        codeFont: 'custom',
+        codeFontCustom: `JetBrains\nMono\r\0${'C'.repeat(170)}`,
+        periodicModelPicker: true,
+      },
+    })
+  );
+  assert.equal(importedCoerced.ok, true);
+  assert.equal(importedCoerced.settings.projectPartitions, 'on');
+  assert.equal(importedCoerced.settings.performanceMode, 'balanced');
+  assert.equal(importedCoerced.settings.ignoreReducedMotion, true);
+  assert.equal(importedCoerced.settings.chatFont, 'noto-sans');
+  assert.equal(importedCoerced.settings.chatFontCustom.length, 160);
+  assert.equal(importedCoerced.settings.chatFontCustom, `NotoSans${'B'.repeat(152)}`);
+  assert.equal(importedCoerced.settings.codeFont, 'custom');
+  assert.equal(importedCoerced.settings.codeFontCustom.length, 160);
+  assert.equal(importedCoerced.settings.codeFontCustom, `JetBrainsMono${'C'.repeat(147)}`);
+  assert.equal(importedCoerced.settings.periodicModelPicker, 'standard');
+
+  // Verify all periodicModelPicker legacy aliases (on / 2d / 3d / 3D / lowpower / true / false)
+  const legacyCases = [
+    ['on', 'standard'],
+    ['2d', 'standard'],
+    ['lowpower', 'standard'],
+    ['true', 'standard'],
+    ['3d', 'keyboard3d'],
+    ['3D', 'keyboard3d'],
+    ['false', 'off'],
+    [false, 'off'],
+  ];
+  for (const [rawVal, expected] of legacyCases) {
+    const res = validateImportedConfigJson(JSON.stringify({ settings: { periodicModelPicker: rawVal } }));
+    assert.equal(res.ok, true, `periodicModelPicker=${JSON.stringify(rawVal)} must be accepted`);
+    assert.equal(res.settings.periodicModelPicker, expected);
+  }
+
+  const importedLegacyEcoAndFalse = validateImportedConfigJson(
+    JSON.stringify({
+      settings: {
+        projectPartitions: false,
+        performanceMode: 'eco',
+        ignoreReducedMotion: 'off',
+      },
+    })
+  );
+  assert.equal(importedLegacyEcoAndFalse.ok, true);
+  assert.equal(importedLegacyEcoAndFalse.settings.projectPartitions, 'off');
+  assert.equal(importedLegacyEcoAndFalse.settings.performanceMode, 'performance');
+  assert.equal(importedLegacyEcoAndFalse.settings.ignoreReducedMotion, false);
+
+  const importedBoolStrings = validateImportedConfigJson(JSON.stringify({ settings: { ignoreReducedMotion: 'true' } }));
+  assert.equal(importedBoolStrings.ok, true);
+  assert.equal(importedBoolStrings.settings.ignoreReducedMotion, true);
+
+  const importedBoolStringFalse = validateImportedConfigJson(JSON.stringify({ settings: { ignoreReducedMotion: 'false' } }));
+  assert.equal(importedBoolStringFalse.ok, true);
+  assert.equal(importedBoolStringFalse.settings.ignoreReducedMotion, false);
+
+  // Invalid values must be rejected (not imported)
+  const importedInvalid = validateImportedConfigJson(
+    JSON.stringify({
+      settings: {
+        telemetryQuotaMode: 'full',
+        projectPartitions: 'maybe',
+        performanceMode: 'turbo',
+        ignoreReducedMotion: 'yes',
+        chatFont: 'comic-sans',
+        chatFontCustom: 999,
+        codeFont: 'unknown-font',
+        codeFontCustom: { bad: true },
+        periodicModelPicker: 'hologram',
+      },
+    })
+  );
+  assert.equal(importedInvalid.ok, false);
+  assert.equal(importedInvalid.error, 'no-valid-keys');
+});
+
+test('mountOrSyncSettingsSection mounts via Turkish Görünüm fallback and prioritizes data-prism-anchor="appearance"', () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+
+  const runMount = (setupDialog) => {
+    const { doc, win, storage } = createMockDomEnv('dark');
+    globalThis.document = doc;
+    globalThis.window = win;
+    globalThis.localStorage = storage;
+    setupDialog(doc);
+    const state = settingsPanel.getDefaultSettingsPatch();
+    state.language = 'tr';
+    settingsPanel.mountOrSyncSettingsSection({
+      version: '1.0.9-beta.1',
+      getLang: () => 'tr',
+      uiText: (l) => i18nLocales.getUiStrings(l),
+      isZh: () => false,
+      i18nCore,
+      formatSettingsSummary: () => 'tr',
+      resolveSettingRowActiveValue: (k) => state[k],
+      isSettingButtonMatch: () => false,
+      saveSetting: (k, v) => { state[k] = v; },
+      saveSettingsBatch: (p) => Object.assign(state, p),
+      getThoughtTranslateMode: () => 'off',
+      handledGroupClicks: new WeakSet(),
+      runSettingsGroupGlide: () => {},
+      runGuardedMut: (fn) => fn(),
+    });
+    return doc;
+  };
+
+  try {
+    // 1) Ch4 off / fallback title match with Turkish 'Görünüm'
+    const docTr = runMount((doc) => {
+      const h2 = doc.querySelector('[role="dialog"] h2');
+      h2.textContent = 'Görünüm';
+    });
+    assert.ok(docTr.getElementById(settingsPanel.SETTINGS_SEC_ID), 'Settings panel must mount on Turkish Görünüm heading');
+
+    // 2) Stable anchor attribute priority beats earlier title-matched panel and arbitrary future wordings
+    const docAnchored = runMount((doc) => {
+      const dlg = doc.querySelector('[role="dialog"]');
+      const firstH2 = dlg.querySelector('h2');
+      firstH2.textContent = 'Appearance';
+      const secondPanel = doc.createElement('div');
+      secondPanel.className = 'p-6';
+      secondPanel.id = 'anchored-target-panel';
+      const anchoredH2 = doc.createElement('h2');
+      anchoredH2.textContent = 'Custom Renamed Appearance';
+      anchoredH2.setAttribute('data-prism-anchor', 'appearance');
+      const space = doc.createElement('div');
+      space.className = 'space-y-2';
+      secondPanel.appendChild(anchoredH2);
+      secondPanel.appendChild(space);
+      dlg.appendChild(secondPanel);
+    });
+    const mounted = docAnchored.getElementById(settingsPanel.SETTINGS_SEC_ID);
+    assert.ok(mounted, 'Settings panel must mount via data-prism-anchor="appearance"');
+    assert.equal(mounted.closest('div.p-6')?.id, 'anchored-target-panel', 'Anchored heading must take priority over targetTitles fallback');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.localStorage = prevStorage;
+  }
+});
+
+test('settings-panel blocks keyboard3d when DLC is disabled/sleeping and notifies __agPrismDock.sync on commit & batch saves', () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+
+  try {
+    const { doc, win, storage } = createMockDomEnv('dark');
+    storage.setItem(settingsPanel.STORAGE_SETTINGS_OPEN_KEY, '1');
+    globalThis.document = doc;
+    globalThis.window = win;
+    globalThis.localStorage = storage;
+
+    const dockSyncCalls = [];
+    const dockOpenCalls = [];
+    let currentDlcPack = { id: 'periodic-keyboard-3d', installed: true, verified: true, enabled: false };
+    win.__agPrismDock = {
+      getState: () => ({ dlcState: { ok: true, packs: [currentDlcPack] } }),
+      open: (arg) => { dockOpenCalls.push(arg); return true; },
+      sync: (patch) => { dockSyncCalls.push(patch); return true; },
+    };
+
+    const state = settingsPanel.getDefaultSettingsPatch();
+    const savedSingle = [];
+    const savedBatch = [];
+    settingsPanel.mountOrSyncSettingsSection({
+      version: '1.0.9-beta.1',
+      getLang: () => 'en',
+      uiText: (l) => i18nLocales.getUiStrings(l),
+      isZh: () => false,
+      i18nCore,
+      formatSettingsSummary: () => 'en',
+      resolveSettingRowActiveValue: (k) => state[k],
+      isSettingButtonMatch: () => false,
+      saveSetting: (k, v) => { state[k] = v; savedSingle.push([k, v]); },
+      saveSettingsBatch: (p) => { Object.assign(state, p); savedBatch.push(p); },
+      getThoughtTranslateMode: () => 'off',
+      handledGroupClicks: new WeakSet(),
+      runSettingsGroupGlide: () => {},
+      runGuardedMut: (fn) => fn(),
+    });
+
+    const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
+    assert.ok(sec);
+    const kb3dBtn = [...sec.querySelectorAll('button[data-ag-cs-key="periodicModelPicker"]')].find(
+      (b) => b.getAttribute('data-ag-cs-val') === '"keyboard3d"'
+    );
+    assert.ok(kb3dBtn, 'Expected keyboard3d option button');
+
+    // Blocked states: enabled:false, disabled:true, sleeping:true, status:'disabled', status:'sleeping'
+    for (const blockedPack of [
+      { id: 'periodic-keyboard-3d', installed: true, verified: true, enabled: false },
+      { id: 'periodic-keyboard-3d', installed: true, verified: true, disabled: true },
+      { id: 'periodic-keyboard-3d', installed: true, verified: true, sleeping: true },
+      { id: 'periodic-keyboard-3d', installed: true, verified: true, status: 'disabled' },
+      { id: 'periodic-keyboard-3d', installed: true, verified: true, status: 'sleeping' },
+    ]) {
+      currentDlcPack = blockedPack;
+      const openBefore = dockOpenCalls.length;
+      kb3dBtn.click();
+      assert.equal(state.periodicModelPicker, 'standard', `Must block keyboard3d for ${JSON.stringify(blockedPack)}`);
+      assert.equal(dockOpenCalls.length, openBefore + 1, 'Blocked keyboard3d must redirect user to Prism Dock');
+    }
+
+    // Active DLC allows keyboard3d commit and notifies __agPrismDock.sync({ periodicModelPicker: 'keyboard3d' })
+    currentDlcPack = { id: 'periodic-keyboard-3d', installed: true, verified: true, enabled: true, status: 'installed' };
+    kb3dBtn.click();
+    assert.equal(state.periodicModelPicker, 'keyboard3d');
+    assert.deepEqual(dockSyncCalls.at(-1), { periodicModelPicker: 'keyboard3d' });
+
+    // Scene preset & Reset Defaults call applyBatch -> __agPrismDock.sync(patch)
+    const ecoBtn = sec.querySelector('button[data-ag-cs-preset="eco"]');
+    assert.ok(ecoBtn);
+    ecoBtn.click();
+    assert.equal(dockSyncCalls.at(-1)?.motionLevel, 'off');
+
+    const resetBtn = sec.querySelector('button[data-ag-cs-cfg-action="reset"]');
+    assert.ok(resetBtn);
+    resetBtn.click();
+    assert.equal(Object.keys(dockSyncCalls.at(-1) || {}).length, 47);
+    assert.equal(dockSyncCalls.at(-1)?.palette, 'obsidian');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.localStorage = prevStorage;
+  }
+});
+
+test('Thought AI allowInsecureHttp passthrough, daemon RPC failure logging (redacted+throttled), and client insecure_http triage', async (t) => {
+  const fs = await import('node:fs');
+  const http = await import('node:http');
+  const os = await import('node:os');
+  const { ThoughtTranslatorService } = await import('../vendor/thought-translator/translator-service.mjs');
+  const { RpcDispatcher } = await import('../src/daemon/rpc-dispatcher.mjs');
+  const { THOUGHT_BINDING } = await import('../src/daemon/constants.mjs');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-thought-http-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  // 1) Local HTTP proxy forwarding http://203.0.113.10/v1/* (real proxy-fetch-transport path, 0 transport stub)
+  const proxiedPaths = [];
+  const proxyServer = http.createServer((req, res) => {
+    proxiedPaths.push(`${req.method} ${req.url}`);
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      if (req.url.endsWith('/v1/models')) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ data: [{ id: 'glm-5.3-flash' }] }));
+        return;
+      }
+      let parsed = {};
+      try { parsed = JSON.parse(body || '{}'); } catch {}
+      if (parsed.stream) {
+        res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '我先检查一下配置文件。' } }] })}\n\n`);
+        res.write('data: [DONE]\n\n');
+        res.end();
+        return;
+      }
+      const userMsg = String(parsed?.messages?.find((m) => m.role === 'user')?.content || '');
+      const reply = userMsg.startsWith('[0]') ? '[0] 正在检查配置文件' : '你好';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: reply }, finish_reason: 'stop' }] }));
+    });
+  });
+  await new Promise((resolve) => proxyServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => proxyServer.close(resolve)));
+  const proxyPort = proxyServer.address().port;
+
+  const cfgPath = path.join(tmpDir, 'thought.json');
+  const cachePath = path.join(tmpDir, 'cache.json');
+  fs.writeFileSync(cfgPath, JSON.stringify({
+    activeProfileId: 'p-http',
+    proxyMode: 'auto',
+    profiles: [{
+      id: 'p-http', name: 'HTTP Relay', protocol: 'openai-compat',
+      baseUrl: 'http://203.0.113.10/v1', apiKey: 'sk-test-http-passthrough-key-1234',
+      model: 'glm-5.3-flash', useProxy: true, allowInsecureHttp: true,
+    }],
+  }), 'utf8');
+
+  const svc = new ThoughtTranslatorService({
+    configDir: tmpDir,
+    configFile: cfgPath,
+    cacheFile: cachePath,
+    allowInsecureHttp: false,
+    allowPrivateIp: false,
+    proxyEnv: { HTTP_PROXY: `http://127.0.0.1:${proxyPort}` },
+    dnsLookup: async () => [{ address: '203.0.113.10', family: 4 }],
+  });
+
+  // Instance default remains false, while profile opt-in allowInsecureHttp:true succeeds across all AI entrypoints
+  assert.equal(svc._allowInsecureHttp, false);
+  const creds = svc._resolveEffectiveCredentials({});
+  assert.equal(creds.allowInsecureHttp, true);
+
+  const diag = await svc.diagnose({ mode: 'ai' });
+  assert.equal(diag.connectivity.ok, true, diag.connectivity.error);
+  assert.equal(diag.connectivity.status, 200);
+
+  const modelsRes = await svc.fetchModels({});
+  assert.equal(modelsRes.ok, true, modelsRes.error);
+  assert.deepEqual(modelsRes.models, ['glm-5.3-flash']);
+
+  const connRes = await svc.testConnection({});
+  assert.equal(connRes.ok, true, connRes.error);
+  assert.equal(connRes.status, 200);
+
+  const trRes = await svc.translateThought({
+    text: 'Let me inspect the configuration files before updating the runtime behavior.',
+    mode: 'ai',
+    force: true,
+  });
+  assert.equal(trRes.ok, true, trRes.error);
+  assert.equal(trRes.engine, 'ai');
+  assert.equal(trRes.text, '我先检查一下配置文件。');
+
+  const toolRes = await svc.translateToolSummariesBatch({
+    items: ['Inspecting configuration files in workspace'],
+    mode: 'ai',
+    force: true,
+  });
+  assert.equal(toolRes.ok, true, toolRes.error);
+  assert.equal(toolRes.engine, 'ai');
+  assert.equal(toolRes.items[0], '正在检查配置文件');
+  assert.ok(proxiedPaths.length >= 5, `expected real proxied requests, got ${proxiedPaths.length}`);
+
+  // Direct calls without profile opt-in STILL fail closed on plain http:// (both proxy & pinned direct)
+  await assert.rejects(
+    () => svc._request('http://203.0.113.10/v1/models', { method: 'GET' }),
+    /Plain HTTP requires allowInsecureHttp/
+  );
+  await assert.rejects(
+    () => svc._request('http://203.0.113.10/v1/models', { method: 'GET' }, { proxyMode: 'direct' }),
+    /Plain HTTP requires allowInsecureHttp/
+  );
+  await assert.rejects(
+    () => svc.requestChatCompletion({
+      baseUrl: 'http://203.0.113.10/v1', apiKey: 'sk-test-key', model: 'glm-5.3-flash',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+    /Plain HTTP requires allowInsecureHttp/
+  );
+
+  // Profile with allowInsecureHttp:false stays strictly blocked on a fresh service instance
+  const blockedCfgPath = path.join(tmpDir, 'thought-blocked.json');
+  fs.writeFileSync(blockedCfgPath, JSON.stringify({
+    activeProfileId: 'p-blocked',
+    proxyMode: 'auto',
+    profiles: [{
+      id: 'p-blocked', name: 'Blocked HTTP', protocol: 'openai-compat',
+      baseUrl: 'http://203.0.113.10/v1', apiKey: 'sk-test-blocked-key-1234',
+      model: 'glm-5.3-flash', useProxy: true, allowInsecureHttp: false,
+    }],
+  }), 'utf8');
+  const blockedSvc = new ThoughtTranslatorService({
+    configDir: tmpDir,
+    configFile: blockedCfgPath,
+    cacheFile: path.join(tmpDir, 'cache-blocked.json'),
+    allowInsecureHttp: false,
+    allowPrivateIp: false,
+    proxyEnv: { HTTP_PROXY: `http://127.0.0.1:${proxyPort}` },
+    dnsLookup: async () => [{ address: '203.0.113.10', family: 4 }],
+  });
+  const blockedDiag = await blockedSvc.diagnose({ mode: 'ai' });
+  assert.equal(blockedDiag.connectivity.ok, false);
+  assert.equal(blockedDiag.connectivity.reason, 'invalid_base_url');
+  const blockedTr = await blockedSvc.translateThought({
+    text: 'Checking whether plaintext http stays blocked when opt-in is false.',
+    mode: 'ai',
+    force: true,
+  });
+  assert.equal(blockedTr.ok, false);
+  assert.match(blockedTr.error, /Plaintext http:\/\//i);
+
+  // 2) RpcDispatcher handleThoughtBinding logs redacted & throttled failures to daemon log and skips cancelled
+  const rpcLogs = [];
+  let fakeNow = 100000;
+  let mockOutcome = { ok: false, error: 'Plain HTTP requires allowInsecureHttp token=sk-supersecret1234567890' };
+  const rpc = new RpcDispatcher({
+    channelOrchestrator: {
+      log: (m) => rpcLogs.push(m),
+      ensureThoughtService: async () => ({
+        async translateThought() {
+          if (mockOutcome instanceof Error) throw mockOutcome;
+          return mockOutcome;
+        },
+      }),
+    },
+    clock: { now: () => fakeNow, setTimeout, clearTimeout },
+  });
+  const evals = [];
+  const fakeEntry = {
+    session: { closed: false, send: async (_m, p) => { evals.push(p.expression); return {}; } },
+    contextFrames: new Map(),
+  };
+  const sendThoughtRpc = (id) => rpc.handleBindingCall(fakeEntry, {
+    name: THOUGHT_BINDING,
+    payload: JSON.stringify({ id, action: 'translate-stream', input: { text: 'hello', mode: 'ai' } }),
+    executionContextId: undefined,
+  });
+
+  await sendThoughtRpc(1);
+  assert.equal(rpcLogs.length, 1);
+  assert.ok(rpcLogs[0].includes('[!] thought:translate-stream failed: Plain HTTP requires allowInsecureHttp'));
+  assert.equal(rpcLogs[0].includes('sk-supersecret1234567890'), false, 'daemon log must redact API keys');
+
+  // Same error within 15s is suppressed; after 15s logs once with (+1 suppressed)
+  fakeNow += 5000;
+  await sendThoughtRpc(2);
+  assert.equal(rpcLogs.length, 1);
+  fakeNow += 16000;
+  await sendThoughtRpc(3);
+  assert.equal(rpcLogs.length, 2);
+  assert.ok(rpcLogs[1].includes('(+1 suppressed)'));
+
+  // Cancelled translation produces 0 error logs
+  mockOutcome = { ok: false, cancelled: true };
+  fakeNow += 20000;
+  await sendThoughtRpc(4);
+  assert.equal(rpcLogs.length, 2);
+
+  // Thrown exception is caught, redacted, and logged
+  mockOutcome = new Error('Crash with Bearer secret_bearer_token_987654321');
+  fakeNow += 20000;
+  await sendThoughtRpc(5);
+  assert.equal(rpcLogs.length, 3);
+  assert.equal(rpcLogs[2].includes('secret_bearer_token_987654321'), false);
+
+  // 3) thought-client.js classifies Plain HTTP / allowInsecureHttp as insecure_http with 9-locale non-CJK purity
+  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/thought-client.js'), 'utf8');
+  const classifyMatch = clientSrc.match(/function classifyFailureReason\(resOrErr\) \{[\s\S]*?\n  \}/);
+  assert.ok(classifyMatch, 'classifyFailureReason must exist');
+  const classify = vm.runInNewContext(`(() => { const currentMode = 'ai'; ${classifyMatch[0]}; return classifyFailureReason; })()`);
+  assert.equal(classify({ ok: false, error: 'Plain HTTP requires allowInsecureHttp' }), 'insecure_http');
+  assert.equal(classify({ ok: false, error: 'Plaintext http:// is blocked for non-loopback endpoints' }), 'insecure_http');
+  assert.equal(classify({ ok: false, reason: 'insecure_http' }), 'insecure_http');
+  assert.equal(classify({ ok: false, error: 'AI HTTP 500: internal error' }), 'generic');
+  assert.equal(classify({ ok: false, error: 'HTTP 401: invalid api key' }), 'auth');
+  assert.equal(classify({ ok: false, error: 'The operation was aborted' }), 'timeout');
+  assert.equal(classify({ ok: false, error: 'The operation was aborted due to timeout' }), 'timeout');
+  const packMatch = clientSrc.match(/const ZH_TW_PACK = ([\s\S]*?);\n  const CLIENT_I18N = (\{[\s\S]*?\n  \});/);
+  assert.ok(packMatch, 'CLIENT_I18N block must be parseable');
+  const packs = vm.runInNewContext(`(() => { const ZH_TW_PACK = ${packMatch[1]}; return ${packMatch[2]}; })()`);
+  const hanRe = /[\u4e00-\u9fff]/;
+  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+    assert.equal(packs[loc].length, 27, `CLIENT_I18N[${loc}] must have 27 entries (0..26)`);
+    assert.ok(packs[loc][25] && packs[loc][26], `CLIENT_I18N[${loc}] must define insecure_http error & badge text`);
+    if (['en', 'es', 'fr', 'de', 'tr'].includes(loc)) {
+      assert.equal(hanRe.test(packs[loc][25]) || hanRe.test(packs[loc][26]), false, `Non-CJK ${loc} must contain 0 Han chars`);
+    }
+  }
+});
+
+test('Thought stream always-thinking models use reasoning_effort=low directly/via 400 fallback & mid-stream TimeoutError is preserved', async (t) => {
+  const fs = await import('node:fs');
+  const http = await import('node:http');
+  const os = await import('node:os');
+  const { ThoughtTranslatorService, buildNoThinkingParams } = await import('../vendor/thought-translator/translator-service.mjs');
+  const { fetchViaProxy } = await import('../sidecars/daemon/proxy-fetch-transport.mjs');
+
+  // 1) GLM-5+ directly maps to reasoning_effort:'low', while GLM-4.x retains thinking.type='disabled'
+  assert.deepEqual(buildNoThinkingParams('glm-5.3-flash', 'http://216.36.109.246/v1'), { reasoning_effort: 'low' });
+  assert.deepEqual(buildNoThinkingParams('zhipu/glm-5', 'https://open.bigmodel.cn/api/paas/v4'), { reasoning_effort: 'low' });
+  assert.deepEqual(buildNoThinkingParams('glm-4.5', 'https://open.bigmodel.cn/api/paas/v4'), { thinking: { type: 'disabled' } });
+
+  // 2) Generic always-thinking model rejecting thinking.type='disabled' with 400 upgrades to reasoning_effort:'low' & caches it
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-always-think-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const sentBodies = [];
+  const enc = new TextEncoder();
+  const svc = new ThoughtTranslatorService({
+    configDir: tmpDir,
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}'));
+      sentBodies.push(body);
+      if (body.thinking?.type === 'disabled') {
+        return new Response(
+          JSON.stringify({ error: { message: '该模型始终思考，不支持关闭思考；请使用 low、high 或 max。', code: '1210' } }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (body.reasoning_effort !== 'low') {
+        throw new Error('Must NOT drop to unbounded thinking when upstream requested low/high/max effort');
+      }
+      if (body.stream) {
+        const stream = new ReadableStream({
+          start(c) {
+            c.enqueue(enc.encode('data: {"choices":[{"delta":{"reasoning_content":"brief"}}]}\n\n'));
+            c.enqueue(enc.encode('data: {"choices":[{"delta":{"content":"我先核对布局缓存。"}}]}\n\n'));
+            c.enqueue(enc.encode('data: [DONE]\n\n'));
+            c.close();
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: '[0] 核对缓存' }, finish_reason: 'stop' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  svc.saveConfig({
+    activeProfileId: 'always-think',
+    proxyMode: 'direct',
+    profiles: [{
+      id: 'always-think', name: 'Always Think', protocol: 'openai-compat',
+      baseUrl: 'https://relay.example.com/v1', apiKey: 'sk-test-always-think-1234', model: 'deepseek-r2-thinking',
+    }],
+  });
+
+  const partials = [];
+  const r1 = await svc.translateAiStream('Check layout cache before rendering sidebar.', (p) => partials.push(p));
+  assert.equal(r1.text, '我先核对布局缓存。');
+  assert.equal(sentBodies.length, 2, 'First call upgrades 400 thinking.disabled -> reasoning_effort:low');
+  assert.deepEqual(sentBodies[0].thinking, { type: 'disabled' });
+  assert.equal(sentBodies[1].reasoning_effort, 'low');
+  assert.equal(sentBodies[1].thinking, undefined);
+  assert.equal(svc._thinkingParamOverrides.get('https://relay.example.com/v1|deepseek-r2-thinking')?.reasoning_effort, 'low');
+  assert.equal(svc._noThinkRejectedKeys.has('https://relay.example.com/v1|deepseek-r2-thinking'), false);
+
+  // Second call & non-stream requestChatCompletion reuse cached reasoning_effort:'low' directly in 1 request
+  sentBodies.length = 0;
+  const r2 = await svc.translateAiStream('Second thought block to translate.');
+  assert.equal(r2.text, '我先核对布局缓存。');
+  assert.equal(sentBodies.length, 1);
+  assert.equal(sentBodies[0].reasoning_effort, 'low');
+
+  sentBodies.length = 0;
+  const batchRes = await svc.translateToolSummariesBatch({ items: ['Inspecting cache state'], mode: 'ai', force: true });
+  assert.equal(batchRes.ok, true);
+  assert.equal(sentBodies.length, 1);
+  assert.equal(sentBodies[0].reasoning_effort, 'low');
+
+  // 3) Mid-stream TimeoutError through proxy-fetch-transport preserves TimeoutError instead of generic AbortError
+  const stallProxy = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    res.write('data: {"choices":[{"delta":{"reasoning_content":"still thinking"}}]}\n\n');
+    // Intentionally keep stream open to trigger mid-stream TimeoutError
+  });
+  await new Promise((resolve) => stallProxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => stallProxy.close(resolve)));
+  const stallPort = stallProxy.address().port;
+
+  const ctl = new AbortController();
+  const timeoutTimer = setTimeout(() => {
+    ctl.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  }, 80);
+  try {
+    const res = await fetchViaProxy(
+      'http://203.0.113.10/v1/chat/completions',
+      { method: 'POST', body: '{}', signal: ctl.signal },
+      { protocol: 'http:', hostname: '127.0.0.1', port: stallPort },
+      { allowInsecureHttp: true, allowPrivateIp: false }
+    );
+    const reader = res.body.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    await assert.rejects(() => reader.read(), (err) => err?.name === 'TimeoutError' && /timeout/i.test(String(err?.message || '')));
+  } finally {
+    clearTimeout(timeoutTimer);
+  }
+});
+
+test('Ch9 hot-upgrade compat: probe & reuse detect old __agPrismSettingsExtBeta4 without isSettingButtonMatch, and ui-runtime preserves fallback active highlights', () => {
+  const { PAGE_HEALTH_PROBE_EXPRESSION } = require('../src/channels/registry.cjs')
+    ? { PAGE_HEALTH_PROBE_EXPRESSION: cdp.buildPageHealthProbeExpression() }
+    : { PAGE_HEALTH_PROBE_EXPRESSION: cdp.buildPageHealthProbeExpression() };
+  const ch9Expr = cdp.buildSettingsChannelExpression(null, { noDiskCache: true });
+  const hashMatch = /const targetHash = "([^"]+)"/.exec(ch9Expr);
+  assert.ok(hashMatch && hashMatch[1]);
+  const ch9Hash = hashMatch[1];
+
+  const { doc } = createMockDomEnv('dark');
+  const dlg = doc.createElement('div');
+  dlg.setAttribute('role', 'dialog');
+  const pane = doc.createElement('div');
+  pane.className = 'p-6';
+  const h2 = doc.createElement('h2');
+  h2.textContent = 'Appearance';
+  pane.appendChild(h2);
+  dlg.appendChild(pane);
+  doc.body.appendChild(dlg);
+
+  const probeSandbox = {
+    document: doc,
+    location: { href: 'vscode-file://vscode-app/index.html', protocol: 'vscode-file:', hostname: '' },
+    __agPrismSettingsPanel: { __prismCodeHash: ch9Hash },
+    __agCsLocales: { __isFullLocales: true },
+    __agPrismSettingsExtBeta4: { sync() {}, formatSettingsSummary: () => 'Obsidian' }, // pre-beta.8 ext lacking isSettingButtonMatch
+  };
+  probeSandbox.window = probeSandbox;
+  probeSandbox.globalThis = probeSandbox;
+  const oldProbe = vm.runInNewContext(PAGE_HEALTH_PROBE_EXPRESSION, probeSandbox);
+  assert.equal(oldProbe.hasSettingsPanel, false, 'Old Ch9 without ext.isSettingButtonMatch must report hasSettingsPanel=false');
+  assert.equal(oldProbe.needsSettingsChannel, true, 'Open dialog with old Ch9 must request Ch9 hot-upgrade');
+
+  // Even if __prismCodeHash matched, Ch9 expression must NOT reuse old ext without isSettingButtonMatch
+  probeSandbox.setTimeout = setTimeout;
+  probeSandbox.clearTimeout = clearTimeout;
+  probeSandbox.console = console;
+  probeSandbox.self = probeSandbox;
+  probeSandbox.top = probeSandbox;
+  const reloadRes = vm.runInNewContext(ch9Expr, probeSandbox);
+  assert.equal(reloadRes.ok, true);
+  assert.equal(reloadRes.reused, undefined, 'Must remount instead of reusing stale __agPrismSettingsExtBeta4');
+  assert.equal(typeof probeSandbox.__agPrismSettingsExtBeta4?.isSettingButtonMatch, 'function');
+  const upgradedProbe = vm.runInNewContext(PAGE_HEALTH_PROBE_EXPRESSION, probeSandbox);
+  assert.equal(upgradedProbe.hasSettingsPanel, true);
+  assert.equal(upgradedProbe.needsSettingsChannel, false);
+
+  // ui-runtime ensureSettingsSection fallback: triggers request-settings-panel AND keeps active button highlights instead of returning false
+  const calls = [];
+  const rtEnv = createMockDomEnv('dark');
+  const rtDlg = rtEnv.doc.createElement('div');
+  rtDlg.setAttribute('role', 'dialog');
+  const rtPane = rtEnv.doc.createElement('div');
+  rtPane.className = 'p-6';
+  const rtH2 = rtEnv.doc.createElement('h2');
+  rtH2.textContent = 'Appearance';
+  rtPane.appendChild(rtH2);
+  rtDlg.appendChild(rtPane);
+  rtEnv.doc.body.appendChild(rtDlg);
+
+  let receivedCtx = null;
+  const rtTimers = new Set();
+  const rtSb = {
+    document: rtEnv.doc,
+    location: { href: 'https://127.0.0.1:42000/', pathname: '/' },
+    navigator: { language: 'en-US', languages: ['en-US'] },
+    innerWidth: 1200,
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    addEventListener() {},
+    removeEventListener() {},
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1', getPropertyValue: () => '' }),
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    setTimeout: (fn, ms) => { const id = setTimeout(fn, ms); rtTimers.add(id); return id; },
+    clearTimeout: (id) => { rtTimers.delete(id); clearTimeout(id); },
+    setInterval: () => 1,
+    clearInterval: () => {},
+    performance: { now: () => Date.now() },
+    [cdp.SETTING_BINDING]: (p) => calls.push(JSON.parse(p)),
+    __agCsLocales: { __isFullLocales: true, getUiStrings: (l) => i18nLocales.getUiStrings(l) },
+    __agPrismSettingsPanel: {
+      mountOrSyncSettingsSection(ctx) { receivedCtx = ctx; },
+    },
+    __agPrismSettingsExtBeta4: { formatSettingsSummary: () => 'Obsidian' },
+  };
+  rtSb.window = rtSb;
+  rtSb.globalThis = rtSb;
+  rtSb.self = rtSb;
+  rtSb.top = rtSb;
+  vm.runInNewContext(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'en', palette: 'warm' }), rtSb);
+  assert.ok(receivedCtx, 'ensureSettingsSection must still invoke mountOrSyncSettingsSection');
+  assert.ok(calls.some((c) => c && c.action === 'request-settings-panel'), 'Missing ext methods must request fresh Ch9');
+  assert.equal(receivedCtx.isSettingButtonMatch, undefined, 'Fallback must pass undefined so settings-panel uses JSON.parse(valJson) === cur');
+  assert.equal(receivedCtx.resolveSettingRowActiveValue('palette', 'en'), 'warm');
+  rtSb.__agPrism?.destroy?.();
+  for (const id of rtTimers) clearTimeout(id);
 });

@@ -705,7 +705,7 @@ test('任务 2: Daemon 透传思考 diagnose、接入 Channel 7 壁纸通道（m
     assert.equal(cdp.WALLPAPER_BINDING, '__agPrismWallpaperCall');
     assert.equal(typeof cdp.buildWallpaperExpression, 'function');
     assert.equal(typeof cdp.WALLPAPER_REMOVE_EXPRESSION, 'string');
-    assert.doesNotThrow(() => new vm.Script(cdp.buildWallpaperExpression()), 'Channel 7 expression must parse cleanly');
+    assert.doesNotThrow(() => new vm.Script(cdp.buildWallpaperExpression(cdp.DEFAULT_CONFIG)), 'Channel 7 expression must parse cleanly');
     assert.doesNotThrow(() => new vm.Script(cdp.WALLPAPER_REMOVE_EXPRESSION), 'Channel 7 remove expression must parse cleanly');
 
     // 1) attachTarget 两个合法主窗口 + 一个非宿主页面
@@ -718,8 +718,14 @@ test('任务 2: Daemon 透传思考 diagnose、接入 Channel 7 壁纸通道（m
       'ws://host/2': hostSession2,
       'ws://other/1': nonHostSession,
     };
+    const activeWpCfg = { ...cdp.DEFAULT_CONFIG, features: { wallpaper: true, mascot: false, ai: false } };
+    const origShouldWp = cdp.shouldEnableWallpaper;
+    const origBuildWp = cdp.buildWallpaperExpression;
     daemon.cdp = {
       ...daemon.cdp,
+      readConfig: () => ({ ...activeWpCfg }),
+      shouldEnableWallpaper: (cfg) => origShouldWp(cfg || activeWpCfg),
+      buildWallpaperExpression: (cfg, opts) => origBuildWp(cfg || activeWpCfg, opts),
       CdpSession: {
         connect: async (wsUrl) => sessionQueue[wsUrl],
       },
@@ -839,15 +845,17 @@ test('任务 2 & 3: 四端 --purge-data 补齐 obsidian-prism-wallpaper.json（�
   assert.ok(winSetup.includes('"obsidian-prism-wallpaper.json"'), 'Windows Setup --purge-data must include obsidian-prism-wallpaper.json');
   assert.ok(macSetup.includes('"obsidian-prism-wallpaper.json"'), 'macOS Setup --purge-data must include obsidian-prism-wallpaper.json');
 
-  // 3) README.md & README.en.md AI 代装规范与思考翻译自检核验
-  const readmeZh = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
-  const readmeEn = fs.readFileSync(path.join(ROOT_DIR, 'README.en.md'), 'utf8');
-  assert.ok(readmeZh.includes('npm run install:plugin') && readmeZh.includes('node tools/install-plugin.cjs --status'));
-  assert.ok(readmeZh.includes('严禁仅执行 `npm run inject`'));
-  assert.ok(readmeZh.includes('一键诊断'));
+  // 3) README.md (English home), docs/README.zh-CN.md (中文主页) & README.en.md (迁移指针) 规范核验
+  const readmeEn = fs.readFileSync(path.join(ROOT_DIR, 'README.md'), 'utf8');
+  const readmeZh = fs.readFileSync(path.join(ROOT_DIR, 'docs', 'README.zh-CN.md'), 'utf8');
+  const readmeEnPointer = fs.readFileSync(path.join(ROOT_DIR, 'README.en.md'), 'utf8');
   assert.ok(readmeEn.includes('npm run install:plugin') && readmeEn.includes('node tools/install-plugin.cjs --status'));
   assert.ok(readmeEn.includes('Do NOT use `npm run inject`'));
   assert.ok(readmeEn.includes('1-Click Diagnose'));
+  assert.ok(readmeZh.includes('npm run install:plugin') && readmeZh.includes('node tools/install-plugin.cjs --status'));
+  assert.ok(readmeZh.includes('严禁仅执行 `npm run inject`'));
+  assert.ok(readmeZh.includes('一键诊断'));
+  assert.ok(readmeEnPointer.includes('./README.md') && readmeEnPointer.includes('./docs/README.zh-CN.md'));
 });
 
 test('#229 [P1-6] (Windows C#): 内存级 hostKey 去重兜底、ACCESS_DENIED/无窗跳过 PowerShell 风暴、连续 2 次探活判死与 ConnectionRefused 立即判死', {

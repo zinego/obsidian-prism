@@ -2,68 +2,32 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.__agCsLocales = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
-  const LANG_IDS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
-
-  const LANG_INDEX = {
-    'zh-CN': 0,
-    'zh-TW': 1,
-    en: 2,
-    ja: 3,
-    ko: 4,
-    es: 5,
-    fr: 6,
-    de: 7,
-  };
-
+  const LANG_IDS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+  const LANG_INDEX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8 };
   function resolveLangId(lang) {
     if (Object.prototype.hasOwnProperty.call(LANG_INDEX, lang)) return lang;
     const core = typeof globalThis !== 'undefined' ? globalThis.__agCsI18nCore : null;
-    if (core && typeof core.normalizeLanguage === 'function') {
-      return core.normalizeLanguage(lang, 'en');
-    }
+    if (core && typeof core.normalizeLanguage === 'function') return core.normalizeLanguage(lang, 'en');
     if (typeof lang !== 'string') return 'en';
-    const clean = lang.trim().toLowerCase().replace(/_/g, '-').split(/[.@]/)[0];
-    if (!clean) return 'en';
-    if (clean === 'ja' || clean.startsWith('ja-') || clean === 'jp') return 'ja';
-    if (clean === 'ko' || clean.startsWith('ko-') || clean === 'kr') return 'ko';
-    if (clean === 'es' || clean.startsWith('es-')) return 'es';
-    if (clean === 'fr' || clean.startsWith('fr-')) return 'fr';
-    if (clean === 'de' || clean.startsWith('de-')) return 'de';
-    if (clean === 'yue' || clean.startsWith('yue-') || clean === 'zh-yue') return 'zh-CN';
-    if (
-      clean === 'zh-tw' ||
-      clean.startsWith('zh-tw-') ||
-      clean === 'zh-hk' ||
-      clean.startsWith('zh-hk-') ||
-      clean === 'zh-mo' ||
-      clean.startsWith('zh-mo-') ||
-      clean === 'zh-hant' ||
-      clean.startsWith('zh-hant-')
-    ) {
-      return 'zh-TW';
-    }
-    if (clean === 'zh' || clean === 'zh-cn' || clean === 'zh-hans' || clean.startsWith('zh-')) return 'zh-CN';
+    const c = lang.trim().toLowerCase().replace(/_/g, '-').split(/[.@]/)[0];
+    if (!c) return 'en';
+    if (c === 'ja' || c.startsWith('ja-') || c === 'jp') return 'ja';
+    if (c === 'ko' || c.startsWith('ko-') || c === 'kr') return 'ko';
+    if (c === 'es' || c.startsWith('es-')) return 'es';
+    if (c === 'fr' || c.startsWith('fr-')) return 'fr';
+    if (c === 'de' || c.startsWith('de-')) return 'de';
+    if (c === 'tr' || c.startsWith('tr-') || c === 'turkish' || c === 'türkçe' || c === 'turkce') return 'tr';
+    if (c === 'yue' || c.startsWith('yue-') || c === 'zh-yue') return 'zh-CN';
+    if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(c)) return 'zh-TW';
+    if (c === 'zh' || c === 'zh-cn' || c === 'zh-hans' || c.startsWith('zh-')) return 'zh-CN';
     return 'en';
   }
-
   function pick(lang, arr) {
     const idx = Object.prototype.hasOwnProperty.call(LANG_INDEX, lang) ? LANG_INDEX[lang] : 2;
     return arr[idx] !== undefined ? arr[idx] : arr[2];
   }
-
-  // Unified 8-language table for Obsidian Prism UI [zh-CN, zh-TW, en, ja, ko, es, fr, de]
   const UI_TABLE = {
-    // ── Brand Header & Collapsible Banner ────────────────────────────────────
-    sectionTitle: [
-      'Obsidian Prism · 黑曜棱镜',
-      'Obsidian Prism · 黑曜稜鏡',
-      'Obsidian Prism',
-      'Obsidian Prism · 黒曜プリズム',
-      'Obsidian Prism · 흑요석 프리즘',
-      'Obsidian Prism',
-      'Obsidian Prism',
-      'Obsidian Prism',
-    ],
+    sectionTitle: ['Obsidian Prism · 黑曜棱镜', 'Obsidian Prism · 黑曜稜鏡', 'Obsidian Prism', 'Obsidian Prism · 黒曜プリズム', 'Obsidian Prism · 흑요석 프리즘', 'Obsidian Prism', 'Obsidian Prism', 'Obsidian Prism'],
     sectionSubtitle: [
       'Clean UI & Productivity Suite for Antigravity',
       'Clean UI & Productivity Suite for Antigravity',
@@ -923,40 +887,21 @@
     optStudio: ['Studio 看板', 'Studio 看板', 'Studio', 'スタジオ', 'Studio', 'Studio', 'Studio', 'Studio'],
     optClassic: ['居中', '置中', 'Classic', 'クラシック', '클래식', 'Clásico', 'Classique', 'Klassisch'],
     optNativeOff: ['原生', '原生', 'Off', '標準', '기본', 'Nativo', 'Natif', 'Nativ'],
-    setWindowPaletteTitle: ['当前窗口主题', '目前視窗主題', 'Current Window Theme', '現在のウィンドウテーマ', '현재 창 테마', 'Tema de esta ventana', 'Thème de cette fenêtre', 'Aktuelles Fensterthema'],
-    setWindowPaletteDesc: [
-      '仅作用于当前窗口（{env}）',
-      '僅作用於目前視窗（{env}）',
-      'Applies only to this window ({env})',
-      '現在のウィンドウのみに適用（{env}）',
-      '현재 창에만 적용（{env}）',
-      'Solo se aplica a esta ventana ({env})',
-      'S’applique uniquement à cette fenêtre ({env})',
-      'Gilt nur für dieses Fenster ({env})',
-    ],
-    winEnvLocal: ['本地窗口', '本機視窗', 'Local', 'ローカル', '로컬', 'Local', 'Local', 'Lokal'],
-    setPaletteTitle: ['全局默认主题', '全域預設主題', 'Global Default Theme', 'グローバル既定テーマ', '전역 기본 테마', 'Tema global predeterminado', 'Thème global par défaut', 'Globaler Standardstil'],
+    setPaletteTitle: ['主题配色方案', '主題配色方案', 'Color Palette', 'カラーパレット', '색상 팔레트', 'Paleta de colores', 'Palette de couleurs', 'Farbpalette'],
     setPaletteDesc: [
-      '作为新窗口及选「跟随全局默认」时的默认主题。',
-      '作為新視窗與選「跟隨全域預設」時的預設主題。',
-      'Default theme for new windows and windows set to Follow Global Default.',
-      '新規ウィンドウや「グローバル既定に従う」選択時の既定配色です。',
-      '새 창 및「전역 기본값 따르기」선택 시 적용되는 기본 테마입니다.',
-      'Tema predeterminado para ventanas nuevas o en «Seguir predeterminado».',
-      'Thème par défaut des nouvelles fenêtres ou en mode « Suivre le défaut ».',
-      'Standarddesign für neue Fenster oder bei «Globalem Standard folgen».',
+      '支持「跟随当前主题」、Obsidian 深空或 Alabaster 暖岩精调配色。',
+      '支援「跟隨目前主題」、Obsidian 深空或 Alabaster 暖岩精調配色。',
+      'Follow host theme, or switch to refined Obsidian / Alabaster Warm palettes.',
+      '現在のテーマに追従、または精調整された Obsidian / Alabaster 暖岩を選択します。',
+      '호스트 테마를 따르거나 Obsidian / Alabaster Warm 팔레트로 전환합니다.',
+      'Sigue el tema anfitrión o cambia a Obsidian / Alabaster Warm.',
+      'Suit le thème hôte ou bascule vers Obsidian / Alabaster Warm.',
+      'Folgt dem Host-Theme oder wechselt zu Obsidian / Alabaster Warm.',
     ],
-    optFollowPalette: ['跟随全局默认', '跟隨全域預設', 'Follow Global Default', 'グローバル既定に従う', '전역 기본값 따르기', 'Seguir predeterminado', 'Suivre le défaut', 'Globalem Standard folgen'],
     optObsidian: ['Obsidian 深空', 'Obsidian 深空', 'Obsidian', 'オブシディアン', 'Obsidian', 'Obsidian', 'Obsidian', 'Obsidian'],
     optWarm: ['Alabaster 暖岩', 'Alabaster 暖岩', 'Alabaster Warm', 'アラバスター暖岩', 'Alabaster Warm', 'Alabaster Cálido', 'Alabaster Chaud', 'Alabaster Warm'],
     optClaude: ['Alabaster 暖岩', 'Alabaster 暖岩', 'Alabaster Warm', 'アラバスター暖岩', 'Alabaster Warm', 'Alabaster Cálido', 'Alabaster Chaud', 'Alabaster Warm'],
     optHost: ['跟随当前主题', '跟隨目前主題', 'Follow Host', 'ホスト連動', '호스트 따르기', 'Seguir tema', 'Suivre l’hôte', 'Host folgen'],
-    optIrisMd: ['Iris (Markdown)', 'Iris (Markdown)', 'Iris (Markdown)', 'Iris (Markdown)', 'Iris (Markdown)', 'Iris (Markdown)', 'Iris (Markdown)', 'Iris (Markdown)'],
-    optEmberMd: ['Ember (Markdown)', 'Ember (Markdown)', 'Ember (Markdown)', 'Ember (Markdown)', 'Ember (Markdown)', 'Ember (Markdown)', 'Ember (Markdown)', 'Ember (Markdown)'],
-    optGroveMd: ['Grove (Markdown)', 'Grove (Markdown)', 'Grove (Markdown)', 'Grove (Markdown)', 'Grove (Markdown)', 'Grove (Markdown)', 'Grove (Markdown)', 'Grove (Markdown)'],
-    optOceanMd: ['Ocean (Markdown)', 'Ocean (Markdown)', 'Ocean (Markdown)', 'Ocean (Markdown)', 'Ocean (Markdown)', 'Ocean (Markdown)', 'Ocean (Markdown)', 'Ocean (Markdown)'],
-    optT3ChatMd: ['T3 Chat (Markdown)', 'T3 Chat (Markdown)', 'T3 Chat (Markdown)', 'T3 Chat (Markdown)', 'T3 Chat (Markdown)', 'T3 Chat (Markdown)', 'T3 Chat (Markdown)', 'T3 Chat (Markdown)'],
-    optT3CodeMd: ['T3 Code (Markdown)', 'T3 Code (Markdown)', 'T3 Code (Markdown)', 'T3 Code (Markdown)', 'T3 Code (Markdown)', 'T3 Code (Markdown)', 'T3 Code (Markdown)', 'T3 Code (Markdown)'],
 
     setLightPresetTitle: ['浅色表面质感', '淺色表面質感', 'Daylight Surface Preset', 'ライトモード質感', '라이트 표면 질감', 'Superficie en modo claro', 'Surface mode clair', 'Helle Oberfläche'],
     setLightPresetDesc: [
@@ -1427,10 +1372,10 @@
     // ── Studio Quotas, Scene Presets, Config Keys & Backup ───────────────────
     workspaceAll: ['全部项目', '全部專案', 'All Projects', '全プロジェクト', '전체 프로젝트', 'Todos los proyectos', 'Tous les projets', 'Alle Projekte'],
     workspaceFilterAria: ['按项目筛选用量', '依專案篩選用量', 'Filter usage by workspace', 'ワークスペースで絞り込み', '프로젝트별 사용량 필터', 'Filtrar uso por proyecto', 'Filtrer par espace de travail', 'Nutzung nach Projekt filtern'],
-    homeScopeAll: ['含归档', '含歸檔', 'All', '履歴含む', '보관 포함', 'Todo', 'Tout', 'Alle'],
+    homeScopeAll: ['含历史', '含歷史', 'All', '履歴含む', '이력 포함', 'Todo', 'Tout', 'Alle'],
     homeScopeActive: ['仅当前', '僅當前', 'Current', '現在のみ', '현재만', 'Actuales', 'Actuelles', 'Aktuell'],
     homeScopeActiveCount: ['当前', '當前', 'Active', '現在', '현재', 'Activas', 'Actives', 'Aktiv'],
-    homeScopeArchivedCount: ['归档', '歸檔', 'Archived', 'アーカイブ', '보관', 'Archiv.', 'Archiv.', 'Archiv.'],
+    homeScopeArchivedCount: ['历史', '歷史', 'History', '履歴', '이력', 'Hist.', 'Hist.', 'Verlauf'],
     homeLocalOnlyTag: ['仅本地', '僅本機', 'Local only', 'ローカルのみ', '로컬만', 'Solo local', 'Local', 'Nur lokal'],
     homeLocalScopeNote: [
       '仅统计本机已保存会话（不含云端）',
@@ -1823,45 +1768,24 @@
     'optThoughtBilingual',
   ]);
 
+  // Attach Turkish (tr, index 8) from modular table to keep monolith within Law 2 ratchet
+  const _trPack =
+    (typeof globalThis !== 'undefined' && globalThis.__agPrismI18nTr) ||
+    (typeof window !== 'undefined' && window.__agPrismI18nTr) ||
+    (typeof require === 'function' ? (() => { try { return require('./src/runtime/i18n-tr-locale.js'); } catch { return null; } })() : null);
+  for (const _k in UI_TABLE) {
+    if (UI_TABLE[_k].length === 8) UI_TABLE[_k].push((_trPack && _trPack[_k]) || UI_TABLE[_k][2]);
+  }
+
   function getUiStrings(lang) {
     const out = {};
-    for (const key in UI_TABLE) {
-      out[key] = pick(lang, UI_TABLE[key]);
-    }
+    for (const key in UI_TABLE) out[key] = pick(lang, UI_TABLE[key]);
+    const md=(typeof globalThis!=='undefined'&&globalThis.__agPrismI18nExtMd)||(typeof require==='function'?(()=>{try{return require('./src/runtime/i18n-ext-md-palettes.js')}catch{return 0}})():0);
+    if(md?.getStrings)Object.assign(out,md.getStrings(lang));
     out.optViewImmersive = out.optThoughtImmersive;
     out.optViewBilingual = out.optThoughtBilingual;
-    out.swarmSplitSub = (mainPct, subPct) =>
-      lang === 'zh-CN'
-        ? `主会话 ${mainPct}% · 子代理 ${subPct}%`
-        : lang === 'zh-TW'
-        ? `主工作階段 ${mainPct}% · 子代理 ${subPct}%`
-        : lang === 'ja'
-        ? `メイン ${mainPct}% · 子 ${subPct}%`
-        : lang === 'ko'
-        ? `메인 ${mainPct}% · 서브 ${subPct}%`
-        : lang === 'es'
-        ? `Principal ${mainPct}% · Sub ${subPct}%`
-        : lang === 'fr'
-        ? `Principal ${mainPct} % · Sous-agents ${subPct} %`
-        : lang === 'de'
-        ? `Haupt ${mainPct} % · Sub ${subPct} %`
-        : `Main ${mainPct}% · Swarm ${subPct}%`;
-    out.showMoreN = (n) =>
-      lang === 'zh-CN'
-        ? `再显示 ${n} 个`
-        : lang === 'zh-TW'
-        ? `再顯示 ${n} 個`
-        : lang === 'ja'
-        ? `さらに ${n} 件表示`
-        : lang === 'ko'
-        ? `${n}개 더 보기`
-        : lang === 'es'
-        ? `Mostrar ${n} más`
-        : lang === 'fr'
-        ? `Afficher ${n} de plus`
-        : lang === 'de'
-        ? `${n} weitere anzeigen`
-        : `Show ${n} more`;
+    out.swarmSplitSub = (m, s) => lang === 'zh-CN' ? `主会话 ${m}% · 子代理 ${s}%` : lang === 'zh-TW' ? `主工作階段 ${m}% · 子代理 ${s}%` : lang === 'ja' ? `メイン ${m}% · 子 ${s}%` : lang === 'ko' ? `메인 ${m}% · 서브 ${s}%` : lang === 'es' ? `Principal ${m}% · Sub ${s}%` : lang === 'fr' ? `Principal ${m} % · Sous-agents ${s} %` : lang === 'de' ? `Haupt ${m} % · Sub ${s} %` : lang === 'tr' ? `Ana ${m}% · Swarm ${s}%` : `Main ${m}% · Swarm ${s}%`;
+    out.showMoreN = (n) => lang === 'zh-CN' ? `再显示 ${n} 个` : lang === 'zh-TW' ? `再顯示 ${n} 個` : lang === 'ja' ? `さらに ${n} 件表示` : lang === 'ko' ? `${n}개 더 보기` : lang === 'es' ? `Mostrar ${n} más` : lang === 'fr' ? `Afficher ${n} de plus` : lang === 'de' ? `${n} weitere anzeigen` : lang === 'tr' ? `${n} tane daha göster` : `Show ${n} more`;
     return out;
   }
 

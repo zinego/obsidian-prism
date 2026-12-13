@@ -385,7 +385,7 @@
 
 .ag-v2-kbd-hint {
   font-family: var(--ag-v2-font-mono);
-  font-size: var(--ag-fs-micro);
+  font-size: 10.5px;
   color: var(--placeholder);
   opacity: 0;
   flex-shrink: 0;
@@ -449,7 +449,7 @@
   background: transparent;
   color: var(--foreground);
   font-family: var(--ag-v2-font-sans);
-  font-size: var(--ag-fs-ui);
+  font-size: 12.5px;
   line-height: 1.3;
   padding: 0;
 }
@@ -545,7 +545,7 @@
   background: transparent;
   color: var(--muted-foreground);
   font-family: var(--ag-v2-font-sans);
-  font-size: var(--ag-fs-ui);
+  font-size: 12.8px;
   font-weight: 400;
   text-align: left;
   cursor: pointer;
@@ -779,7 +779,7 @@
   background: var(--hover-wash);
   color: var(--secondary-foreground);
   font-family: var(--ag-v2-font-sans);
-  font-size: var(--ag-fs-caption);
+  font-size: 11.5px;
   padding: 3px 9px;
   border-radius: 6px;
   cursor: pointer;
@@ -809,7 +809,7 @@
   align-items: center;
   gap: 8px;
   font-family: var(--ag-v2-font-sans);
-  font-size: var(--ag-fs-small);
+  font-size: 12.5px;
   color: var(--muted-foreground);
   cursor: pointer;
   transition: background var(--ag-dur-1) ease, color var(--ag-dur-1) ease;
@@ -855,7 +855,7 @@
     0 6px 18px -4px rgba(0, 0, 0, 0.45);
   color: var(--foreground);
   font-family: var(--ag-v2-font-sans);
-  font-size: var(--ag-fs-small);
+  font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
   pointer-events: none;
@@ -957,7 +957,7 @@
 
 .ag-v2-crumb-tag {
   font-family: var(--ag-v2-font-mono);
-  font-size: var(--ag-fs-micro);
+  font-size: 10.5px;
   padding: 2px 9px;
   border-radius: 999px;
   border: 1px solid var(--border-etched);
@@ -968,7 +968,7 @@
 }
 
 .ag-v2-session-title {
-  font-size: var(--ag-fs-ui);
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--secondary-foreground);
   overflow: hidden;
@@ -1070,7 +1070,7 @@
   box-shadow: inset 0 1px 0 var(--specular-color);
   font-family: var(--ag-v2-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--ag-fs-micro);
+  font-size: 10.5px;
   letter-spacing: 0.03em;
   color: var(--muted-foreground);
   white-space: nowrap;
@@ -1809,7 +1809,7 @@
   box-shadow: none;
   color: color-mix(in srgb, var(--muted-foreground) 88%, transparent);
   font-family: var(--ag-v2-font-sans);
-  font-size: var(--ag-fs-small);
+  font-size: 12.5px;
   line-height: 18px;
   font-weight: 450;
   cursor: pointer;
@@ -1949,7 +1949,7 @@
 }
 
 .ag-v2-thinking-note {
-  font-size: var(--ag-fs-small);
+  font-size: 12.5px;
   line-height: 1.56;
   color: color-mix(in srgb, var(--secondary-foreground) 72%, transparent);
 }
@@ -2052,7 +2052,7 @@
   margin: 8px 0 -4px;
   font-family: var(--ag-v2-font-sans);
   font-weight: 600;
-  font-size: var(--ag-fs-prose);
+  font-size: 16px;
   line-height: 1.45;
   letter-spacing: -0.006em;
   color: var(--foreground);
@@ -2272,7 +2272,7 @@
   padding: 12px 14px;
   overflow-x: auto;
   font-family: var(--ag-v2-font-mono);
-  font-size: var(--ag-fs-small);
+  font-size: 12.5px;
   line-height: 1.65;
   font-variant-ligatures: none;
   tab-size: 2;
@@ -2354,7 +2354,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: var(--ag-fs-ui);
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--foreground);
 }
@@ -2720,7 +2720,7 @@
   gap: 4px;
   font-family: var(--ag-v2-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--ag-fs-caption);
+  font-size: 11.5px;
   color: color-mix(in srgb, var(--muted-foreground) 90%, transparent);
   white-space: nowrap;
 }
@@ -2754,7 +2754,7 @@
   color: var(--secondary-foreground);
   font-family: var(--ag-v2-font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: var(--ag-fs-caption);
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -3061,7 +3061,7 @@
   width: 40px;
   height: 32px;
   image-rendering: pixelated;
-  transition: transform 160ms steps(2, end);
+  transition: transform .1s linear;
 }
 .ag-v2-mini-crab-canvas:is(:active, [data-direct="1"]) {
   transition: none !important;

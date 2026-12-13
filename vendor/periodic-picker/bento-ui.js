@@ -1,11 +1,4 @@
-/**
- * Obsidian Prism — Periodic Picker Bento UI & Theme Engine
- * Stylesheet CSS, 4-Kit CNC Theme Resolver, 5-Axis Radar, 512K Telemetry Pod,
- * Aux Pad Pagination UI, Anti-i18n Isolation & Strict EN/ZH Bilingual Rendering.
- *
- * Contract:
- *   globalThis.__agPeriodicBentoUi (Browser) / module.exports (Node)
- */
+// Periodic Picker Bento UI & Theme Engine
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module && typeof module.exports === 'object') {
@@ -43,174 +36,15 @@
     ];
 
     var BENTO_I18N = {
-      'zh-CN': {
-        detailsOpen: '展开面板 ▾', detailsClose: '收起面板 ▴',
-        teleOff: '遥测未开启', teleOffTitle: '实时遥测未开启', teleDisabledTitle: '实时遥测已关闭',
-        teleOffSub: '仅展示真实上下文指标 · 已禁用模拟数据',
-        badgeDisabled: '已关闭', badgeOffline: '未开启', badgeTight: '紧凑 TIGHT', badgeOptimal: '充裕 OPTIMAL',
-        kv: '缓存 ', free: '余量 ', specBtn: '规格',
-        flipToSpec: '切换回 MOD-01 评测规格面板', flipToTele: '切换至 MOD-02 512K 实时遥测面板',
-        metaKicker: '原生模型元信息', metaModel: '名称', metaEffort: '推理档位', metaDefault: '默认', metaId: '原生标识',
-        metaNote: '未收录于 2026Q4 基准库 · 仅展示真实宿主元数据',
-        ttHead: '2026Q4 评测口径与思考档位说明',
-        infoAria: '评测指标与思考档位说明',
-        ttLines: ['AA v5：Artificial Analysis 综合智力指数（满分 100）', 'TermBench：命令行与终端自主排障通过率（%）', 'HLE-D / GPQA-D：前沿科学与多步难题推理（%）', 'SWE-Pro / AutoBench：真实软件工程修复率（%）', '思考档位：Low 极速响应 · Med 均衡 · High 深度 · XHigh 极限推理'],
-        locked: '锁定态', hoverTag: '预览', activeTag: '当前',
-        orchTopo: '双核路由拓扑 · DUAL-CORE', planner: '规划核', runner: '执行核',
-        inFlowDock: '内嵌底坞', stage3d: '全屏展台',
-        dockReturn: '收起回输入框正下方内嵌底坞 (F)', stageExpand: '展开全屏 3D 展台并解锁自由旋转 (F)',
-        unmute: '开启机械音效', mute: '静音', closeDock: '收起底坞 (Esc / Enter)',
-        auxPrev: '上一页副盘模型', auxNext: '下一页副盘模型', pagePre: '第 ', pageSuf: ' 页',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '吞吐极速'],
-        radarVerts: ['推理', '终端', '科学', '工程', '极速'],
-      },
-      'zh-TW': {
-        detailsOpen: '展開面板 ▾', detailsClose: '收起面板 ▴',
-        teleOff: '遙測未開啟', teleOffTitle: '即時遙測未開啟', teleDisabledTitle: '即時遙測已關閉',
-        teleOffSub: '僅顯示真實上下文指標 · 已停用模擬資料',
-        badgeDisabled: '已關閉', badgeOffline: '未開啟', badgeTight: '緊湊 TIGHT', badgeOptimal: '充裕 OPTIMAL',
-        kv: '快取 ', free: '餘量 ', specBtn: '規格',
-        flipToSpec: '切換回 MOD-01 評測規格面板', flipToTele: '切換至 MOD-02 512K 即時遙測面板',
-        metaKicker: '原生模型中繼資料', metaModel: '名稱', metaEffort: '推理檔位', metaDefault: '預設', metaId: '原生識別',
-        metaNote: '未收錄於 2026Q4 基準庫 · 僅顯示真實宿主中繼資料',
-        ttHead: '2026Q4 評測口徑與思考檔位說明',
-        infoAria: '評測指標與思考檔位說明',
-        ttLines: ['AA v5：Artificial Analysis 綜合智力指數（滿分 100）', 'TermBench：命令列與終端自主排障通過率（%）', 'HLE-D / GPQA-D：前沿科學與多步難題推理（%）', 'SWE-Pro / AutoBench：真實軟體工程修復率（%）', '思考檔位：Low 極速響應 · Med 均衡 · High 深度 · XHigh 極限推理'],
-        locked: '鎖定態', hoverTag: '預覽', activeTag: '目前',
-        orchTopo: '雙核路由拓樸 · DUAL-CORE', planner: '規劃核', runner: '執行核',
-        inFlowDock: '內嵌底塢', stage3d: '全螢幕展台',
-        dockReturn: '收合回輸入框下方內嵌底塢 (F)', stageExpand: '展開全螢幕 3D 展台並解鎖自由旋轉 (F)',
-        unmute: '開啟機械音效', mute: '靜音', closeDock: '收合底塢 (Esc / Enter)',
-        auxPrev: '上一頁副盤模型', auxNext: '下一頁副盤模型', pagePre: '第 ', pageSuf: ' 頁',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '吞吐極速'],
-        radarVerts: ['推理', '終端', '科學', '工程', '極速'],
-      },
-      en: {
-        detailsOpen: 'Details ▾', detailsClose: 'Hide Panel ▴',
-        teleOff: 'Telemetry Off', teleOffTitle: 'Telemetry Offline', teleDisabledTitle: 'Telemetry Disabled',
-        teleOffSub: 'Live metrics only · Synthetic fallback disabled',
-        badgeDisabled: 'DISABLED', badgeOffline: 'OFFLINE', badgeTight: 'TIGHT', badgeOptimal: 'OPTIMAL',
-        kv: 'KV ', free: 'Free ', specBtn: 'Spec',
-        flipToSpec: 'Switch to MOD-01 Spec & Benchmarks', flipToTele: 'Switch to MOD-02 512K Telemetry',
-        metaKicker: 'NATIVE MODEL METADATA', metaModel: 'MODEL', metaEffort: 'EFFORT', metaDefault: 'Default', metaId: 'TAG / ID',
-        metaNote: 'Not listed in 2026Q4 benchmarks · Showing live host metadata',
-        ttHead: '2026Q4 Benchmarks & Thinking Tiers',
-        infoAria: 'Benchmark metrics and thinking tiers explanation',
-        ttLines: ['AA v5: Artificial Analysis Intelligence Index (0-100)', 'TermBench: Autonomous terminal & CLI task accuracy (%)', 'HLE-D / GPQA-D: Frontier science & deep reasoning (%)', 'SWE-Pro / AutoBench: Real-world software engineering (%)', 'Effort: Low Fast · Med Balanced · High Deep · XHigh Max'],
-        locked: 'Locked', hoverTag: 'Hover', activeTag: 'Active',
-        orchTopo: 'Dual-Core Routing Topology', planner: 'PLANNER', runner: 'RUNNER',
-        inFlowDock: 'In-Flow Dock', stage3d: '3D Stage',
-        dockReturn: 'Return to In-Flow Desk Dock below Input Box (F)', stageExpand: 'Expand Fullscreen 3D Stage & Free Orbit (F)',
-        unmute: 'Unmute Audio', mute: 'Mute Audio', closeDock: 'Collapse Dock (Esc / Enter)',
-        auxPrev: 'Previous aux pad page', auxNext: 'Next aux pad page', pagePre: 'Page ', pageSuf: '',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Velocity'],
-        radarVerts: ['AA', 'Term', 'Sci', 'SWE', 'Speed'],
-      },
-      ja: {
-        detailsOpen: '詳細 ▾', detailsClose: 'パネルを閉じる ▴',
-        teleOff: '計測オフ', teleOffTitle: 'テレメトリ未接続', teleDisabledTitle: 'テレメトリ無効',
-        teleOffSub: '実測コンテキスト指標のみ表示 · 擬似データ無効',
-        badgeDisabled: '無効', badgeOffline: 'オフライン', badgeTight: '逼迫 TIGHT', badgeOptimal: '余裕 OPTIMAL',
-        kv: 'KV ', free: '残 ', specBtn: '仕様',
-        flipToSpec: 'MOD-01 ベンチマーク仕様へ戻る', flipToTele: 'MOD-02 512K リアルタイム計測へ切替',
-        metaKicker: 'ネイティブモデルメタ情報', metaModel: 'モデル', metaEffort: '推論レベル', metaDefault: '既定', metaId: '識別子',
-        metaNote: '2026Q4 ベンチ対象外 · ホスト実メタデータを表示中',
-        ttHead: '2026Q4 評価指標と推論レベル説明',
-        infoAria: '評価指標と推論レベルの説明',
-        ttLines: ['AA v5：Artificial Analysis 総合知能指数 (100点満点)', 'TermBench：端末・CLI 自律修復成功率 (%)', 'HLE-D / GPQA-D：先端科学・多段推論正答率 (%)', 'SWE-Pro / AutoBench：実ソフトウェア修正率 (%)', '推論レベル：Low 高速 · Med 均衡 · High 深層 · XHigh 極限'],
-        locked: 'ロック中', hoverTag: 'プレビュー', activeTag: '現在',
-        orchTopo: 'デュアルコア経路トポロジ', planner: '計画コア', runner: '実行コア',
-        inFlowDock: 'インラインドック', stage3d: '3Dステージ',
-        dockReturn: '入力欄下のインラインドックへ戻す (F)', stageExpand: '全画面 3D ステージを展開して自由回転 (F)',
-        unmute: 'メカニカル音を有効化', mute: 'ミュート', closeDock: 'ドックを閉じる (Esc / Enter)',
-        auxPrev: '前のサブキーページ', auxNext: '次のサブキーページ', pagePre: '', pageSuf: ' ページ',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '生成速度'],
-        radarVerts: ['AA', 'Term', '科学', 'SWE', '速度'],
-      },
-      ko: {
-        detailsOpen: '상세 ▾', detailsClose: '패널 접기 ▴',
-        teleOff: '텔레메트리 꺼짐', teleOffTitle: '텔레메트리 오프라인', teleDisabledTitle: '텔레메트리 비활성',
-        teleOffSub: '실시간 컨텍스트 지표만 표시 · 가상 데이터 비활성화',
-        badgeDisabled: '꺼짐', badgeOffline: '오프라인', badgeTight: '부족 TIGHT', badgeOptimal: '여유 OPTIMAL',
-        kv: '캐시 ', free: '여유 ', specBtn: '사양',
-        flipToSpec: 'MOD-01 벤치마크 사양으로 전환', flipToTele: 'MOD-02 512K 실시간 텔레메트리로 전환',
-        metaKicker: '기본 모델 메타데이터', metaModel: '모델', metaEffort: '추론 수준', metaDefault: '기본값', metaId: '태그 / ID',
-        metaNote: '2026Q4 벤치마크 미등재 · 호스트 메타데이터 표시 중',
-        ttHead: '2026Q4 벤치마크 및 사고 수준 안내',
-        infoAria: '벤치마크 지표 및 사고 수준 안내',
-        ttLines: ['AA v5: Artificial Analysis 종합 지능 지수 (0-100)', 'TermBench: 터미널·CLI 자율 작업 정확도 (%)', 'HLE-D / GPQA-D: 첨단 과학 및 심층 추론 (%)', 'SWE-Pro / AutoBench: 실제 소프트웨어 엔지니어링 (%)', '수준: Low 고속 · Med 균형 · High 심층 · XHigh 최대'],
-        locked: '잠김', hoverTag: '미리보기', activeTag: '활성',
-        orchTopo: '듀얼 코어 라우팅 토폴로지', planner: '플래너', runner: '러너',
-        inFlowDock: '인라인 독', stage3d: '3D 스테이지',
-        dockReturn: '입력창 아래 인라인 독으로 복귀 (F)', stageExpand: '전체 화면 3D 스테이지 및 자유 회전 (F)',
-        unmute: '키캡 사운드 켜기', mute: '음소거', closeDock: '독 닫기 (Esc / Enter)',
-        auxPrev: '이전 보조 키 페이지', auxNext: '다음 보조 키 페이지', pagePre: '', pageSuf: '페이지',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '처리 속도'],
-        radarVerts: ['AA', 'Term', '과학', 'SWE', '속도'],
-      },
-      es: {
-        detailsOpen: 'Detalles ▾', detailsClose: 'Ocultar ▴',
-        teleOff: 'Telemetría apagada', teleOffTitle: 'Telemetría desconectada', teleDisabledTitle: 'Telemetría desactivada',
-        teleOffSub: 'Solo métricas reales · Datos sintéticos desactivados',
-        badgeDisabled: 'APAGADA', badgeOffline: 'OFFLINE', badgeTight: 'JUSTO', badgeOptimal: 'ÓPTIMO',
-        kv: 'KV ', free: 'Libre ', specBtn: 'Espec.',
-        flipToSpec: 'Volver a especificaciones MOD-01', flipToTele: 'Cambiar a telemetría MOD-02 512K',
-        metaKicker: 'METADATOS DEL MODELO', metaModel: 'MODELO', metaEffort: 'ESFUERZO', metaDefault: 'Predet.', metaId: 'TAG / ID',
-        metaNote: 'Fuera de benchmarks 2026Q4 · Mostrando metadatos reales',
-        ttHead: 'Benchmarks 2026Q4 y niveles de esfuerzo',
-        infoAria: 'Explicación de métricas y niveles de razonamiento',
-        ttLines: ['AA v5: Índice de inteligencia Artificial Analysis (0-100)', 'TermBench: Precisión autónoma en terminal y CLI (%)', 'HLE-D / GPQA-D: Ciencia de frontera y razonamiento (%)', 'SWE-Pro / AutoBench: Ingeniería de software real (%)', 'Esfuerzo: Low Rápido · Med Equil. · High Prof. · XHigh Máx'],
-        locked: 'Bloqueado', hoverTag: 'Vista previa', activeTag: 'Activo',
-        orchTopo: 'Topología de doble núcleo', planner: 'PLANIF.', runner: 'EJECUTOR',
-        inFlowDock: 'Dock integrado', stage3d: 'Escena 3D',
-        dockReturn: 'Volver al dock bajo el editor (F)', stageExpand: 'Expandir escena 3D y órbita libre (F)',
-        unmute: 'Activar sonido', mute: 'Silenciar', closeDock: 'Contraer dock (Esc / Enter)',
-        auxPrev: 'Página anterior', auxNext: 'Página siguiente', pagePre: 'Página ', pageSuf: '',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Velocidad'],
-        radarVerts: ['AA', 'Term', 'Cienc.', 'SWE', 'Vel.'],
-      },
-      fr: {
-        detailsOpen: 'Détails ▾', detailsClose: 'Masquer ▴',
-        teleOff: 'Télémétrie coupée', teleOffTitle: 'Télémétrie hors ligne', teleDisabledTitle: 'Télémétrie désactivée',
-        teleOffSub: 'Métriques réelles uniquement · Secours synthétique coupé',
-        badgeDisabled: 'COUPÉE', badgeOffline: 'HORS LIGNE', badgeTight: 'SERRÉ', badgeOptimal: 'OPTIMAL',
-        kv: 'KV ', free: 'Libre ', specBtn: 'Spéc.',
-        flipToSpec: 'Revenir au panneau MOD-01', flipToTele: 'Passer à la télémétrie MOD-02 512K',
-        metaKicker: 'MÉTADONNÉES NATIVES', metaModel: 'MODÈLE', metaEffort: 'EFFORT', metaDefault: 'Défaut', metaId: 'TAG / ID',
-        metaNote: 'Absent des benchmarks 2026Q4 · Métadonnées hôte réelles',
-        ttHead: 'Benchmarks 2026Q4 et niveaux de réflexion',
-        infoAria: 'Explication des benchmarks et niveaux de réflexion',
-        ttLines: ['AA v5 : Indice d’intelligence Artificial Analysis (0-100)', 'TermBench : Précision autonome terminal & CLI (%)', 'HLE-D / GPQA-D : Science avancée & raisonnement (%)', 'SWE-Pro / AutoBench : Génie logiciel réel (%)', 'Effort : Low Rapide · Med Équil. · High Prof. · XHigh Max'],
-        locked: 'Verrouillé', hoverTag: 'Aperçu', activeTag: 'Actif',
-        orchTopo: 'Topologie double cœur', planner: 'PLANIF.', runner: 'EXÉC.',
-        inFlowDock: 'Dock intégré', stage3d: 'Scène 3D',
-        dockReturn: 'Revenir au dock sous la zone de saisie (F)', stageExpand: 'Agrandir la scène 3D en plein écran (F)',
-        unmute: 'Activer le son', mute: 'Couper le son', closeDock: 'Fermer le dock (Esc / Enter)',
-        auxPrev: 'Page précédente', auxNext: 'Page suivante', pagePre: 'Page ', pageSuf: '',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Vélocité'],
-        radarVerts: ['AA', 'Term', 'Sci', 'SWE', 'Vit.'],
-      },
-      de: {
-        detailsOpen: 'Details ▾', detailsClose: 'Ausblenden ▴',
-        teleOff: 'Telemetrie aus', teleOffTitle: 'Telemetrie offline', teleDisabledTitle: 'Telemetrie deaktiviert',
-        teleOffSub: 'Nur Live-Kontextmetriken · Synthetik deaktiviert',
-        badgeDisabled: 'AUS', badgeOffline: 'OFFLINE', badgeTight: 'KNAPP', badgeOptimal: 'OPTIMAL',
-        kv: 'KV ', free: 'Frei ', specBtn: 'Daten',
-        flipToSpec: 'Zurück zu MOD-01 Spezifikationen', flipToTele: 'Zu MOD-02 512K-Telemetrie wechseln',
-        metaKicker: 'NATIVE MODELL-METADATEN', metaModel: 'MODELL', metaEffort: 'AUFWAND', metaDefault: 'Standard', metaId: 'TAG / ID',
-        metaNote: 'Nicht in 2026Q4-Benchmarks · Zeige echte Host-Metadaten',
-        ttHead: '2026Q4-Benchmarks & Denkstufen',
-        infoAria: 'Erklärung zu Benchmarks und Denkstufen',
-        ttLines: ['AA v5: Artificial Analysis Intelligence Index (0-100)', 'TermBench: Autonome Terminal- & CLI-Aufgaben (%)', 'HLE-D / GPQA-D: Spitzenwissenschaft & Tiefenlogik (%)', 'SWE-Pro / AutoBench: Reale Softwareentwicklung (%)', 'Aufwand: Low Schnell · Med Ausgew. · High Tief · XHigh Max'],
-        locked: 'Gesperrt', hoverTag: 'Vorschau', activeTag: 'Aktiv',
-        orchTopo: 'Dual-Core-Routingtopologie', planner: 'PLANER', runner: 'RUNNER',
-        inFlowDock: 'Inline-Dock', stage3d: '3D-Bühne',
-        dockReturn: 'Zurück zum Inline-Dock unter dem Eingabefeld (F)', stageExpand: 'Vollbild-3D-Bühne & freies Drehen (F)',
-        unmute: 'Ton einschalten', mute: 'Stummschalten', closeDock: 'Dock schließen (Esc / Enter)',
-        auxPrev: 'Vorherige Aux-Seite', auxNext: 'Nächste Aux-Seite', pagePre: 'Seite ', pageSuf: '',
-        radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Tempo'],
-        radarVerts: ['AA', 'Term', 'Wiss.', 'SWE', 'Tempo'],
-      },
+  'zh-CN': { detailsOpen: '展开面板 ▾', detailsClose: '收起面板 ▴', teleOff: '遥测未开启', teleOffTitle: '实时遥测未开启', teleDisabledTitle: '实时遥测已关闭', teleOffSub: '仅展示真实上下文指标 · 已禁用模拟数据', badgeDisabled: '已关闭', badgeOffline: '未开启', badgeTight: '紧凑 TIGHT', badgeOptimal: '充裕 OPTIMAL', kv: '缓存 ', free: '余量 ', specBtn: '规格', flipToSpec: '切换回 MOD-01 评测规格面板', flipToTele: '切换至 MOD-02 512K 实时遥测面板', metaKicker: '原生模型元信息', metaModel: '名称', metaEffort: '推理档位', metaDefault: '默认', metaId: '原生标识', metaNote: '未收录于 2026Q4 基准库 · 仅展示真实宿主元数据', ttHead: '2026Q4 评测口径与思考档位说明', infoAria: '评测指标与思考档位说明', ttLines: ['AA v5：Artificial Analysis 综合智力指数（满分 100）', 'TermBench：命令行与终端自主排障通过率（%）', 'HLE-D / GPQA-D：前沿科学与多步难题推理（%）', 'SWE-Pro / AutoBench：真实软件工程修复率（%）', '思考档位：Low 极速响应 · Med 均衡 · High 深度 · XHigh 极限推理'], locked: '锁定态', hoverTag: '预览', activeTag: '当前', orchTopo: '双核路由拓扑 · DUAL-CORE', planner: '规划核', runner: '执行核', inFlowDock: '内嵌底坞', stage3d: '全屏展台', dockReturn: '收起回输入框正下方内嵌底坞 (F)', stageExpand: '展开全屏 3D 展台并解锁自由旋转 (F)', unmute: '开启机械音效', mute: '静音', closeDock: '收起底坞 (Esc / Enter)', auxPrev: '上一页副盘模型', auxNext: '下一页副盘模型', pagePre: '第 ', pageSuf: ' 页', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '吞吐极速'], radarVerts: ['推理', '终端', '科学', '工程', '极速'], },
+  'zh-TW': { detailsOpen: '展開面板 ▾', detailsClose: '收起面板 ▴', teleOff: '遙測未開啟', teleOffTitle: '即時遙測未開啟', teleDisabledTitle: '即時遙測已關閉', teleOffSub: '僅顯示真實上下文指標 · 已停用模擬資料', badgeDisabled: '已關閉', badgeOffline: '未開啟', badgeTight: '緊湊 TIGHT', badgeOptimal: '充裕 OPTIMAL', kv: '快取 ', free: '餘量 ', specBtn: '規格', flipToSpec: '切換回 MOD-01 評測規格面板', flipToTele: '切換至 MOD-02 512K 即時遙測面板', metaKicker: '原生模型中繼資料', metaModel: '名稱', metaEffort: '推理檔位', metaDefault: '預設', metaId: '原生識別', metaNote: '未收錄於 2026Q4 基準庫 · 僅顯示真實宿主中繼資料', ttHead: '2026Q4 評測口徑與思考檔位說明', infoAria: '評測指標與思考檔位說明', ttLines: ['AA v5：Artificial Analysis 綜合智力指數（滿分 100）', 'TermBench：命令列與終端自主排障通過率（%）', 'HLE-D / GPQA-D：前沿科學與多步難題推理（%）', 'SWE-Pro / AutoBench：真實軟體工程修復率（%）', '思考檔位：Low 極速響應 · Med 均衡 · High 深度 · XHigh 極限推理'], locked: '鎖定態', hoverTag: '預覽', activeTag: '目前', orchTopo: '雙核路由拓樸 · DUAL-CORE', planner: '規劃核', runner: '執行核', inFlowDock: '內嵌底塢', stage3d: '全螢幕展台', dockReturn: '收合回輸入框下方內嵌底塢 (F)', stageExpand: '展開全螢幕 3D 展台並解鎖自由旋轉 (F)', unmute: '開啟機械音效', mute: '靜音', closeDock: '收合底塢 (Esc / Enter)', auxPrev: '上一頁副盤模型', auxNext: '下一頁副盤模型', pagePre: '第 ', pageSuf: ' 頁', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '吞吐極速'], radarVerts: ['推理', '終端', '科學', '工程', '極速'], },
+  en: { detailsOpen: 'Details ▾', detailsClose: 'Hide Panel ▴', teleOff: 'Telemetry Off', teleOffTitle: 'Telemetry Offline', teleDisabledTitle: 'Telemetry Disabled', teleOffSub: 'Live metrics only · Synthetic fallback disabled', badgeDisabled: 'DISABLED', badgeOffline: 'OFFLINE', badgeTight: 'TIGHT', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Free ', specBtn: 'Spec', flipToSpec: 'Switch to MOD-01 Spec & Benchmarks', flipToTele: 'Switch to MOD-02 512K Telemetry', metaKicker: 'NATIVE MODEL METADATA', metaModel: 'MODEL', metaEffort: 'EFFORT', metaDefault: 'Default', metaId: 'TAG / ID', metaNote: 'Not listed in 2026Q4 benchmarks · Showing live host metadata', ttHead: '2026Q4 Benchmarks & Thinking Tiers', infoAria: 'Benchmark metrics and thinking tiers explanation', ttLines: ['AA v5: Artificial Analysis Intelligence Index (0-100)', 'TermBench: Autonomous terminal & CLI task accuracy (%)', 'HLE-D / GPQA-D: Frontier science & deep reasoning (%)', 'SWE-Pro / AutoBench: Real-world software engineering (%)', 'Effort: Low Fast · Med Balanced · High Deep · XHigh Max'], locked: 'Locked', hoverTag: 'Hover', activeTag: 'Active', orchTopo: 'Dual-Core Routing Topology', planner: 'PLANNER', runner: 'RUNNER', inFlowDock: 'In-Flow Dock', stage3d: '3D Stage', dockReturn: 'Return to In-Flow Desk Dock below Input Box (F)', stageExpand: 'Expand Fullscreen 3D Stage & Free Orbit (F)', unmute: 'Unmute Audio', mute: 'Mute Audio', closeDock: 'Collapse Dock (Esc / Enter)', auxPrev: 'Previous aux pad page', auxNext: 'Next aux pad page', pagePre: 'Page ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Velocity'], radarVerts: ['AA', 'Term', 'Sci', 'SWE', 'Speed'], },
+  ja: { detailsOpen: '詳細 ▾', detailsClose: 'パネルを閉じる ▴', teleOff: '計測オフ', teleOffTitle: 'テレメトリ未接続', teleDisabledTitle: 'テレメトリ無効', teleOffSub: '実測コンテキスト指標のみ表示 · 擬似データ無効', badgeDisabled: '無効', badgeOffline: 'オフライン', badgeTight: '逼迫 TIGHT', badgeOptimal: '余裕 OPTIMAL', kv: 'KV ', free: '残 ', specBtn: '仕様', flipToSpec: 'MOD-01 ベンチマーク仕様へ戻る', flipToTele: 'MOD-02 512K リアルタイム計測へ切替', metaKicker: 'ネイティブモデルメタ情報', metaModel: 'モデル', metaEffort: '推論レベル', metaDefault: '既定', metaId: '識別子', metaNote: '2026Q4 ベンチ対象外 · ホスト実メタデータを表示中', ttHead: '2026Q4 評価指標と推論レベル説明', infoAria: '評価指標と推論レベルの説明', ttLines: ['AA v5：Artificial Analysis 総合知能指数 (100点満点)', 'TermBench：端末・CLI 自律修復成功率 (%)', 'HLE-D / GPQA-D：先端科学・多段推論正答率 (%)', 'SWE-Pro / AutoBench：実ソフトウェア修正率 (%)', '推論レベル：Low 高速 · Med 均衡 · High 深層 · XHigh 極限'], locked: 'ロック中', hoverTag: 'プレビュー', activeTag: '現在', orchTopo: 'デュアルコア経路トポロジ', planner: '計画コア', runner: '実行コア', inFlowDock: 'インラインドック', stage3d: '3Dステージ', dockReturn: '入力欄下のインラインドックへ戻す (F)', stageExpand: '全画面 3D ステージを展開して自由回転 (F)', unmute: 'メカニカル音を有効化', mute: 'ミュート', closeDock: 'ドックを閉じる (Esc / Enter)', auxPrev: '前のサブキーページ', auxNext: '次のサブキーページ', pagePre: '', pageSuf: ' ページ', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '生成速度'], radarVerts: ['AA', 'Term', '科学', 'SWE', '速度'], },
+  ko: { detailsOpen: '상세 ▾', detailsClose: '패널 접기 ▴', teleOff: '텔레메트리 꺼짐', teleOffTitle: '텔레메트리 오프라인', teleDisabledTitle: '텔레메트리 비활성', teleOffSub: '실시간 컨텍스트 지표만 표시 · 가상 데이터 비활성화', badgeDisabled: '꺼짐', badgeOffline: '오프라인', badgeTight: '부족 TIGHT', badgeOptimal: '여유 OPTIMAL', kv: '캐시 ', free: '여유 ', specBtn: '사양', flipToSpec: 'MOD-01 벤치마크 사양으로 전환', flipToTele: 'MOD-02 512K 실시간 텔레메트리로 전환', metaKicker: '기본 모델 메타데이터', metaModel: '모델', metaEffort: '추론 수준', metaDefault: '기본값', metaId: '태그 / ID', metaNote: '2026Q4 벤치마크 미등재 · 호스트 메타데이터 표시 중', ttHead: '2026Q4 벤치마크 및 사고 수준 안내', infoAria: '벤치마크 지표 및 사고 수준 안내', ttLines: ['AA v5: Artificial Analysis 종합 지능 지수 (0-100)', 'TermBench: 터미널·CLI 자율 작업 정확도 (%)', 'HLE-D / GPQA-D: 첨단 과학 및 심층 추론 (%)', 'SWE-Pro / AutoBench: 실제 소프트웨어 엔지니어링 (%)', '수준: Low 고속 · Med 균형 · High 심층 · XHigh 최대'], locked: '잠김', hoverTag: '미리보기', activeTag: '활성', orchTopo: '듀얼 코어 라우팅 토폴로지', planner: '플래너', runner: '러너', inFlowDock: '인라인 독', stage3d: '3D 스테이지', dockReturn: '입력창 아래 인라인 독으로 복귀 (F)', stageExpand: '전체 화면 3D 스테이지 및 자유 회전 (F)', unmute: '키캡 사운드 켜기', mute: '음소거', closeDock: '독 닫기 (Esc / Enter)', auxPrev: '이전 보조 키 페이지', auxNext: '다음 보조 키 페이지', pagePre: '', pageSuf: '페이지', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '처리 속도'], radarVerts: ['AA', 'Term', '과학', 'SWE', '속도'], },
+  es: { detailsOpen: 'Detalles ▾', detailsClose: 'Ocultar ▴', teleOff: 'Telemetría apagada', teleOffTitle: 'Telemetría desconectada', teleDisabledTitle: 'Telemetría desactivada', teleOffSub: 'Solo métricas reales · Datos sintéticos desactivados', badgeDisabled: 'APAGADA', badgeOffline: 'OFFLINE', badgeTight: 'JUSTO', badgeOptimal: 'ÓPTIMO', kv: 'KV ', free: 'Libre ', specBtn: 'Espec.', flipToSpec: 'Volver a especificaciones MOD-01', flipToTele: 'Cambiar a telemetría MOD-02 512K', metaKicker: 'METADATOS DEL MODELO', metaModel: 'MODELO', metaEffort: 'ESFUERZO', metaDefault: 'Predet.', metaId: 'TAG / ID', metaNote: 'Fuera de benchmarks 2026Q4 · Mostrando metadatos reales', ttHead: 'Benchmarks 2026Q4 y niveles de esfuerzo', infoAria: 'Explicación de métricas y niveles de razonamiento', ttLines: ['AA v5: Índice de inteligencia Artificial Analysis (0-100)', 'TermBench: Precisión autónoma en terminal y CLI (%)', 'HLE-D / GPQA-D: Ciencia de frontera y razonamiento (%)', 'SWE-Pro / AutoBench: Ingeniería de software real (%)', 'Esfuerzo: Low Rápido · Med Equil. · High Prof. · XHigh Máx'], locked: 'Bloqueado', hoverTag: 'Vista previa', activeTag: 'Activo', orchTopo: 'Topología de doble núcleo', planner: 'PLANIF.', runner: 'EJECUTOR', inFlowDock: 'Dock integrado', stage3d: 'Escena 3D', dockReturn: 'Volver al dock bajo el editor (F)', stageExpand: 'Expandir escena 3D y órbita libre (F)', unmute: 'Activar sonido', mute: 'Silenciar', closeDock: 'Contraer dock (Esc / Enter)', auxPrev: 'Página anterior', auxNext: 'Página siguiente', pagePre: 'Página ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Velocidad'], radarVerts: ['AA', 'Term', 'Cienc.', 'SWE', 'Vel.'], },
+  fr: { detailsOpen: 'Détails ▾', detailsClose: 'Masquer ▴', teleOff: 'Télémétrie coupée', teleOffTitle: 'Télémétrie hors ligne', teleDisabledTitle: 'Télémétrie désactivée', teleOffSub: 'Métriques réelles uniquement · Secours synthétique coupé', badgeDisabled: 'COUPÉE', badgeOffline: 'HORS LIGNE', badgeTight: 'SERRÉ', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Libre ', specBtn: 'Spéc.', flipToSpec: 'Revenir au panneau MOD-01', flipToTele: 'Passer à la télémétrie MOD-02 512K', metaKicker: 'MÉTADONNÉES NATIVES', metaModel: 'MODÈLE', metaEffort: 'EFFORT', metaDefault: 'Défaut', metaId: 'TAG / ID', metaNote: 'Absent des benchmarks 2026Q4 · Métadonnées hôte réelles', ttHead: 'Benchmarks 2026Q4 et niveaux de réflexion', infoAria: 'Explication des benchmarks et niveaux de réflexion', ttLines: ['AA v5 : Indice d’intelligence Artificial Analysis (0-100)', 'TermBench : Précision autonome terminal & CLI (%)', 'HLE-D / GPQA-D : Science avancée & raisonnement (%)', 'SWE-Pro / AutoBench : Génie logiciel réel (%)', 'Effort : Low Rapide · Med Équil. · High Prof. · XHigh Max'], locked: 'Verrouillé', hoverTag: 'Aperçu', activeTag: 'Actif', orchTopo: 'Topologie double cœur', planner: 'PLANIF.', runner: 'EXÉC.', inFlowDock: 'Dock intégré', stage3d: 'Scène 3D', dockReturn: 'Revenir au dock sous la zone de saisie (F)', stageExpand: 'Agrandir la scène 3D en plein écran (F)', unmute: 'Activer le son', mute: 'Couper le son', closeDock: 'Fermer le dock (Esc / Enter)', auxPrev: 'Page précédente', auxNext: 'Page suivante', pagePre: 'Page ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Vélocité'], radarVerts: ['AA', 'Term', 'Sci', 'SWE', 'Vit.'], },
+  de: { detailsOpen: 'Details ▾', detailsClose: 'Ausblenden ▴', teleOff: 'Telemetrie aus', teleOffTitle: 'Telemetrie offline', teleDisabledTitle: 'Telemetrie deaktiviert', teleOffSub: 'Nur Live-Kontextmetriken · Synthetik deaktiviert', badgeDisabled: 'AUS', badgeOffline: 'OFFLINE', badgeTight: 'KNAPP', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Frei ', specBtn: 'Daten', flipToSpec: 'Zurück zu MOD-01 Spezifikationen', flipToTele: 'Zu MOD-02 512K-Telemetrie wechseln', metaKicker: 'NATIVE MODELL-METADATEN', metaModel: 'MODELL', metaEffort: 'AUFWAND', metaDefault: 'Standard', metaId: 'TAG / ID', metaNote: 'Nicht in 2026Q4-Benchmarks · Zeige echte Host-Metadaten', ttHead: '2026Q4-Benchmarks & Denkstufen', infoAria: 'Erklärung zu Benchmarks und Denkstufen', ttLines: ['AA v5: Artificial Analysis Intelligence Index (0-100)', 'TermBench: Autonome Terminal- & CLI-Aufgaben (%)', 'HLE-D / GPQA-D: Spitzenwissenschaft & Tiefenlogik (%)', 'SWE-Pro / AutoBench: Reale Softwareentwicklung (%)', 'Aufwand: Low Schnell · Med Ausgew. · High Tief · XHigh Max'], locked: 'Gesperrt', hoverTag: 'Vorschau', activeTag: 'Aktiv', orchTopo: 'Dual-Core-Routingtopologie', planner: 'PLANER', runner: 'RUNNER', inFlowDock: 'Inline-Dock', stage3d: '3D-Bühne', dockReturn: 'Zurück zum Inline-Dock unter dem Eingabefeld (F)', stageExpand: 'Vollbild-3D-Bühne & freies Drehen (F)', unmute: 'Ton einschalten', mute: 'Stummschalten', closeDock: 'Dock schließen (Esc / Enter)', auxPrev: 'Vorherige Aux-Seite', auxNext: 'Nächste Aux-Seite', pagePre: 'Seite ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Tempo'], radarVerts: ['AA', 'Term', 'Wiss.', 'SWE', 'Tempo'], },
+  tr: { detailsOpen: 'Ayrıntılar ▾', detailsClose: 'Paneli Gizle ▴', teleOff: 'Telemetri Kapalı', teleOffTitle: 'Telemetri Çevrimdışı', teleDisabledTitle: 'Telemetri Devre Dışı', teleOffSub: 'Yalnızca canlı bağlam metrikleri · Sentetik veri kapalı', badgeDisabled: 'KAPALI', badgeOffline: 'ÇEVRİMDIŞI', badgeTight: 'DAR', badgeOptimal: 'OPTİMAL', kv: 'KV ', free: 'Boş ', specBtn: 'Özellik', flipToSpec: 'MOD-01 Özellik ve Kıyaslama paneline geç', flipToTele: 'MOD-02 512K Telemetri paneline geç', metaKicker: 'YEREL MODEL ÜSTVERİSİ', metaModel: 'MODEL', metaEffort: 'DÜZEY', metaDefault: 'Varsayılan', metaId: 'ETİKET / ID', metaNote: '2026Q4 kıyaslamasında yok · Yalnızca gerçek ana makine üstverisi', ttHead: '2026Q4 Kıyaslama Ölçütleri ve Düşünme Düzeyleri', infoAria: 'Kıyaslama metrikleri ve düşünme düzeyleri açıklaması', ttLines: ['AA v5: Artificial Analysis Zeka Endeksi (0-100)', 'TermBench: Otonom terminal ve CLI sorun giderme (%)', 'HLE-D / GPQA-D: İleri bilim ve çok adımlı akıl yürütme (%)', 'SWE-Pro / AutoBench: Gerçek yazılım mühendisliği çözümü (%)', 'Düzey: Low Hızlı · Med Dengeli · High Derin · XHigh Maks'], locked: 'Kilitli', hoverTag: 'Önizleme', activeTag: 'Aktif', orchTopo: 'ÇİFT ÇEKİRDEK YÖNLENDİRME TOPOLOJİSİ', planner: 'PLANLAYICI', runner: 'YÜRÜTÜCÜ', inFlowDock: 'Satır İçi Yuva', stage3d: '3D Sahne', dockReturn: 'Giriş kutusunun altındaki yuvaya dön (F)', stageExpand: 'Tam ekran 3D sahneyi aç ve serbest döndür (F)', unmute: 'Mekanik sesi aç', mute: 'Sesi kapat', closeDock: 'Yuvayı kapat (Esc / Enter)', auxPrev: 'Önceki yardımcı sayfa', auxNext: 'Sonraki yardımcı sayfa', pagePre: 'Sayfa ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Hız'], radarVerts: ['AA', 'Term', 'Bilim', 'SWE', 'Hız'], },
     };
 
     function normalizePeriodicLang(raw) {
@@ -224,6 +58,7 @@
       if (/^es(?:$|-)/.test(s) || s === 'spanish') return 'es';
       if (/^fr(?:$|-)/.test(s) || s === 'french') return 'fr';
       if (/^de(?:$|-)/.test(s) || s === 'german') return 'de';
+      if (/^tr(?:$|-)/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
       if (/^en(?:$|-)/.test(s) || s === 'english') return 'en';
       return '';
     }
@@ -364,12 +199,15 @@
       },
     };
 
+    var DRAG_SEL = ' :is(.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-gl-canvas,.ag-pp-hit-layer,.ag-pp-right-wing,.ag-pp-bento-card)';
+    var RM_SEL = ':is(#ag-prism-periodic-picker-root,.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-right-wing,.ag-pp-hud-pill,.ag-pp-hud-reset-btn,.ag-pp-floor-shadow,.ag-pp-radar-poly,.ag-pp-radar-poly-runner,.ag-pp-radar-poly-cmp,.ag-pp-radar-fill,.ag-pp-crystal-fill,.ag-pp-bench-tooltip,.ag-pp-bento-card.is-session-switching .ag-pp-spec-body,.ag-pp-bento-card.is-session-switching .ag-pp-tele-screen,.ag-pp-bento-card.is-session-switching .ag-pp-tele-subscreen)';
+
     var PICKER_CSS = [
       /* V14 PRISM-118 Precision Hardware Desk Console · Google Official Dual-Tone Spectrum */
       '#ag-prism-periodic-picker-root{',
       'position:fixed;inset:0;z-index:2147483640;display:flex;flex-direction:column;align-items:center;justify-content:center;',
       'gap:8px;padding:10px 12px;box-sizing:border-box;overflow:hidden;isolation:isolate;contain:layout style paint;',
-      'font-family:var(--font-sans,"SF Pro Display","Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif);',
+      'font-family:"Inter","SF Pro Display","Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC",sans-serif;',
       '--pp-ambient-mul:1;',
       '--ag-pp-model-accent:#3B82F6;--ag-pp-model-secondary:#67E8F9;--ag-pp-model-grad:linear-gradient(90deg,#3B82F6 0%,#67E8F9 100%);--ag-pp-model-glow:rgba(59,130,246,0.32);',
       '--pp-elem-halo:rgba(226,232,240,0.02);--pp-elem-ring:rgba(226,232,240,0.24);',
@@ -407,28 +245,30 @@
       '}',
       '#ag-prism-periodic-picker-root[data-open="1"]{opacity:1;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"]{',
-      'position:relative;inset:auto;z-index:24;flex:0 0 auto;width:100%;height:0px;',
+      'position:relative;inset:auto;z-index:24;flex:0 0 auto;width:100%;height:0;--pp-dh:clamp(336px,38vh,392px);',
       'display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;',
       'padding:0;gap:0;overflow:hidden;border-top:1px solid var(--pp-dock-hairline);',
       'background:var(--pp-felt-bg);box-shadow:none;',
+      'will-change:height,opacity;',
       'transition:height 300ms cubic-bezier(0.22,1,0.36,1),opacity 180ms ease;',
       '}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-in-flow="0"]{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:2147483640;}',
-      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-open="1"]{height:clamp(336px,38vh,392px);max-height:calc(100vh - 176px);opacity:1;}',
-      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-dock-tier="medium"][data-open="1"]{height:clamp(368px,43vh,422px);max-height:calc(100vh - 176px);}',
-      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"][data-open="1"]{height:var(--ag-pp-short-dock-h,236px) !important;max-height:calc(100vh - 176px);}',
+      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-dock-tier="medium"]{--pp-dh:clamp(368px,43vh,422px);}',
+      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"]{--pp-dh:var(--ag-pp-short-dock-h,236px);}',
+      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-open="1"]{height:var(--pp-dh);max-height:calc(100vh - 176px);opacity:1;}',
+      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-spatial-dock{flex:0 0 auto;height:var(--pp-dh);max-height:calc(100vh - 176px);}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] .ag-pp-spatial-dock{padding:6px 10px 6px;gap:8px;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] .ag-pp-stage{min-height:0 !important;}',
-      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] .ag-pp-micro-tags,#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] .ag-pp-source-row,#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] .ag-pp-tele-subscreen,#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] .ag-pp-pulse-svg{display:none;}',
+      '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] :is(.ag-pp-micro-tags,.ag-pp-source-row,.ag-pp-tele-subscreen,.ag-pp-pulse-svg){display:none;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] .ag-pp-radar-pane{grid-template-columns:68px minmax(0,1fr);gap:4px;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-short-viewport="1"] .ag-pp-radar-svg{width:66px;height:66px;}',
-      '@media (max-height:560px){#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-open="1"]{height:clamp(184px,45vh,252px) !important;max-height:calc(100vh - 176px);}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-spatial-dock{padding:6px 10px 6px;gap:8px;}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-stage{min-height:0 !important;}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-micro-tags,#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-source-row,#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-tele-subscreen,#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-pulse-svg{display:none;}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-radar-pane{grid-template-columns:68px minmax(0,1fr);gap:4px;}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-radar-svg{width:66px;height:66px;}}',
+      '@media (max-height:560px){#ag-prism-periodic-picker-root[data-stage-mode="drawer"]{--pp-dh:clamp(184px,45vh,252px);}#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-open="1"]{height:var(--pp-dh)!important;max-height:calc(100vh - 176px);}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-spatial-dock{padding:6px 10px 6px;gap:8px;}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-stage{min-height:0 !important;}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] :is(.ag-pp-micro-tags,.ag-pp-source-row,.ag-pp-tele-subscreen,.ag-pp-pulse-svg){display:none;}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-radar-pane{grid-template-columns:68px minmax(0,1fr);gap:4px;}#ag-prism-periodic-picker-root[data-stage-mode="drawer"] .ag-pp-radar-svg{width:66px;height:66px;}}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"][data-closing="1"]{height:0px !important;opacity:0;transition:height 260ms cubic-bezier(0.32,0,0.67,0),opacity 180ms ease;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="drawer"] > .ag-pp-deskmat-stage{opacity:0;pointer-events:none;}',
-      '#ag-prism-periodic-picker-root[data-orbit-dragging="1"],#ag-prism-periodic-picker-root[data-orbit-dragging="1"] *{cursor:grabbing !important;}',
+      '#ag-prism-periodic-picker-root[data-orbit-dragging="1"],#ag-prism-periodic-picker-root[data-orbit-dragging="1"]' + DRAG_SEL + '{cursor:grabbing !important;}',
       '#ag-prism-periodic-picker-root[data-orbit-dragging="1"] .ag-pp-hit-layer .ag-pp-hit-btn{pointer-events:none !important;}',
       '#ag-prism-periodic-picker-root[data-gl-stage="1"] .ag-pp-hit-layer .ag-pp-hit-btn{pointer-events:none !important;}',
-      '#ag-prism-periodic-picker-root[data-effort-dragging="1"],#ag-prism-periodic-picker-root[data-effort-dragging="1"] *{cursor:ew-resize !important;}',
+      '#ag-prism-periodic-picker-root[data-effort-dragging="1"],#ag-prism-periodic-picker-root[data-effort-dragging="1"]' + DRAG_SEL + '{cursor:ew-resize !important;}',
       /* Warm Dark Bronze-Titanium CNC + Champagne Chamfer */
       '#ag-prism-periodic-picker-root[data-kit="warm-dark"]{',
       '--pp-spatial-scrim:radial-gradient(ellipse 74% 64% at 50% 44%,rgba(28,22,18,0.89) 0%,rgba(16,12,10,0.955) 54%,rgba(8,6,5,0.985) 100%);',
@@ -513,6 +353,7 @@
       '--pp-orch-box-bd:rgba(203,213,225,0.32);--pp-orch-box-bg:rgba(226,232,240,0.06);',
       '--pp-orch-run-bd:rgba(148,163,184,0.28);--pp-orch-run-bg:rgba(148,163,184,0.05);',
       '}',
+      'html[data-ag-prism-wallpaper="on"][data-ag-wp-tint="1"] #ag-prism-periodic-picker-root{--pp-rim-core:rgba(255,255,255,0.96);--pp-rim-ice:rgba(var(--ag-wp-prism-1-rgb),.54);--pp-rim-violet:rgba(var(--ag-wp-prism-2-rgb),.24);}',
       '#ag-prism-periodic-picker-root[data-kit="crystal-light"][data-mono="1"],#ag-prism-periodic-picker-root[data-kit="alabaster-light"][data-mono="1"]{',
       '--pp-orch-bus:#334155;--pp-orch-ret:#64748B;--pp-orch-node:#FFFFFF;',
       '--pp-orch-box-bd:rgba(51,65,85,0.26);--pp-orch-box-bg:rgba(51,65,85,0.05);',
@@ -543,7 +384,7 @@
       '.ag-pp-stage{transition-delay:40ms;}',
       '.ag-pp-right-wing{transition-delay:80ms;}',
       '#ag-prism-periodic-picker-root[data-open="1"] .ag-pp-bento-grid,#ag-prism-periodic-picker-root[data-open="1"] .ag-pp-stage,#ag-prism-periodic-picker-root[data-open="1"] .ag-pp-right-wing{',
-      'opacity:1;transform:translate3d(0,0,0);',
+      'opacity:1;transform:none;',
       '}',
       '.ag-pp-bento-grid{position:relative;z-index:4;flex:0 0 clamp(284px,24.8%,338px);width:clamp(284px,24.8%,338px);height:100%;min-width:0;display:flex;flex-direction:column;contain:layout style;}',
       '.ag-pp-flip-inner{position:relative;width:100%;height:100%;display:flex;flex-direction:column;}',
@@ -569,14 +410,14 @@
       'opacity:var(--ag-pp-right-rim-alpha,0);',
       '}',
       /* Gentle 160ms Session-Switch Content Cross-Fade */
-      '@keyframes ag-pp-session-fade{0%{opacity:0.36;transform:translate3d(0,3px,0);}100%{opacity:1;transform:translate3d(0,0,0);}}',
+      '@keyframes ag-pp-session-fade{0%{opacity:0.36;transform:translate3d(0,3px,0);}100%{opacity:1;transform:none;}}',
       '.ag-pp-bento-card.is-session-switching .ag-pp-spec-body,.ag-pp-bento-card.is-session-switching .ag-pp-tele-screen,.ag-pp-bento-card.is-session-switching .ag-pp-tele-subscreen{animation:ag-pp-session-fade 160ms cubic-bezier(0.22,1,0.36,1) both;}',
       '.ag-pp-cnc-header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 3px;height:13px;flex:0 0 auto;}',
-      '.ag-pp-cnc-label{font-family:var(--ag-cs-mono-stack,"JetBrains Mono","SF Mono",Consolas,monospace);font-size:9px;font-weight:720;letter-spacing:0.10em;text-transform:uppercase;color:var(--pp-cnc-engraving);line-height:1;white-space:nowrap;}',
+      '.ag-pp-cnc-label{font-family:"JetBrains Mono","SF Mono",Consolas,monospace;font-size:8.5px;font-weight:720;letter-spacing:0.10em;text-transform:uppercase;color:var(--pp-cnc-engraving);line-height:1;white-space:nowrap;}',
       '.ag-pp-card-flip-btn{',
       'display:inline-flex;align-items:center;gap:3px;height:16px;padding:0 5px;border-radius:4px;',
       'border:1px solid var(--pp-bento-pill-border);background:var(--pp-bento-pill-bg);color:var(--pp-bento-dim);',
-      'font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:700;cursor:pointer;line-height:1;',
+      'font-family:"JetBrains Mono",Consolas,monospace;font-size:8.5px;font-weight:700;cursor:pointer;line-height:1;',
       'transition:background 120ms ease,color 120ms ease,border-color 120ms ease;',
       '}',
       '.ag-pp-card-flip-btn:hover{background:var(--pp-bento-pill-active);color:var(--pp-bento-fg);border-color:var(--ag-pp-spec-accent,var(--ag-pp-model-accent));}',
@@ -586,27 +427,27 @@
       '.ag-pp-spec-body{display:flex;flex-direction:column;gap:4.5px;min-width:0;flex:1 1 auto;min-height:0;overflow:hidden;}',
       '.ag-pp-spec-main{display:flex;flex-direction:column;gap:3px;min-width:0;flex:0 0 auto;}',
       '.ag-pp-spec-kicker-row{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;}',
-      '.ag-pp-family-badge{display:inline-flex;align-items:center;gap:4.5px;height:17px;padding:0 6px;border-radius:4px;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:760;letter-spacing:0.05em;text-transform:uppercase;white-space:nowrap;background:var(--pp-bento-pill-bg);border:1px solid var(--ag-pp-spec-accent,var(--ag-pp-model-accent));color:var(--pp-bento-fg);}',
+      '.ag-pp-family-badge{display:inline-flex;align-items:center;gap:4.5px;height:17px;padding:0 6px;border-radius:4px;font-family:"JetBrains Mono",Consolas,monospace;font-size:9px;font-weight:760;letter-spacing:0.05em;text-transform:uppercase;white-space:nowrap;background:var(--pp-bento-pill-bg);border:1px solid var(--ag-pp-spec-accent,var(--ag-pp-model-accent));color:var(--pp-bento-fg);}',
       '.ag-pp-family-dot{width:5px;height:5px;border-radius:50%;background:var(--ag-pp-spec-accent,var(--ag-pp-model-accent));}',
-      '.ag-pp-state-tag{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:700;color:var(--pp-bento-dim);letter-spacing:0.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
-      '.ag-pp-spec-title{margin:0;font-size:15px;font-weight:800;line-height:1.1;letter-spacing:-0.02em;color:var(--pp-bento-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.ag-pp-state-tag{font-family:"JetBrains Mono",Consolas,monospace;font-size:8.8px;font-weight:700;color:var(--pp-bento-dim);letter-spacing:0.04em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.ag-pp-spec-title{margin:0;font-size:15.5px;font-weight:800;line-height:1.1;letter-spacing:-0.02em;color:var(--pp-bento-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
       '.ag-pp-micro-tags{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;overflow:hidden;}',
-      '.ag-pp-micro-tag{display:inline-flex;align-items:center;height:15px;padding:0 5px;border-radius:3.5px;border:1px solid var(--pp-bento-pill-border);background:var(--pp-bento-pill-bg);font-size:10px;font-weight:660;color:var(--pp-bento-sub);white-space:nowrap;line-height:1;}',
+      '.ag-pp-micro-tag{display:inline-flex;align-items:center;height:15px;padding:0 5px;border-radius:3.5px;border:1px solid var(--pp-bento-pill-border);background:var(--pp-bento-pill-bg);font-size:9px;font-weight:660;color:var(--pp-bento-sub);white-space:nowrap;line-height:1;}',
       '.ag-pp-spec-tagline{display:none;}',
       '.ag-pp-radar-pane{flex:1 1 auto;min-height:0;overflow:hidden;display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px;align-items:center;}',
       '.ag-pp-meta-pane{display:none;flex:1 1 auto;min-height:0;overflow:hidden;flex-direction:column;justify-content:center;gap:6px;padding:8px 10px;}',
       '.ag-pp-spec-card[data-known-benchmark="0"] .ag-pp-radar-pane,.ag-pp-spec-card[data-known-benchmark="0"] .ag-pp-source-row{display:none !important;}',
       '.ag-pp-spec-card[data-known-benchmark="0"] .ag-pp-meta-pane{display:flex;}',
-      '.ag-pp-meta-kicker{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:740;letter-spacing:0.06em;text-transform:uppercase;color:var(--pp-bento-dim);}',
+      '.ag-pp-meta-kicker{font-family:"JetBrains Mono",Consolas,monospace;font-size:8.5px;font-weight:740;letter-spacing:0.06em;text-transform:uppercase;color:var(--pp-bento-dim);}',
       '.ag-pp-meta-grid{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:baseline;font-size:10px;}',
-      '.ag-pp-meta-key{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;color:var(--pp-bento-dim);white-space:nowrap;}',
-      '.ag-pp-meta-val{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:720;color:var(--pp-bento-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
-      '.ag-pp-meta-note{font-size:10px;line-height:1.35;color:var(--pp-bento-sub);}',
+      '.ag-pp-meta-key{font-family:"JetBrains Mono",Consolas,monospace;font-size:9px;color:var(--pp-bento-dim);white-space:nowrap;}',
+      '.ag-pp-meta-val{font-family:"JetBrains Mono",Consolas,monospace;font-size:9.8px;font-weight:720;color:var(--pp-bento-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.ag-pp-meta-note{font-size:9.5px;line-height:1.35;color:var(--pp-bento-sub);}',
       '.ag-pp-radar-col{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5px;min-width:0;}',
       '.ag-pp-radar-svg{width:88px;height:88px;display:block;overflow:visible;}',
-      '.ag-pp-radar-vtx-lbl{font-size:9px;font-weight:720;fill:var(--pp-bento-sub);letter-spacing:0.01em;}',
+      '.ag-pp-radar-vtx-lbl{font-size:8.8px;font-weight:720;fill:var(--pp-bento-sub);letter-spacing:0.01em;}',
       '.ag-pp-radar-poly,.ag-pp-radar-poly-runner,.ag-pp-radar-poly-cmp{transition:opacity 120ms ease;}',
-      '.ag-pp-radar-legend{display:none;align-items:center;justify-content:center;gap:6px;font-size:10px;font-weight:680;color:var(--pp-bento-dim);line-height:1;}',
+      '.ag-pp-radar-legend{display:none;align-items:center;justify-content:center;gap:6px;font-size:8.2px;font-weight:680;color:var(--pp-bento-dim);line-height:1;}',
       '.ag-pp-radar-legend[data-show="1"]{display:flex;}',
       '.ag-pp-radar-leg-item{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;}',
       '.ag-pp-radar-leg-swatch{width:7px;height:2px;border-radius:1px;background:var(--ag-pp-spec-accent,var(--ag-pp-model-accent));}',
@@ -614,21 +455,21 @@
       '.ag-pp-radar-bars{display:flex;flex-direction:column;gap:3.2px;min-width:0;}',
       '.ag-pp-radar-row{display:grid;grid-template-columns:54px minmax(0,1fr) 48px;align-items:center;gap:4px;font-size:10px;line-height:1.1;}',
       '.ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-row{grid-template-columns:54px minmax(0,1fr) 68px;}',
-      '.ag-pp-radar-lbl{color:var(--pp-bento-sub);font-weight:680;font-size:10px;letter-spacing:-0.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.ag-pp-radar-lbl{color:var(--pp-bento-sub);font-weight:680;font-size:9.4px;letter-spacing:-0.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
       '.ag-pp-radar-track{height:4.5px;border-radius:2px;background:var(--pp-bento-track);overflow:hidden;position:relative;}',
       '.ag-pp-radar-track::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;background:linear-gradient(90deg,transparent calc(50% - 0.5px),rgba(255,255,255,0.24) calc(50% - 0.5px),rgba(255,255,255,0.24) calc(50% + 0.5px),transparent calc(50% + 0.5px),transparent calc(75% - 0.5px),rgba(255,255,255,0.24) calc(75% - 0.5px),rgba(255,255,255,0.24) calc(75% + 0.5px),transparent calc(75% + 0.5px));}',
       '#ag-prism-periodic-picker-root[data-theme="light"] .ag-pp-radar-track::after{background:linear-gradient(90deg,transparent calc(50% - 0.5px),rgba(15,23,42,0.18) calc(50% - 0.5px),rgba(15,23,42,0.18) calc(50% + 0.5px),transparent calc(50% + 0.5px),transparent calc(75% - 0.5px),rgba(15,23,42,0.18) calc(75% - 0.5px),rgba(15,23,42,0.18) calc(75% + 0.5px),transparent calc(75% + 0.5px));}',
       '.ag-pp-radar-fill{height:100%;border-radius:2px;background:var(--ag-pp-spec-grad,var(--ag-pp-spec-accent,var(--ag-pp-model-accent)));}',
       '.ag-pp-radar-val-wrap{display:inline-flex;align-items:baseline;justify-content:flex-end;gap:2.5px;min-width:0;}',
-      '.ag-pp-radar-val{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-weight:760;color:var(--pp-bento-fg);text-align:right;font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap;}',
-      '.ag-pp-delta-tag{display:none;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:8px;font-weight:760;white-space:nowrap;}',
+      '.ag-pp-radar-val{font-family:"JetBrains Mono",Consolas,monospace;font-weight:760;color:var(--pp-bento-fg);text-align:right;font-size:9.8px;font-variant-numeric:tabular-nums;white-space:nowrap;}',
+      '.ag-pp-delta-tag{display:none;font-family:"JetBrains Mono",Consolas,monospace;font-size:7.8px;font-weight:760;white-space:nowrap;}',
       '.ag-pp-delta-tag[data-dir="up"]{display:inline;color:#93C5FD;}',
       '.ag-pp-delta-tag[data-dir="down"]{display:inline;color:#F0A07A;}',
       '#ag-prism-periodic-picker-root[data-theme="light"] .ag-pp-delta-tag[data-dir="up"]{color:#1D4ED8;}',
       '#ag-prism-periodic-picker-root[data-theme="light"] .ag-pp-delta-tag[data-dir="down"]{color:#B45309;}',
       '.ag-pp-radar-scale-row{display:grid;grid-template-columns:54px minmax(0,1fr) 48px;align-items:center;gap:4px;margin-top:1px;}',
       '.ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-scale-row{grid-template-columns:54px minmax(0,1fr) 68px;}',
-      '.ag-pp-radar-scale-ticks{position:relative;height:9px;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:8px;color:var(--pp-bento-dim);line-height:1;}',
+      '.ag-pp-radar-scale-ticks{position:relative;height:9px;font-family:"JetBrains Mono",Consolas,monospace;font-size:7.3px;color:var(--pp-bento-dim);line-height:1;}',
       '.ag-pp-radar-scale-ticks span{position:absolute;top:0;white-space:nowrap;}',
       '.ag-pp-radar-scale-ticks span[data-tick="0"]{left:0;}',
       '.ag-pp-radar-scale-ticks span[data-tick="50"]{left:50%;transform:translateX(-50%);}',
@@ -640,26 +481,26 @@
       '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-radar-row,#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-radar-scale-row{grid-template-columns:53px minmax(0,1fr) 46px;gap:3px;}',
       '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-pane{grid-template-columns:70px minmax(0,1fr);gap:3.5px;}',
       '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-svg{width:70px;height:70px;}',
-      '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-lbl{font-size:9px;}',
+      '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-lbl{font-size:8.8px;}',
       '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-row,#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-scale-row{grid-template-columns:50px minmax(0,1fr) 64px;gap:3px;}',
       '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-spec-card[data-comparing="1"] .ag-pp-radar-scale-ticks span[data-tick="50"]{display:none;}',
-      '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-bench-source{font-size:8px;letter-spacing:-0.015em;}',
-      '#ag-prism-periodic-picker-root[data-spec-compact="1"][data-source-short="0"] .ag-pp-bench-source{font-size:8px;letter-spacing:-0.025em;}',
+      '#ag-prism-periodic-picker-root[data-spec-compact="1"] .ag-pp-bench-source{font-size:7.6px;letter-spacing:-0.015em;}',
+      '#ag-prism-periodic-picker-root[data-spec-compact="1"][data-source-short="0"] .ag-pp-bench-source{font-size:7.3px;letter-spacing:-0.025em;}',
       '.ag-pp-effort-strip{display:flex;flex-direction:column;gap:3.5px;flex:0 0 auto;position:relative;}',
       '.ag-pp-effort-row-top{display:flex;align-items:center;gap:6px;min-width:0;}',
       '.ag-pp-bento-efforts{flex:1 1 auto;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;padding:2px;border-radius:6px;background:var(--pp-btn-well-bg);border:1px solid var(--pp-screen-border);box-shadow:inset 0 1.5px 4px rgba(0,0,0,0.45);}',
-      '.ag-pp-bento-eff-btn{position:relative;overflow:hidden;height:22px;padding:0 5px 1.5px;border-radius:4px;border:1px solid transparent;background:transparent;color:var(--pp-bento-sub);font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:720;cursor:pointer;line-height:1;white-space:nowrap;transition:background 130ms ease,color 130ms ease,border-color 130ms ease,box-shadow 130ms ease;}',
+      '.ag-pp-bento-eff-btn{position:relative;overflow:hidden;height:22px;padding:0 5px 1.5px;border-radius:4px;border:1px solid transparent;background:transparent;color:var(--pp-bento-sub);font-family:"JetBrains Mono",inherit;font-size:10px;font-weight:720;cursor:pointer;line-height:1;white-space:nowrap;transition:background 130ms ease,color 130ms ease,border-color 130ms ease,box-shadow 130ms ease;}',
       '.ag-pp-bento-eff-btn:hover{color:var(--pp-bento-fg);background:var(--pp-bento-pill-bg);}',
       '.ag-pp-bento-eff-btn[data-active="1"]{background:var(--pp-seg-active-bg);color:var(--pp-seg-active-fg);border-color:var(--pp-seg-active-border);box-shadow:var(--pp-seg-active-shadow);}',
       '.ag-pp-bento-eff-btn[data-active="1"]::after{content:"";position:absolute;left:8px;right:8px;bottom:1.5px;height:2px;border-radius:1px;background:var(--ag-pp-spec-accent,var(--ag-pp-model-accent));background-image:var(--ag-pp-spec-grad,none);box-shadow:0 0 6px var(--ag-pp-spec-glow,var(--ag-pp-model-glow));transition:background 150ms ease,box-shadow 150ms ease;}',
       '#ag-prism-periodic-picker-root[data-theme="light"] .ag-pp-bento-eff-btn[data-active="1"]::after{box-shadow:0 0 3px var(--ag-pp-spec-glow,var(--ag-pp-model-glow));}',
       '.ag-pp-bento-eff-note{display:none;}',
-      '.ag-pp-bento-efforts .ag-pp-bento-eff-note{display:flex;align-items:center;justify-content:center;height:22px;padding:0 8px;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:700;color:var(--pp-bento-dim);letter-spacing:0.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.ag-pp-bento-efforts .ag-pp-bento-eff-note{display:flex;align-items:center;justify-content:center;height:22px;padding:0 8px;font-family:"JetBrains Mono",Consolas,monospace;font-size:9.5px;font-weight:700;color:var(--pp-bento-dim);letter-spacing:0.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
       '.ag-pp-source-row{display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;position:relative;}',
-      '.ag-pp-bench-source{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:620;color:var(--pp-bento-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;}',
-      '.ag-pp-info-trigger{position:relative;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;border:1px solid var(--pp-bento-pill-border);background:var(--pp-bento-pill-bg);color:var(--pp-bento-dim);font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:9px;font-weight:780;cursor:help;line-height:1;padding:0;}',
+      '.ag-pp-bench-source{font-family:"JetBrains Mono",Consolas,monospace;font-size:8.2px;font-weight:620;color:var(--pp-bento-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;}',
+      '.ag-pp-info-trigger{position:relative;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;border:1px solid var(--pp-bento-pill-border);background:var(--pp-bento-pill-bg);color:var(--pp-bento-dim);font-family:"JetBrains Mono",monospace;font-size:8.5px;font-weight:780;cursor:help;line-height:1;padding:0;}',
       '.ag-pp-info-trigger:hover,.ag-pp-info-trigger:focus-visible{color:var(--pp-bento-fg);border-color:var(--ag-pp-spec-accent,var(--ag-pp-model-accent));}',
-      '.ag-pp-bench-tooltip{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:24;padding:8px 9px;border-radius:7px;background:var(--pp-tooltip-bg);border:1px solid var(--pp-tooltip-border);color:var(--pp-bento-fg);box-shadow:0 10px 26px rgba(0,0,0,0.48);font-size:10px;line-height:1.42;opacity:0;visibility:hidden;transform:translateY(4px);pointer-events:none;transition:opacity 140ms ease,transform 140ms ease,visibility 140ms ease;}',
+      '.ag-pp-bench-tooltip{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:24;padding:8px 9px;border-radius:7px;background:var(--pp-tooltip-bg);border:1px solid var(--pp-tooltip-border);color:var(--pp-bento-fg);box-shadow:0 10px 26px rgba(0,0,0,0.48);font-size:9.5px;line-height:1.42;opacity:0;visibility:hidden;transform:translateY(4px);pointer-events:none;transition:opacity 140ms ease,transform 140ms ease,visibility 140ms ease;}',
       '.ag-pp-source-row:hover .ag-pp-bench-tooltip,.ag-pp-source-row:focus-within .ag-pp-bench-tooltip{opacity:1;visibility:visible;transform:translateY(0);}',
       '.ag-pp-tt-head{font-weight:780;margin-bottom:4px;color:var(--pp-bento-fg);letter-spacing:0.02em;}',
       '.ag-pp-tt-line{color:var(--pp-bento-sub);margin:1.5px 0;}',
@@ -667,7 +508,7 @@
       /* MOD-02 // TELEMETRY Machined Circular Controls + 512K Screen + Offline Placeholder + Aux Pager */
       '.ag-pp-machined-ctrls{display:flex;align-items:center;justify-content:space-evenly;gap:8px;padding:1px 4px 2px;flex:0 0 auto;}',
       '.ag-pp-machined-well{display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:3px;border-radius:50%;box-sizing:border-box;background:var(--pp-btn-well-bg);box-shadow:inset 0 2px 4px rgba(0,0,0,0.68),0 1px 0 rgba(255,255,255,0.14);}',
-      '.ag-pp-machined-btn{display:inline-flex;align-items:center;justify-content:center;gap:2px;width:28px;height:28px;padding:0;border-radius:50%;border:1px solid var(--pp-cnc-border);background:var(--pp-btn-metal);color:var(--pp-btn-metal-fg);box-shadow:inset 0 1px 0 var(--pp-cnc-chamfer-top),inset 0 -1px 2px rgba(0,0,0,0.35),0 2px 4px rgba(0,0,0,0.38);font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:12px;font-weight:800;cursor:pointer;line-height:1;transition:transform 90ms ease,background 130ms ease,border-color 140ms ease;}',
+      '.ag-pp-machined-btn{display:inline-flex;align-items:center;justify-content:center;gap:2px;width:28px;height:28px;padding:0;border-radius:50%;border:1px solid var(--pp-cnc-border);background:var(--pp-btn-metal);color:var(--pp-btn-metal-fg);box-shadow:inset 0 1px 0 var(--pp-cnc-chamfer-top),inset 0 -1px 2px rgba(0,0,0,0.35),0 2px 4px rgba(0,0,0,0.38);font-family:"JetBrains Mono",Consolas,monospace;font-size:11.5px;font-weight:800;cursor:pointer;line-height:1;transition:transform 90ms ease,background 130ms ease,border-color 140ms ease;}',
       '.ag-pp-machined-btn:hover{background:var(--pp-btn-metal-hover);border-color:var(--ag-pp-model-accent);}',
       '.ag-pp-machined-btn:active{transform:translateY(1px) scale(0.94);}',
       '.ag-pp-machined-btn svg{width:13px;height:13px;display:block;flex:0 0 auto;}',
@@ -678,14 +519,14 @@
       '.ag-pp-stage-btn-lbl{display:none;}',
       '.ag-pp-tele-screen{flex:1.28 1 0;min-height:0;overflow:hidden;justify-content:space-between;gap:2px;padding:5px 7.5px;}',
       '.ag-pp-tele-top-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px;}',
-      '.ag-pp-tele-hero-512k{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:22px;font-weight:800;line-height:1;letter-spacing:-0.03em;color:var(--pp-bento-fg);}',
-      '.ag-pp-tele-health{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:760;padding:1.5px 5px;border-radius:3.5px;background:var(--pp-bento-pill-bg);border:1px solid var(--pp-bento-pill-border);color:var(--pp-bento-sub);white-space:nowrap;}',
+      '.ag-pp-tele-hero-512k{font-family:"JetBrains Mono",Consolas,monospace;font-size:20px;font-weight:800;line-height:1;letter-spacing:-0.03em;color:var(--pp-bento-fg);}',
+      '.ag-pp-tele-health{font-family:"JetBrains Mono",Consolas,monospace;font-size:8.2px;font-weight:760;padding:1.5px 5px;border-radius:3.5px;background:var(--pp-bento-pill-bg);border:1px solid var(--pp-bento-pill-border);color:var(--pp-bento-sub);white-space:nowrap;}',
       '.ag-pp-tele-health[data-level="warn"]{color:#E5A856;border-color:rgba(229,168,86,0.44);}',
       '.ag-pp-tele-health[data-level="offline"]{color:var(--pp-bento-dim);border-color:var(--pp-bento-pill-border);}',
       '#ag-prism-periodic-picker-root[data-theme="light"] .ag-pp-tele-health[data-level="warn"]{color:#B45309;border-color:rgba(180,83,9,0.36);}',
       '.ag-pp-tele-offline-box{display:none;flex:1 1 auto;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;padding:6px 4px;}',
-      '.ag-pp-tele-offline-title{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:760;color:var(--pp-bento-sub);letter-spacing:0.03em;}',
-      '.ag-pp-tele-offline-sub{font-size:10px;line-height:1.3;color:var(--pp-bento-dim);}',
+      '.ag-pp-tele-offline-title{font-family:"JetBrains Mono",Consolas,monospace;font-size:10px;font-weight:760;color:var(--pp-bento-sub);letter-spacing:0.03em;}',
+      '.ag-pp-tele-offline-sub{font-size:8.6px;line-height:1.3;color:var(--pp-bento-dim);}',
       '.ag-pp-tele-screen[data-telemetry-available="0"] .ag-pp-tele-sub-row,',
       '.ag-pp-tele-screen[data-telemetry-available="0"] .ag-pp-crystal-bar,',
       '.ag-pp-tele-screen[data-telemetry-available="0"] .ag-pp-tele-ticks,',
@@ -694,21 +535,21 @@
       '.ag-pp-tele-screen[data-telemetry-available="0"] .ag-pp-tele-offline-box{display:flex;}',
       '.ag-pp-tele-screen[data-has-pulse="0"] .ag-pp-pulse-svg{display:none !important;}',
       '.ag-pp-compact-tele-wrap[data-telemetry-available="0"] .ag-pp-compact-tele-bar{display:none !important;}',
-      '.ag-pp-tele-sub-row{display:flex;align-items:center;justify-content:space-between;gap:4px;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;color:var(--pp-bento-sub);}',
+      '.ag-pp-tele-sub-row{display:flex;align-items:center;justify-content:space-between;gap:4px;font-family:"JetBrains Mono",Consolas,monospace;font-size:9.6px;color:var(--pp-bento-sub);}',
       '.ag-pp-tele-big-num{font-weight:760;color:var(--pp-bento-fg);font-variant-numeric:tabular-nums;}',
-      '.ag-pp-tele-cap-lbl{font-size:10px;color:var(--pp-bento-dim);}',
+      '.ag-pp-tele-cap-lbl{font-size:8.8px;color:var(--pp-bento-dim);}',
       '.ag-pp-crystal-bar{position:relative;height:5px;border-radius:2px;background:var(--pp-bento-track);overflow:hidden;flex:0 0 auto;}',
       '.ag-pp-crystal-fill{height:100%;border-radius:2px;background:var(--ag-pp-model-grad,var(--ag-pp-model-accent));transition:width 240ms cubic-bezier(0.22,1,0.36,1);}',
-      '.ag-pp-tele-ticks{display:flex;justify-content:space-between;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:8px;color:var(--pp-bento-dim);line-height:1;}',
+      '.ag-pp-tele-ticks{display:flex;justify-content:space-between;font-family:"JetBrains Mono",Consolas,monospace;font-size:7.6px;color:var(--pp-bento-dim);line-height:1;}',
       '.ag-pp-pulse-svg{width:100%;height:26px;display:block;overflow:visible;flex:0 1 auto;}',
-      '.ag-pp-tele-metrics{display:flex;align-items:center;justify-content:space-between;gap:6px;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;color:var(--pp-bento-sub);line-height:1.15;}',
+      '.ag-pp-tele-metrics{display:flex;align-items:center;justify-content:space-between;gap:6px;font-family:"JetBrains Mono",Consolas,monospace;font-size:9.2px;color:var(--pp-bento-sub);line-height:1.15;}',
       '.ag-pp-tele-kv strong{color:var(--pp-bento-fg);font-weight:760;font-variant-numeric:tabular-nums;}',
       '.ag-pp-tele-subscreen{flex:0.78 1 0;min-height:0;overflow:hidden;justify-content:space-between;gap:2px;padding:4.5px 7.5px;}',
       '.ag-pp-solo-view{display:flex;flex-direction:column;justify-content:space-between;height:100%;gap:2px;}',
       '.ag-pp-orch-view{display:none;flex-direction:column;justify-content:space-between;height:100%;gap:2px;}',
       '#ag-prism-periodic-picker-root[data-orch-latched="1"] .ag-pp-solo-view{display:none;}',
       '#ag-prism-periodic-picker-root[data-orch-latched="1"] .ag-pp-orch-view{display:flex;}',
-      '.ag-pp-sub-title{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:720;color:var(--pp-bento-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;}',
+      '.ag-pp-sub-title{font-family:"JetBrains Mono",Consolas,monospace;font-size:9px;font-weight:720;color:var(--pp-bento-sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;}',
       '.ag-pp-acoustics-svg{width:100%;height:24px;display:block;}',
       '.ag-pp-pinhole-row{display:flex;align-items:center;justify-content:center;gap:5px;}',
       '.ag-pp-pinhole-dot{width:4px;height:4px;border-radius:50%;background:var(--pp-bento-track);transition:background 160ms ease,box-shadow 160ms ease;}',
@@ -717,30 +558,30 @@
       '.ag-pp-topo-nodes{display:flex;align-items:center;justify-content:space-between;gap:4px;}',
       '.ag-pp-topo-box{flex:1 1 0;min-width:0;padding:4px 5px;border-radius:4.5px;border:1px solid var(--pp-orch-box-bd);background:var(--pp-orch-box-bg);text-align:center;}',
       '.ag-pp-topo-box.is-runner{border-color:var(--pp-orch-run-bd);background:var(--pp-orch-run-bg);}',
-      '.ag-pp-topo-role{display:block;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:8px;font-weight:720;letter-spacing:0.06em;color:var(--pp-bento-dim);text-transform:uppercase;}',
-      '.ag-pp-topo-val{display:block;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:800;color:var(--pp-bento-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
-      '.ag-pp-topo-arrow{flex:0 0 auto;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:11px;font-weight:800;color:var(--pp-orch-bus);}',
+      '.ag-pp-topo-role{display:block;font-family:"JetBrains Mono",Consolas,monospace;font-size:7.5px;font-weight:720;letter-spacing:0.06em;color:var(--pp-bento-dim);text-transform:uppercase;}',
+      '.ag-pp-topo-val{display:block;font-family:"JetBrains Mono",Consolas,monospace;font-size:9.5px;font-weight:800;color:var(--pp-bento-fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+      '.ag-pp-topo-arrow{flex:0 0 auto;font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:800;color:var(--pp-orch-bus);}',
       /* Aux Pad Pagination Strip (Hidden with zero footprint when auxPageCount <= 1) */
       '.ag-pp-aux-pager{display:none;align-items:center;justify-content:space-between;gap:6px;flex:0 0 auto;height:22px;padding:0 6px;border-radius:6px;background:var(--pp-screen-bg);border:1px solid var(--pp-screen-border);box-shadow:var(--pp-screen-inset);}',
       '.ag-pp-aux-pager[data-show="1"]{display:flex;}',
-      '.ag-pp-aux-page-btn{display:inline-flex;align-items:center;justify-content:center;width:18px;height:16px;padding:0;border-radius:4px;border:1px solid var(--pp-bento-pill-border);background:var(--pp-bento-pill-bg);color:var(--pp-bento-sub);font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:760;line-height:1;cursor:pointer;transition:background 120ms ease,color 120ms ease,border-color 120ms ease;}',
+      '.ag-pp-aux-page-btn{display:inline-flex;align-items:center;justify-content:center;width:18px;height:16px;padding:0;border-radius:4px;border:1px solid var(--pp-bento-pill-border);background:var(--pp-bento-pill-bg);color:var(--pp-bento-sub);font-family:"JetBrains Mono",Consolas,monospace;font-size:10px;font-weight:760;line-height:1;cursor:pointer;transition:background 120ms ease,color 120ms ease,border-color 120ms ease;}',
       '.ag-pp-aux-page-btn:hover{background:var(--pp-bento-pill-active);color:var(--pp-bento-fg);border-color:var(--ag-pp-model-accent);}',
       '.ag-pp-aux-page-mid{display:inline-flex;align-items:center;gap:5px;min-width:0;}',
       '.ag-pp-aux-page-dots{display:inline-flex;align-items:center;gap:4px;}',
       '.ag-pp-aux-page-dot{width:6px;height:6px;padding:0;border:0;border-radius:999px;background:var(--pp-bento-track);cursor:pointer;transition:width 150ms ease,background 150ms ease,box-shadow 150ms ease;}',
       '.ag-pp-aux-page-dot[data-active="1"]{width:14px;background:var(--ag-pp-model-grad,var(--ag-pp-model-accent));box-shadow:0 0 6px var(--ag-pp-model-glow);}',
-      '.ag-pp-aux-page-txt{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:720;color:var(--pp-bento-dim);font-variant-numeric:tabular-nums;}',
+      '.ag-pp-aux-page-txt{font-family:"JetBrains Mono",Consolas,monospace;font-size:8.5px;font-weight:720;color:var(--pp-bento-dim);font-variant-numeric:tabular-nums;}',
       /* Medium (960-1180px) & Narrow (<960px) Sleek 38px CNC Top Hardware Bar */
-      '.ag-pp-compact-bar{display:none;align-items:center;justify-content:space-between;gap:8px;height:38px;padding:0 8px 0 11px;border-radius:8px;background:var(--pp-cnc-shell);border:1px solid var(--pp-cnc-border);color:var(--pp-bento-fg);box-shadow:inset 0 1px 0 var(--pp-cnc-chamfer-top),0 4px 12px rgba(0,0,0,0.28);font-size:12px;flex:0 0 auto;user-select:none;box-sizing:border-box;}',
+      '.ag-pp-compact-bar{display:none;align-items:center;justify-content:space-between;gap:8px;height:38px;padding:0 8px 0 11px;border-radius:8px;background:var(--pp-cnc-shell);border:1px solid var(--pp-cnc-border);color:var(--pp-bento-fg);box-shadow:inset 0 1px 0 var(--pp-cnc-chamfer-top),0 4px 12px rgba(0,0,0,0.28);font-size:11.5px;flex:0 0 auto;user-select:none;box-sizing:border-box;}',
       '.ag-pp-compact-left{display:inline-flex;align-items:center;gap:7px;min-width:0;overflow:hidden;cursor:pointer;}',
-      '.ag-pp-compact-hw-badge{display:none;align-items:center;font-family:var(--ag-cs-mono-stack,"JetBrains Mono","SF Mono",Consolas,monospace);font-size:10px;font-weight:740;letter-spacing:0.09em;text-transform:uppercase;color:var(--pp-cnc-engraving);white-space:nowrap;}',
-      '.ag-pp-compact-model-pill{display:none;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:4.5px;background:var(--pp-screen-bg);border:1px solid var(--pp-screen-border);box-shadow:var(--pp-screen-inset);font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:740;color:var(--pp-bento-fg);white-space:nowrap;}',
+      '.ag-pp-compact-hw-badge{display:none;align-items:center;font-family:"JetBrains Mono","SF Mono",Consolas,monospace;font-size:9px;font-weight:740;letter-spacing:0.09em;text-transform:uppercase;color:var(--pp-cnc-engraving);white-space:nowrap;}',
+      '.ag-pp-compact-model-pill{display:none;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:4.5px;background:var(--pp-screen-bg);border:1px solid var(--pp-screen-border);box-shadow:var(--pp-screen-inset);font-family:"JetBrains Mono",Consolas,monospace;font-size:9.5px;font-weight:740;color:var(--pp-bento-fg);white-space:nowrap;}',
       '.ag-pp-compact-pill-dot{width:5px;height:5px;border-radius:50%;background:var(--ag-pp-model-accent);box-shadow:0 0 5px var(--ag-pp-model-glow);flex:0 0 auto;}',
       '.ag-pp-compact-title{font-weight:780;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
-      '.ag-pp-compact-metrics{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:11px;color:var(--pp-bento-sub);white-space:nowrap;}',
+      '.ag-pp-compact-metrics{font-family:"JetBrains Mono",Consolas,monospace;font-size:10.5px;color:var(--pp-bento-sub);white-space:nowrap;}',
       '.ag-pp-compact-right{display:inline-flex;align-items:center;gap:7px;flex:0 0 auto;}',
       '.ag-pp-compact-tele-wrap{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 7px;border-radius:5px;background:var(--pp-screen-bg);border:1px solid var(--pp-screen-border);box-shadow:var(--pp-screen-inset);}',
-      '.ag-pp-compact-512k{font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);font-size:10px;font-weight:740;color:var(--pp-bento-sub);white-space:nowrap;font-variant-numeric:tabular-nums;}',
+      '.ag-pp-compact-512k{font-family:"JetBrains Mono",Consolas,monospace;font-size:9.6px;font-weight:740;color:var(--pp-bento-sub);white-space:nowrap;font-variant-numeric:tabular-nums;}',
       '.ag-pp-compact-tele-bar{width:46px;height:4px;border-radius:2px;background:var(--pp-bento-track);overflow:hidden;flex:0 0 auto;}',
       '.ag-pp-compact-tele-fill{height:100%;border-radius:2px;background:var(--ag-pp-model-grad,var(--ag-pp-model-accent));transition:width 240ms cubic-bezier(0.22,1,0.36,1);}',
       '.ag-pp-compact-toggle-lbl{font-size:10px;font-weight:740;color:var(--ag-pp-model-accent);white-space:nowrap;cursor:pointer;}',
@@ -770,7 +611,7 @@
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-bento-foldable,#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-cnc-header,#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-tele-subscreen,#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-pulse-svg,#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-tele-ticks,#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-tele-metrics,#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-aux-pager{display:none !important;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-spec-body{flex-direction:row;align-items:center;gap:8px;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-spec-main{flex-direction:row;align-items:center;gap:7px;padding:0;background:transparent;border:0;box-shadow:none;}',
-      '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-spec-title{font-size:14px;}',
+      '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-spec-title{font-size:13.5px;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-micro-tags{display:none;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-bento-efforts{width:auto;}',
       '#ag-prism-periodic-picker-root[data-stage-mode="fullscreen"] .ag-pp-tele-screen{flex-direction:row;align-items:center;gap:8px;padding:4px 8px;}',
@@ -786,10 +627,10 @@
       '.ag-pp-deskmat-topo{position:absolute;inset:-3%;width:106%;height:106%;display:block;pointer-events:none;color:var(--pp-topo-color);opacity:calc(var(--pp-ambient-mul,1) * var(--pp-topo-mul,0.018));}',
       '.ag-pp-deskmat-topo path{stroke-width:0.85;}',
       '.ag-pp-stage{position:relative;z-index:1;flex:1 1 0;min-width:0;width:100%;height:100%;min-height:190px;background:transparent;border:0;box-shadow:none;padding:0;margin:0;box-sizing:border-box;user-select:none;-webkit-user-select:none;contain:layout style;}',
-      '.ag-pp-floor-shadow{position:absolute;left:4%;right:4%;top:30%;bottom:-16%;z-index:0;pointer-events:none;border-radius:50%;contain:layout style;will-change:transform;transform:translate3d(var(--pp-shadow-px,0px),var(--pp-shadow-py,0px),0);transition:transform 140ms cubic-bezier(0.22,1,0.36,1);}',
-      '#ag-prism-periodic-picker-root[data-orbit-dragging="1"] .ag-pp-floor-shadow{transition:none;}',
-      '.ag-pp-floor-shadow::before{content:"";position:absolute;inset:8% -4% -12% -4%;pointer-events:none;border-radius:50%;background:var(--pp-levitation-shadow);}',
-      '.ag-pp-floor-shadow::after{content:"";position:absolute;inset:20% 5% 0% 5%;pointer-events:none;border-radius:50%;background:var(--pp-contact-shadow);will-change:transform;transform:translate3d(calc(var(--pp-shadow-px,0px) * -0.35),calc(var(--pp-shadow-py,0px) * -0.35),0);}',
+      '.ag-pp-floor-shadow{position:absolute;left:4%;right:4%;top:30%;bottom:-16%;z-index:0;pointer-events:none;border-radius:50%;contain:layout style;transform:translate3d(var(--pp-shadow-px,0px),var(--pp-shadow-py,0px),0);transition:transform 140ms cubic-bezier(0.22,1,0.36,1);}',
+      '#ag-prism-periodic-picker-root[data-orbit-dragging="1"] .ag-pp-floor-shadow{transition:none;will-change:transform;}',
+      '.ag-pp-floor-shadow::before{content:"";position:absolute;inset:8% -4% -12% -4%;pointer-events:none;border-radius:50%;contain:strict;background:var(--pp-levitation-shadow);}',
+      '.ag-pp-floor-shadow::after{content:"";position:absolute;inset:20% 5% 0% 5%;pointer-events:none;border-radius:50%;contain:strict;background:var(--pp-contact-shadow);transform:translate3d(calc(var(--pp-shadow-px,0px) * -0.35),calc(var(--pp-shadow-py,0px) * -0.35),0);}',
       '.ag-pp-gl-canvas{position:relative;z-index:1;display:block;width:100%;height:100%;background:transparent;border:0;outline:none;touch-action:none;}',
       '.ag-pp-hit-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2;}',
       '.ag-pp-hit-btn{position:absolute;margin:0;padding:0;border:0;background:transparent;color:transparent;opacity:0;pointer-events:auto;cursor:inherit;box-sizing:border-box;border-radius:6px;outline:none;}',
@@ -801,86 +642,49 @@
       '.ag-pp-hud-reset-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;height:28px;padding:0 10.5px 0 9px;margin:0;border-radius:999px;box-sizing:border-box;background:var(--pp-hud-bg);border:1px solid var(--pp-hud-border);color:var(--pp-hud-muted);box-shadow:inset 0 1px 0 var(--pp-hud-top-gleam),inset 0 -1px 0 var(--pp-hud-bottom-lip),0 8px 20px var(--pp-hud-shadow);font-family:inherit;font-size:11px;font-weight:620;line-height:1;white-space:nowrap;cursor:pointer;outline:none;transition:opacity 180ms ease,background 160ms ease,color 150ms ease,border-color 180ms ease,transform 100ms ease;}',
       '.ag-pp-hud-reset-btn svg{width:13px;height:13px;display:block;pointer-events:none;flex:0 0 auto;}',
       '.ag-pp-reset-label{pointer-events:none;line-height:1;}',
-      '.ag-pp-reset-kbd{display:inline-flex;align-items:center;justify-content:center;height:15px;min-width:15px;padding:0 4px;border-radius:4px;background:var(--pp-reset-kbd-bg);border:1px solid var(--pp-reset-kbd-border);font-size:10px;font-weight:700;font-family:var(--ag-cs-mono-stack,"JetBrains Mono",Consolas,monospace);line-height:1;opacity:0.86;pointer-events:none;}',
+      '.ag-pp-reset-kbd{display:inline-flex;align-items:center;justify-content:center;height:15px;min-width:15px;padding:0 4px;border-radius:4px;background:var(--pp-reset-kbd-bg);border:1px solid var(--pp-reset-kbd-border);font-size:9.5px;font-weight:700;font-family:"JetBrains Mono",Consolas,monospace;line-height:1;opacity:0.86;pointer-events:none;}',
       '.ag-pp-hud-reset-btn[data-rotated="0"]{opacity:0.42;}',
       '.ag-pp-hud-reset-btn[data-rotated="0"]:hover{opacity:0.92;color:var(--pp-hud-hover-fg);}',
       '.ag-pp-hud-reset-btn:active{transform:translateY(0.5px) scale(0.96);}',
       '.ag-pp-hud-reset-btn[data-rotated="1"]{opacity:1;color:var(--pp-hud-fg);background:var(--pp-reset-active-bg);border-color:var(--pp-reset-active-ring);box-shadow:var(--pp-reset-active-shadow);}',
       '.ag-pp-hold-ring{position:fixed;pointer-events:none;z-index:2147483645;box-sizing:border-box;}',
       '.ag-pp-hold-ring svg{display:block;width:100%;height:100%;overflow:visible;}',
-      '.ag-pp-mini-keycap{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:0.5px;height:16px;padding:0 5px;margin:0 2px;border-radius:4px;box-sizing:border-box;flex:0 0 auto;background:var(--mk-bg,rgba(255,255,255,0.045));color:var(--mk-fg,var(--secondary-foreground,#C8D0DF));border:1px solid var(--mk-border,rgba(218,228,255,0.19));box-shadow:none;font-family:var(--ag-cs-mono-stack,"JetBrains Mono","Google Sans Code","SF Mono","Cascadia Code",Consolas,ui-monospace,monospace);font-size:10px;font-weight:600;line-height:1;vertical-align:middle;pointer-events:none;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums;letter-spacing:0.015em;}',
-      'html[data-ag-pp-open="1"] .ag-pp-mini-keycap{pointer-events:auto;cursor:pointer;}',
-      '.ag-pp-mk-z{position:relative;font-size:10px;font-weight:600;line-height:1;letter-spacing:0.01em;}',
+      '.ag-pp-mini-keycap{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:0.5px;height:16px;padding:0 5px;margin:0;border-radius:4px;box-sizing:border-box;flex:0 0 auto;background:var(--mk-bg,rgba(255,255,255,0.045));color:var(--mk-fg,var(--secondary-foreground,#C8D0DF));border:1px solid var(--mk-border,rgba(218,228,255,0.19));box-shadow:none;font-family:var(--ag-cs-mono-stack,"JetBrains Mono","Google Sans Code","SF Mono","Cascadia Code",Consolas,ui-monospace,monospace);font-size:9.5px;font-weight:600;line-height:1;vertical-align:middle;pointer-events:none;user-select:none;-webkit-user-select:none;font-variant-numeric:tabular-nums;letter-spacing:0.015em;}',
+      '.ag-pp-mk-z{position:relative;font-size:9.5px;font-weight:600;line-height:1;letter-spacing:0.01em;}',
       '.ag-pp-mk-z:empty{display:none;}',
-      '.ag-pp-mk-sym{position:relative;font-size:10px;font-weight:600;line-height:1;letter-spacing:0.015em;}',
-      /* Native Host Tooltip Suppression during Long-Press Hold & Open Picker */
+      '.ag-pp-mk-sym{position:relative;font-size:9.5px;font-weight:600;line-height:1;letter-spacing:0.015em;}',
       'html[data-ag-pp-holding="1"] [role="tooltip"], html[data-ag-pp-open="1"] [role="tooltip"] { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }',
       'html[data-ag-pp-open="1"] #ag-prism-periodic-picker-root .ag-pp-source-row:hover .ag-pp-bench-tooltip, html[data-ag-pp-open="1"] #ag-prism-periodic-picker-root .ag-pp-source-row:focus-within .ag-pp-bench-tooltip { opacity: 1 !important; visibility: visible !important; transform: translateY(0); pointer-events: auto !important; }',
-      /* Motion Level Blur Downgrade (medium / low / subtle / off) */
       'html[data-ag-cs-motion="medium"] #ag-prism-periodic-picker-root,html[data-ag-cs-motion="low"] #ag-prism-periodic-picker-root,html[data-ag-cs-motion="subtle"] #ag-prism-periodic-picker-root,html[data-ag-cs-motion="off"] #ag-prism-periodic-picker-root{backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}',
       'html[data-ag-cs-motion="medium"] #ag-prism-periodic-picker-root .ag-pp-floor-shadow::before,html[data-ag-cs-motion="medium"] #ag-prism-periodic-picker-root .ag-pp-floor-shadow::after,html[data-ag-cs-motion="low"] #ag-prism-periodic-picker-root .ag-pp-floor-shadow::before,html[data-ag-cs-motion="low"] #ag-prism-periodic-picker-root .ag-pp-floor-shadow::after,html[data-ag-cs-motion="subtle"] #ag-prism-periodic-picker-root .ag-pp-floor-shadow::before,html[data-ag-cs-motion="subtle"] #ag-prism-periodic-picker-root .ag-pp-floor-shadow::after,html[data-ag-cs-motion="off"] #ag-prism-periodic-picker-root .ag-pp-floor-shadow::before,html[data-ag-cs-motion="off"] #ag-prism-periodic-picker-root .ag-pp-floor-shadow::after{filter:none !important;opacity:0.42;}',
-      'html[data-ag-cs-motion="off"] #ag-prism-periodic-picker-root,html[data-ag-cs-motion="off"] #ag-prism-periodic-picker-root *{transition:none !important;transition-delay:0ms !important;animation:none !important;}',
-      '@media (prefers-reduced-motion:reduce){',
-      '#ag-prism-periodic-picker-root,.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-right-wing,.ag-pp-hud-pill,.ag-pp-hud-reset-btn,.ag-pp-floor-shadow,.ag-pp-radar-poly,.ag-pp-radar-poly-runner,.ag-pp-radar-poly-cmp,.ag-pp-radar-fill,.ag-pp-crystal-fill,.ag-pp-bench-tooltip,.ag-pp-bento-card.is-session-switching .ag-pp-spec-body,.ag-pp-bento-card.is-session-switching .ag-pp-tele-screen,.ag-pp-bento-card.is-session-switching .ag-pp-tele-subscreen{transition:none !important;transition-delay:0ms !important;animation:none !important;}',
-      '}',
+      'html[data-ag-cs-motion="off"] ' + RM_SEL + '{transition:none !important;transition-delay:0ms !important;animation:none !important;}',
+      '@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm="1"]) ' + RM_SEL + '{transition:none !important;transition-delay:0ms !important;animation:none !important;}}',
     ].join('\n');
 
-    function buildPickerCss() {
-      return PICKER_CSS;
-    }
-
-    /* ── Safe DOM & Isolation Helpers ──────────────────────────────────────── */
-
+    function buildPickerCss() { return PICKER_CSS; }
     function safeRemove(node) {
       if (!node) return;
-      if (typeof node.remove === 'function') {
-        node.remove();
-      } else if (node.parentNode && typeof node.parentNode.removeChild === 'function') {
-        node.parentNode.removeChild(node);
-      } else if (node.parentElement && typeof node.parentElement.removeChild === 'function') {
-        node.parentElement.removeChild(node);
-      }
+      if (typeof node.remove === 'function') node.remove();
+      else if (node.parentNode && typeof node.parentNode.removeChild === 'function') node.parentNode.removeChild(node);
+      else if (node.parentElement && typeof node.parentElement.removeChild === 'function') node.parentElement.removeChild(node);
     }
-
     function setStyleVar(el, prop, val) {
       if (!el || !el.style) return;
       if (val === null || val === undefined || val === '') {
-        if (typeof el.style.removeProperty === 'function') {
-          el.style.removeProperty(prop);
-        } else {
-          delete el.style[prop];
-        }
+        if (typeof el.style.removeProperty === 'function') el.style.removeProperty(prop); else delete el.style[prop];
         return;
       }
-      if (typeof el.style.setProperty === 'function') {
-        el.style.setProperty(prop, String(val));
-      } else {
-        el.style[prop] = String(val);
-      }
+      if (typeof el.style.setProperty === 'function') el.style.setProperty(prop, String(val)); else el.style[prop] = String(val);
     }
-
-    function mkEl(doc, tag, className, text) {
-      var el = doc.createElement(tag);
-      if (className) el.className = className;
-      if (text !== undefined && text !== null) el.textContent = String(text);
-      return el;
-    }
-
+    function setTxt(el, v) { if (!el) return; var s = String(v); if (el.textContent !== s) el.textContent = s; }
+    function mkEl(doc, tag, className, text) { var el = doc.createElement(tag); if (className) el.className = className; if (text !== undefined && text !== null) el.textContent = String(text); return el; }
     function mkSvg(doc, tag, attrs) {
-      var el =
-        typeof doc.createElementNS === 'function' ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
-      if (attrs) {
-        var keys = Object.keys(attrs);
-        for (var i = 0; i < keys.length; i += 1) {
-          el.setAttribute(keys[i], String(attrs[keys[i]]));
-        }
-      }
+      var el = typeof doc.createElementNS === 'function' ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
+      if (attrs) { var keys = Object.keys(attrs); for (var i = 0; i < keys.length; i += 1) el.setAttribute(keys[i], String(attrs[keys[i]])); }
       return el;
     }
 
-    /**
-     * Stamp full 5+1 anti-translation / ownership markers so host-i18n never rewrites Periodic Picker DOM.
-     */
+    /* Stamp 5+1 anti-translation markers */
     function markPeriodicOwnedRoot(el) {
       if (!el || typeof el !== 'object') return el;
       if (typeof el.setAttribute === 'function') {
@@ -911,21 +715,16 @@
     var _bentoRmMqlCache = typeof WeakMap === 'function' ? new WeakMap() : null;
     function isReducedMotion(doc, rt) {
       try {
-        if (doc && doc.documentElement && doc.documentElement.getAttribute('data-ag-cs-motion') === 'off') {
-          return true;
-        }
+        var de = doc && doc.documentElement;
+        if (de && de.getAttribute('data-ag-cs-motion') === 'off') return true;
+        if (rt && typeof rt.__agPrismReducedMotion === 'function') return Boolean(rt.__agPrismReducedMotion(doc, rt));
+        if (de && de.getAttribute('data-ag-cs-ignore-rm') === '1') return false;
         if (rt && typeof rt.matchMedia === 'function') {
-          var mm = rt.matchMedia;
-          if (_bentoRmMqlCache) {
-            var cached = _bentoRmMqlCache.get(rt);
-            if (cached && cached.fn === mm && cached.mq) {
-              return Boolean(cached.mq.matches);
-            }
-            var mq = mm.call(rt, '(prefers-reduced-motion: reduce)');
-            _bentoRmMqlCache.set(rt, { fn: mm, mq: mq });
-            return Boolean(mq && mq.matches);
-          }
-          return Boolean(mm.call(rt, '(prefers-reduced-motion: reduce)').matches);
+          var mm = rt.matchMedia, c = _bentoRmMqlCache && _bentoRmMqlCache.get(rt);
+          if (c && c.fn === mm && c.mq) return Boolean(c.mq.matches);
+          var mq = mm.call(rt, '(prefers-reduced-motion: reduce)');
+          if (_bentoRmMqlCache) _bentoRmMqlCache.set(rt, { fn: mm, mq: mq });
+          return Boolean(mq && mq.matches);
         }
       } catch (e) {}
       return false;
@@ -1114,7 +913,7 @@
 
       var rawPalette = ga('data-ag-cs-palette').toLowerCase();
       var palette =
-        rawPalette === 'warm' || rawPalette === 'claude' || rawPalette === 'host' || rawPalette === 'obsidian' || /-md$/.test(rawPalette)
+        rawPalette === 'warm' || rawPalette === 'claude' || rawPalette === 'host' || rawPalette === 'obsidian'
           ? rawPalette
           : 'obsidian';
 
@@ -1235,130 +1034,69 @@
       return picked;
     }
 
-    function resolveHoldRingStops(profile) {
-      if (profile.accent === 'cobalt') {
-        return {
-          track: profile.isLight ? 'rgba(63,102,133,0.20)' : 'rgba(81,125,159,0.24)',
-          stops: profile.isLight
-            ? [['0%', '#3F6685'], ['100%', '#517D9F']]
-            : [['0%', '#517D9F'], ['100%', '#7DA4C4']],
-        };
-      }
-      if (profile.accent === 'iris') {
-        return {
-          track: profile.isLight ? 'rgba(66,86,139,0.20)' : 'rgba(130,148,204,0.24)',
-          stops: profile.isLight
-            ? [['0%', '#31426E'], ['100%', '#566CA3']]
-            : [['0%', '#42568B'], ['100%', '#8B9FD4']],
-        };
-      }
-      if (profile.accent === 'amber') {
-        return {
-          track: profile.isLight ? 'rgba(180,108,42,0.22)' : 'rgba(214,162,84,0.24)',
-          stops: profile.isLight
-            ? [['0%', '#B46928'], ['100%', '#D48B3E']]
-            : [['0%', '#C98A42'], ['100%', '#E0B06A']],
-        };
-      }
-      if (profile.accent === 'mono') {
-        return {
-          track: profile.isLight ? 'rgba(35,38,44,0.18)' : 'rgba(212,215,224,0.20)',
-          stops: profile.isLight
-            ? [['0%', '#23262C'], ['100%', '#525866']]
-            : [['0%', '#F2F4F8'], ['100%', '#8E96A4']],
-        };
-      }
-      if (profile.palette === 'warm' || profile.palette === 'claude' || profile.id === 'alabaster-light') {
-        return {
-          track: profile.isLight ? 'rgba(170,110,64,0.18)' : 'rgba(217,138,78,0.22)',
-          stops: [['0%', '#D8B36A'], ['52%', '#D98A4E'], ['100%', '#DCE4F0']],
-        };
-      }
-      return {
-        track: profile.isLight ? 'rgba(51,65,85,0.18)' : 'rgba(226,232,240,0.22)',
-        stops: [['0%', '#7DD3FC'], ['35%', '#DCE4F0'], ['70%', '#D98A4E'], ['100%', '#4F7CF0']],
-      };
+    function resolveHoldRingStops(p) {
+      if (p.accent === 'cobalt') return { track: p.isLight ? 'rgba(37,99,235,0.16)' : 'rgba(102,157,246,0.20)', stops: p.isLight ? [['0%', '#3B82F6'], ['100%', '#1D4ED8']] : [['0%', '#8AC4FF'], ['100%', '#4F8BFF']] };
+      if (p.accent === 'iris') return { track: p.isLight ? 'rgba(124,58,237,0.16)' : 'rgba(165,138,248,0.20)', stops: p.isLight ? [['0%', '#8B5CF6'], ['100%', '#5B21B6']] : [['0%', '#C4B5FD'], ['100%', '#8B5CF6']] };
+      if (p.accent === 'amber') return { track: p.isLight ? 'rgba(180,83,9,0.18)' : 'rgba(242,184,75,0.20)', stops: p.isLight ? [['0%', '#D97706'], ['100%', '#B45309']] : [['0%', '#FDE68A'], ['100%', '#D97706']] };
+      if (p.accent === 'mono') return { track: p.isLight ? 'rgba(15,23,42,0.15)' : 'rgba(212,215,224,0.18)', stops: p.isLight ? [['0%', '#475569'], ['100%', '#0F172A']] : [['0%', '#F2F4F8'], ['100%', '#9BA3B4']] };
+      if (p.id === 'warm-dark') return { track: 'rgba(245,232,212,0.18)', stops: [['0%', '#F2B18C'], ['100%', '#D97757']] };
+      if (p.id === 'alabaster-light') return { track: 'rgba(52,40,26,0.15)', stops: [['0%', '#D97757'], ['100%', '#A8431E']] };
+      if (p.isLight) return { track: 'rgba(15,23,42,0.14)', stops: [['0%', '#3B82F6'], ['100%', '#1D4ED8']] };
+      return { track: 'rgba(218,228,255,0.16)', stops: [['0%', '#8AC4FF'], ['100%', '#669DF6']] };
     }
 
     function spawnHoldRing(doc, rt, btn, reqRaf, holdOpenDelayMs, holdRingDelayMs) {
       if (!doc || !doc.body || !btn || typeof btn.getBoundingClientRect !== 'function') return null;
       var rect = btn.getBoundingClientRect();
       if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-
-      var profile = resolvePrismThemeProfile(doc, rt);
-      var ringSpec = resolveHoldRingStops(profile);
-      var pad = 3;
-      var w = Math.round(rect.width + pad * 2);
-      var h = Math.round(rect.height + pad * 2);
-      var radius = 10;
+      var spec = resolveHoldRingStops(resolvePrismThemeProfile(doc, rt));
+      var pad = 2, w = Math.round(rect.width + 4), h = Math.round(rect.height + 4);
+      var rw = Math.max(2, w - 2), rh = Math.max(2, h - 2), maxR = Math.min(rw, rh) / 2, r = maxR;
       try {
         if (rt && typeof rt.getComputedStyle === 'function') {
-          var cs = rt.getComputedStyle(btn);
-          var parsedR = parseFloat(cs && cs.borderRadius);
-          if (Number.isFinite(parsedR) && parsedR >= 0) {
-            radius = Math.min(Math.round(h / 2), Math.round(parsedR + pad));
-          }
+          var pr = parseFloat((rt.getComputedStyle(btn) || {}).borderRadius);
+          if (Number.isFinite(pr) && pr >= 0) r = Math.min(maxR, pr + pad - 1);
         }
       } catch (e) {}
-
-      var wrap = mkEl(doc, 'div', 'ag-pp-hold-ring');
-      markPeriodicOwnedRoot(wrap);
-      setStyleVar(wrap, 'left', Math.round(rect.left - pad) + 'px');
-      setStyleVar(wrap, 'top', Math.round(rect.top - pad) + 'px');
-      setStyleVar(wrap, 'width', w + 'px');
-      setStyleVar(wrap, 'height', h + 'px');
-
-      var perim = Math.max(40, Math.round(2 * (w + h)));
-      var svg = mkSvg(doc, 'svg', { viewBox: '0 0 ' + w + ' ' + h, fill: 'none' });
-      var defs = mkSvg(doc, 'defs');
-      var gradId = 'ag-pp-ring-grad';
-      var grad = mkSvg(doc, 'linearGradient', { id: gradId, x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
-      for (var i = 0; i < ringSpec.stops.length; i += 1) {
-        grad.appendChild(mkSvg(doc, 'stop', { offset: ringSpec.stops[i][0], 'stop-color': ringSpec.stops[i][1] }));
+      var rs = r.toFixed(2), wrap = markPeriodicOwnedRoot(mkEl(doc, 'div', 'ag-pp-hold-ring'));
+      setStyleVar(wrap, 'left', Math.round(rect.left - pad) + 'px'); setStyleVar(wrap, 'top', Math.round(rect.top - pad) + 'px');
+      setStyleVar(wrap, 'width', w + 'px'); setStyleVar(wrap, 'height', h + 'px');
+      var svg = mkSvg(doc, 'svg', { viewBox: '0 0 ' + w + ' ' + h, fill: 'none', 'aria-hidden': 'true' }), defs = mkSvg(doc, 'defs');
+      var grad = mkSvg(doc, 'linearGradient', { id: 'ag-pp-ring-grad', x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
+      for (var i = 0; i < spec.stops.length; i += 1) grad.appendChild(mkSvg(doc, 'stop', { offset: spec.stops[i][0], 'stop-color': spec.stops[i][1] }));
+      defs.appendChild(grad); svg.appendChild(defs);
+      svg.appendChild(mkSvg(doc, 'rect', { x: '1', y: '1', width: String(rw), height: String(rh), rx: rs, ry: rs, stroke: spec.track, 'stroke-width': '0.9' }));
+      var prog = mkSvg(doc, 'rect', { x: '1', y: '1', width: String(rw), height: String(rh), rx: rs, ry: rs, pathLength: '1', stroke: 'url(#ag-pp-ring-grad)', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-dasharray': '1' });
+      svg.appendChild(prog); wrap.appendChild(svg); doc.body.appendChild(wrap);
+      var stopped = false, anim = null, cRaf = rt && typeof rt.cancelAnimationFrame === 'function' ? rt.cancelAnimationFrame.bind(rt) : null;
+      var hdl = {
+        el: wrap, raf: 0, anim: null,
+        stop: function () {
+          stopped = true;
+          if (anim) { try { if (typeof anim.cancel === 'function') anim.cancel(); } catch (e2) {} anim = hdl.anim = null; }
+          if (hdl.raf && cRaf) cRaf(hdl.raf);
+          hdl.raf = 0;
+        },
+        remove: function () { hdl.stop(); safeRemove(wrap); },
+      };
+      if (isReducedMotion(doc, rt)) { prog.setAttribute('stroke-dashoffset', '0'); prog.setAttribute('opacity', '0.78'); return hdl; }
+      prog.setAttribute('stroke-dashoffset', '1');
+      var rem = Math.max(80, (Number(holdOpenDelayMs) || 420) - (Number(holdRingDelayMs) || 110));
+      if (typeof prog.animate === 'function') {
+        try { anim = prog.animate([{ strokeDashoffset: '1' }, { strokeDashoffset: '0' }], { duration: rem, easing: 'linear', fill: 'forwards' }); } catch (e3) { anim = null; }
+        if (anim) { hdl.anim = anim; return hdl; }
       }
-      defs.appendChild(grad);
-      svg.appendChild(defs);
-
-      svg.appendChild(
-        mkSvg(doc, 'rect', {
-          x: '1',
-          y: '1',
-          width: String(Math.max(2, w - 2)),
-          height: String(Math.max(2, h - 2)),
-          rx: String(radius),
-          ry: String(radius),
-          stroke: ringSpec.track,
-          'stroke-width': '2',
-        })
-      );
-      var progRect = mkSvg(doc, 'rect', {
-        x: '1',
-        y: '1',
-        width: String(Math.max(2, w - 2)),
-        height: String(Math.max(2, h - 2)),
-        rx: String(radius),
-        ry: String(radius),
-        stroke: 'url(#' + gradId + ')',
-        'stroke-width': '2.2',
-        'stroke-linecap': 'round',
-        'stroke-dasharray': String(perim),
-        'stroke-dashoffset': String(perim),
-      });
-      svg.appendChild(progRect);
-      wrap.appendChild(svg);
-      doc.body.appendChild(wrap);
-
-      var openMs = Number(holdOpenDelayMs) || 420;
-      var ringMs = Number(holdRingDelayMs) || 110;
-      var remainMs = Math.max(80, openMs - ringMs);
-      var raf = reqRaf
-        ? reqRaf(function () {
-            setStyleVar(progRect, 'transition', 'stroke-dashoffset ' + remainMs + 'ms linear');
-            progRect.setAttribute('stroke-dashoffset', '0');
-          })
-        : 0;
-
-      return { el: wrap, raf: raf };
+      var now = function () { return rt && rt.performance && typeof rt.performance.now === 'function' ? rt.performance.now() : Date.now(); };
+      var t0 = now();
+      var step = function () {
+        hdl.raf = 0;
+        if (stopped || (doc && doc.hidden) || wrap.isConnected === false) return;
+        var p = Math.max(0, Math.min(1, (now() - t0) / rem));
+        prog.setAttribute('stroke-dashoffset', p >= 1 ? '0' : (1 - p).toFixed(4));
+        if (p < 1 && reqRaf) hdl.raf = reqRaf(step);
+      };
+      if (reqRaf) hdl.raf = reqRaf(step); else prog.setAttribute('stroke-dashoffset', '0');
+      return hdl;
     }
 
     /* ── Deskmat Topographic Silkscreen & Studio Floor Rig ──────────────────── */
@@ -2588,9 +2326,7 @@
       if (bentoRefs.auxNextBtn) {
         bentoRefs.auxNextBtn.setAttribute('aria-label', pack.auxNext);
       }
-      if (bentoRefs.auxPageTxt) {
-        bentoRefs.auxPageTxt.textContent = (page + 1) + '/' + total;
-      }
+      setTxt(bentoRefs.auxPageTxt, (page + 1) + '/' + total);
 
       var pSig = total + ':' + page + ':' + langKey;
       if (bentoRefs._lastPagerSig === pSig) return;
@@ -2730,39 +2466,31 @@
         setStyleVar(bentoRefs.specCard, '--ag-pp-spec-glow', specGlowRgba);
       }
 
-      bentoRefs.famText.textContent = bSpec.badge || '';
-      bentoRefs.stateTag.textContent = bSpec.stateText || '';
-      bentoRefs.titleEl.textContent = bSpec.title || '';
-      bentoRefs.taglineEl.textContent = bSpec.tagline || '';
+      setTxt(bentoRefs.famText, bSpec.badge || '');
+      setTxt(bentoRefs.stateTag, bSpec.stateText || '');
+      setTxt(bentoRefs.titleEl, bSpec.title || '');
+      setTxt(bentoRefs.taglineEl, bSpec.tagline || '');
 
       if (Array.isArray(bentoRefs.microTagNodes)) {
         var tags = Array.isArray(bSpec.microTags) ? bSpec.microTags : [];
         for (var ti = 0; ti < bentoRefs.microTagNodes.length; ti += 1) {
           var tNode = bentoRefs.microTagNodes[ti];
           var tVal = tags[ti] || '';
-          tNode.textContent = tVal;
+          setTxt(tNode, tVal);
           setStyleVar(tNode, 'display', tVal ? 'inline-flex' : 'none');
         }
       }
 
-      if (bentoRefs.compactPillText) {
-        bentoRefs.compactPillText.textContent = committed.compactPillLabel || '6C · High';
-      }
-      if (bentoRefs.compactTitle) bentoRefs.compactTitle.textContent = bSpec.title || '';
-      if (bentoRefs.compactMetrics) {
-        bentoRefs.compactMetrics.textContent = isKnownBenchmark
-          ? (bSpec.compactText || '')
-          : (bSpec.activeEffortLabel || bSpec.activeEffort || 'Native');
-      }
-      if (bentoRefs.compactToggleLbl) {
-        bentoRefs.compactToggleLbl.textContent = compactExpanded ? pack.detailsClose : pack.detailsOpen;
-      }
+      setTxt(bentoRefs.compactPillText, committed.compactPillLabel || '6C · High');
+      setTxt(bentoRefs.compactTitle, bSpec.title || '');
+      setTxt(bentoRefs.compactMetrics, isKnownBenchmark ? (bSpec.compactText || '') : (bSpec.activeEffortLabel || bSpec.activeEffort || 'Native'));
+      setTxt(bentoRefs.compactToggleLbl, compactExpanded ? pack.detailsClose : pack.detailsOpen);
 
       if (bentoRefs.cardFlipBtn && bentoRefs.cardFlipLabel) {
         bentoRefs.cardFlipBtn.setAttribute('aria-pressed', cardFlipped ? 'true' : 'false');
         var flipText = cardFlipped ? pack.specBtn : '512K';
         var flipTitle = cardFlipped ? pack.flipToSpec : pack.flipToTele;
-        bentoRefs.cardFlipLabel.textContent = flipText;
+        setTxt(bentoRefs.cardFlipLabel, flipText);
         bentoRefs.cardFlipBtn.setAttribute('aria-label', flipTitle);
         bentoRefs.cardFlipBtn.title = flipTitle;
       }
@@ -2770,7 +2498,7 @@
         var backText = pack.specBtn;
         var backTitle = pack.flipToSpec;
         bentoRefs.cardFlipBackBtn.setAttribute('aria-pressed', cardFlipped ? 'true' : 'false');
-        bentoRefs.cardFlipBackLabel.textContent = backText;
+        setTxt(bentoRefs.cardFlipBackLabel, backText);
         bentoRefs.cardFlipBackBtn.setAttribute('aria-label', backTitle);
         bentoRefs.cardFlipBackBtn.title = backTitle;
       }
@@ -2790,12 +2518,12 @@
         if (bentoRefs.radarLegend && bentoRefs.legPriText && bentoRefs.legSecText) {
           if (bSpec.runnerRatios) {
             bentoRefs.radarLegend.setAttribute('data-show', '1');
-            bentoRefs.legPriText.textContent = bSpec.shortTag || 'Planner';
-            bentoRefs.legSecText.textContent = '1H';
+            setTxt(bentoRefs.legPriText, bSpec.shortTag || 'Planner');
+            setTxt(bentoRefs.legSecText, '1H');
           } else if (bSpec.compareRatios) {
             bentoRefs.radarLegend.setAttribute('data-show', '1');
-            bentoRefs.legPriText.textContent = bSpec.shortTag || pack.hoverTag;
-            bentoRefs.legSecText.textContent = bSpec.compareTag || pack.activeTag;
+            setTxt(bentoRefs.legPriText, bSpec.shortTag || pack.hoverTag);
+            setTxt(bentoRefs.legSecText, bSpec.compareTag || pack.activeTag);
           } else {
             bentoRefs.radarLegend.setAttribute('data-show', '0');
           }
@@ -2807,11 +2535,11 @@
           if (!br) continue;
           var rItem = rows[ri];
           if (rItem) {
-            br.lbl.textContent = (pack.radarAxes && pack.radarAxes[ri]) || rItem.label;
+            setTxt(br.lbl, (pack.radarAxes && pack.radarAxes[ri]) || rItem.label);
             setStyleVar(br.fill, 'width', Math.max(8, Math.min(100, Number(rItem.fillPct) || 20)) + '%');
-            br.val.textContent = rItem.valText;
+            setTxt(br.val, rItem.valText);
             if (br.delta) {
-              br.delta.textContent = rItem.deltaText || '';
+              setTxt(br.delta, rItem.deltaText || '');
               br.delta.setAttribute('data-dir', rItem.deltaDir || '');
               if (rItem.deltaText) hasAnyDelta = true;
             }
@@ -2822,37 +2550,30 @@
         }
       } else {
         if (bentoRefs.specCard) bentoRefs.specCard.setAttribute('data-comparing', '0');
-        if (bentoRefs.metaKicker) {
-          bentoRefs.metaKicker.textContent = pack.metaKicker;
-        }
-        if (bentoRefs.metaModelKey) bentoRefs.metaModelKey.textContent = pack.metaModel;
-        if (bentoRefs.metaModelVal) bentoRefs.metaModelVal.textContent = bSpec.title || '—';
-        if (bentoRefs.metaEffortKey) bentoRefs.metaEffortKey.textContent = pack.metaEffort;
-        if (bentoRefs.metaEffortVal) {
-          bentoRefs.metaEffortVal.textContent = bSpec.activeEffortLabel || bSpec.activeEffort || pack.metaDefault;
-        }
-        if (bentoRefs.metaIdKey) bentoRefs.metaIdKey.textContent = pack.metaId;
+        setTxt(bentoRefs.metaKicker, pack.metaKicker);
+        setTxt(bentoRefs.metaModelKey, pack.metaModel);
+        setTxt(bentoRefs.metaModelVal, bSpec.title || '—');
+        setTxt(bentoRefs.metaEffortKey, pack.metaEffort);
+        setTxt(bentoRefs.metaEffortVal, bSpec.activeEffortLabel || bSpec.activeEffort || pack.metaDefault);
+        setTxt(bentoRefs.metaIdKey, pack.metaId);
         if (bentoRefs.metaIdVal) {
-          var nativeTagText = bSpec.modelId || (Array.isArray(bSpec.microTags) && bSpec.microTags.length ? bSpec.microTags.join(' · ') : '') || bSpec.badge || '—';
-          bentoRefs.metaIdVal.textContent = nativeTagText;
+          setTxt(bentoRefs.metaIdVal, bSpec.modelId || (Array.isArray(bSpec.microTags) && bSpec.microTags.length ? bSpec.microTags.join(' · ') : '') || bSpec.badge || '—');
         }
-        if (bentoRefs.metaNote) {
-          bentoRefs.metaNote.textContent = pack.metaNote;
-        }
+        setTxt(bentoRefs.metaNote, pack.metaNote);
       }
 
       if (bentoRefs.sourceCiteEl) {
-        bentoRefs.sourceCiteEl.textContent = useShortCite ? BENCHMARK_SOURCE_CITATION_SHORT : BENCHMARK_SOURCE_CITATION;
+        setTxt(bentoRefs.sourceCiteEl, useShortCite ? BENCHMARK_SOURCE_CITATION_SHORT : BENCHMARK_SOURCE_CITATION);
         bentoRefs.sourceCiteEl.title = BENCHMARK_SOURCE_CITATION;
       }
       if (bentoRefs.infoBtn && pack.infoAria) {
         bentoRefs.infoBtn.setAttribute('aria-label', pack.infoAria);
       }
       if (bentoRefs.ttHead && Array.isArray(bentoRefs.ttLines)) {
-        bentoRefs.ttHead.textContent = pack.ttHead;
+        setTxt(bentoRefs.ttHead, pack.ttHead);
         var ttCopy = pack.ttLines;
         for (var tli = 0; tli < bentoRefs.ttLines.length; tli += 1) {
-          bentoRefs.ttLines[tli].textContent = ttCopy[tli] || '';
+          setTxt(bentoRefs.ttLines[tli], ttCopy[tli] || '');
         }
       }
 
@@ -2883,7 +2604,7 @@
         var btnPool = bentoRefs._effortBtnPool;
         var hasLevels = Boolean(bSpec.isAvailable && bSpec.levels && bSpec.levels.length > 0);
         if (!hasLevels) {
-          lockedNoteEl.textContent = bSpec.stateText || pack.locked;
+          setTxt(lockedNoteEl, bSpec.stateText || pack.locked);
           setStyleVar(lockedNoteEl, 'display', '');
           lockedNoteEl.hidden = false;
           lockedNoteEl.removeAttribute('aria-hidden');
@@ -2924,7 +2645,7 @@
               bentoRefs.effortCapsuleGroup.appendChild(cBtn);
               btnPool.push(cBtn);
             }
-            if (cBtn.textContent !== lvl.label) cBtn.textContent = lvl.label;
+            setTxt(cBtn, lvl.label);
             if (cBtn.getAttribute('data-bento-effort') !== lvl.effort) {
               cBtn.setAttribute('data-bento-effort', lvl.effort);
             }
@@ -2954,10 +2675,10 @@
           }
         }
       }
-      bentoRefs.effortNoteEl.textContent = bSpec.tierNote || '';
+      setTxt(bentoRefs.effortNoteEl, bSpec.tierNote || '');
 
       /* Right MOD-02: Real 512K Telemetry or Honest Offline Placeholder */
-      bentoRefs.teleKicker.textContent = 'MOD-02 // TELEMETRY';
+      setTxt(bentoRefs.teleKicker, 'MOD-02 // TELEMETRY');
       if (bentoRefs.telePod) bentoRefs.telePod.setAttribute('data-telemetry-available', teleAvailable ? '1' : '0');
       if (bentoRefs.teleScreen) bentoRefs.teleScreen.setAttribute('data-telemetry-available', teleAvailable ? '1' : '0');
       if (bentoRefs.compactTeleWrap) bentoRefs.compactTeleWrap.setAttribute('data-telemetry-available', teleAvailable ? '1' : '0');
@@ -2965,55 +2686,48 @@
       if (!teleAvailable) {
         var isDisabled = tele && tele.reason === 'disabled';
         bentoRefs.teleHealth.setAttribute('data-level', 'offline');
-        bentoRefs.teleHealth.textContent = isDisabled ? pack.badgeDisabled : pack.badgeOffline;
-        if (bentoRefs.teleOfflineTitle) {
-          bentoRefs.teleOfflineTitle.textContent = isDisabled ? pack.teleDisabledTitle : pack.teleOffTitle;
-        }
-        if (bentoRefs.teleOfflineSub) {
-          bentoRefs.teleOfflineSub.textContent = pack.teleOffSub;
-        }
-        bentoRefs.bigNumEl.textContent = '—';
-        bentoRefs.capLblEl.textContent = '—';
+        setTxt(bentoRefs.teleHealth, isDisabled ? pack.badgeDisabled : pack.badgeOffline);
+        setTxt(bentoRefs.teleOfflineTitle, isDisabled ? pack.teleDisabledTitle : pack.teleOffTitle);
+        setTxt(bentoRefs.teleOfflineSub, pack.teleOffSub);
+        setTxt(bentoRefs.bigNumEl, '—');
+        setTxt(bentoRefs.capLblEl, '—');
         setStyleVar(bentoRefs.crystalFill, 'width', '0%');
-        bentoRefs.cacheLbl.textContent = pack.kv;
-        bentoRefs.cacheVal.textContent = '—';
-        bentoRefs.freeLbl.textContent = pack.free;
-        bentoRefs.freeVal.textContent = '—';
+        setTxt(bentoRefs.cacheLbl, pack.kv);
+        setTxt(bentoRefs.cacheVal, '—');
+        setTxt(bentoRefs.freeLbl, pack.free);
+        setTxt(bentoRefs.freeVal, '—');
         if (bentoRefs.teleScreen) bentoRefs.teleScreen.setAttribute('data-has-pulse', '0');
         updateTelemetryPulseSvg(bentoRefs.pulseSvgRefs, null, committedAccentHex, committedSecondaryHex);
-        if (bentoRefs.compact512k) bentoRefs.compact512k.textContent = pack.teleOff;
+        setTxt(bentoRefs.compact512k, pack.teleOff);
         if (bentoRefs.compact512kFill) setStyleVar(bentoRefs.compact512kFill, 'width', '0%');
       } else {
         var ratio = tele.maxTokens > 0 ? Math.max(0, Math.min(1, tele.usedTokens / tele.maxTokens)) : 0;
         var healthLevel = tele.healthLevel || (ratio > 0.78 ? 'warn' : 'ok');
         bentoRefs.teleHealth.setAttribute('data-level', healthLevel);
-        bentoRefs.teleHealth.textContent = healthLevel === 'warn' ? pack.badgeTight : pack.badgeOptimal;
+        setTxt(bentoRefs.teleHealth, healthLevel === 'warn' ? pack.badgeTight : pack.badgeOptimal);
         var usedLbl = tele.usedLabel || String(tele.usedTokens);
         var maxLbl = tele.maxLabel || String(tele.maxTokens);
         var pctVal = typeof tele.pct === 'number' && Number.isFinite(tele.pct) ? tele.pct : Math.round(ratio * 1000) / 10;
-        bentoRefs.bigNumEl.textContent = usedLbl + ' / ' + maxLbl;
-        bentoRefs.capLblEl.textContent = tele.percentText || pctVal.toFixed(1) + '%';
+        setTxt(bentoRefs.bigNumEl, usedLbl + ' / ' + maxLbl);
+        setTxt(bentoRefs.capLblEl, tele.percentText || pctVal.toFixed(1) + '%');
         var fillPctStr = Math.max(3, Math.min(100, ratio * 100)).toFixed(1) + '%';
         setStyleVar(bentoRefs.crystalFill, 'width', fillPctStr);
-        bentoRefs.cacheLbl.textContent = pack.kv;
-        bentoRefs.cacheVal.textContent =
-          typeof tele.kvCacheRate === 'number' && Number.isFinite(tele.kvCacheRate)
-            ? Math.round(tele.kvCacheRate) + '%'
-            : (tele.cacheText && tele.cacheText !== '—' ? tele.cacheText : '—');
-        bentoRefs.freeLbl.textContent = pack.free;
-        bentoRefs.freeVal.textContent = tele.freeLabel || '—';
+        setTxt(bentoRefs.cacheLbl, pack.kv);
+        setTxt(bentoRefs.cacheVal, typeof tele.kvCacheRate === 'number' && Number.isFinite(tele.kvCacheRate)
+          ? Math.round(tele.kvCacheRate) + '%'
+          : (tele.cacheText && tele.cacheText !== '—' ? tele.cacheText : '—'));
+        setTxt(bentoRefs.freeLbl, pack.free);
+        setTxt(bentoRefs.freeVal, tele.freeLabel || '—');
 
         var hasRealPulse = Array.isArray(tele.pulsePoints) && tele.pulsePoints.length >= 2;
         if (bentoRefs.teleScreen) bentoRefs.teleScreen.setAttribute('data-has-pulse', hasRealPulse ? '1' : '0');
         updateTelemetryPulseSvg(bentoRefs.pulseSvgRefs, hasRealPulse ? tele.pulsePoints : null, committedAccentHex, committedSecondaryHex);
-        if (bentoRefs.compact512k) bentoRefs.compact512k.textContent = usedLbl + ' / ' + maxLbl;
+        setTxt(bentoRefs.compact512k, usedLbl + ' / ' + maxLbl);
         if (bentoRefs.compact512kFill) setStyleVar(bentoRefs.compact512kFill, 'width', fillPctStr);
       }
 
       /* Bottom Sub-Screen */
-      if (bentoRefs.soloSwitchTitle) {
-        bentoRefs.soloSwitchTitle.textContent = committed.switchSpec || 'High · 0.88U Cobalt Diamond Prism';
-      }
+      setTxt(bentoRefs.soloSwitchTitle, committed.switchSpec || 'High · 0.88U Cobalt Diamond Prism');
       if (bentoRefs.soloAcousticsRefs) {
         var acEnergy = committed.litDots ? 0.45 + committed.litDots * 0.14 : 0.35;
         updateSoloAcousticsSvg(bentoRefs.soloAcousticsRefs, committedAccentHex, committedSecondaryHex, acEnergy, committed.telemetrySeed);
@@ -3024,13 +2738,11 @@
           bentoRefs.pinholeDots[pd].setAttribute('data-lit', pd < litN ? '1' : '0');
         }
       }
-      if (bentoRefs.orchTopoTitle) {
-        bentoRefs.orchTopoTitle.textContent = pack.orchTopo;
-      }
-      if (bentoRefs.plannerRoleEl) bentoRefs.plannerRoleEl.textContent = pack.planner;
-      if (bentoRefs.runnerRoleEl) bentoRefs.runnerRoleEl.textContent = pack.runner;
-      if (bentoRefs.plannerValEl) bentoRefs.plannerValEl.textContent = bSpec.plannerTopoLabel || '6C High';
-      if (bentoRefs.runnerValEl) bentoRefs.runnerValEl.textContent = '1H High';
+      setTxt(bentoRefs.orchTopoTitle, pack.orchTopo);
+      setTxt(bentoRefs.plannerRoleEl, pack.planner);
+      setTxt(bentoRefs.runnerRoleEl, pack.runner);
+      setTxt(bentoRefs.plannerValEl, bSpec.plannerTopoLabel || '6C High');
+      setTxt(bentoRefs.runnerValEl, '1H High');
 
       /* Integrated Machined Controls */
       var isFull = stageMode === 'fullscreen';
@@ -3038,7 +2750,7 @@
       var modeTitle = isFull ? pack.dockReturn : pack.stageExpand;
       var modePathD = isFull ? 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5' : 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
 
-      bentoRefs.modeLabelSpan.textContent = modeBtnText;
+      setTxt(bentoRefs.modeLabelSpan, modeBtnText);
       bentoRefs.stageModeBtn.setAttribute('data-stage-mode', stageMode);
       bentoRefs.stageModeBtn.setAttribute('aria-pressed', isFull ? 'true' : 'false');
       bentoRefs.stageModeBtn.setAttribute('aria-label', modeTitle);

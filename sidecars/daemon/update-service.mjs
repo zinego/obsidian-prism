@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { createProxyFetch, redactProxySecrets } from './proxy-fetch.mjs';
 
 export const GITHUB_REPO = 'RMvdesi/obsidian-prism';
 export const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
@@ -200,16 +201,26 @@ async function readResponseBufferWithLimit(res, maxBytes) {
   throw new Error('unsupported_response_body');
 }
 
+function readPackageVersion(fallback = '1.0.9') {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
+  } catch {}
+  return fallback;
+}
+
+const DEFAULT_CURRENT_VERSION = readPackageVersion();
+
 function normalizeVersionStr(v) {
   return String(v || '').trim().replace(/^v/i, '');
 }
 
 export class UpdateService {
   constructor({
-    fetchFn = globalThis.fetch,
+    fetchFn = null,
     spawnFn = spawn,
     platform = process.platform,
-    currentVersion = '1.0.8-beta.3',
+    currentVersion = DEFAULT_CURRENT_VERSION,
     channel = 'stable',
     checkTtlMs = CHECK_TTL_MS,
     manualCooldownMs = MANUAL_COOLDOWN_MS,
@@ -217,11 +228,17 @@ export class UpdateService {
     maxAssetBytes = MAX_ASSET_BYTES,
     lstatSyncFn = fs.lstatSync,
     nowFn = Date.now,
+    config = null,
+    getConfig = null,
+    proxyOptions = null,
   } = {}) {
-    this.fetchFn = fetchFn;
+    this.fetchFn =
+      typeof fetchFn === 'function'
+        ? fetchFn
+        : createProxyFetch({ ...(proxyOptions || {}), config, getConfig });
     this.spawnFn = spawnFn;
     this.platform = platform;
-    this.currentVersion = normalizeVersionStr(currentVersion) || '1.0.8-beta.3';
+    this.currentVersion = normalizeVersionStr(currentVersion) || DEFAULT_CURRENT_VERSION;
     this.channel = normalizeUpdateChannel(channel);
     this.checkTtlMs = Math.max(0, Number(checkTtlMs) || 0);
     this.manualCooldownMs = Math.max(0, Number(manualCooldownMs) || 0);
@@ -422,6 +439,35 @@ export class UpdateService {
     };
   }
 
+  _recordNoUpdate(targetChannel, checkedAt, manual, extra = null) {
+    const res = {
+      ok: true,
+      channel: targetChannel,
+      isPrerelease: false,
+      currentVersion: this.currentVersion,
+      latestVersion: this.currentVersion,
+      latestTag: null,
+      hasUpdate: false,
+      ...(extra || {}),
+      mode: this.platform === 'win32' ? 'installer' : 'manual',
+      hotReloadCapable: this.platform === 'win32',
+      manualRequired: this.platform !== 'win32',
+      releaseUrl: RELEASES_PAGE_URL,
+      downloadUrl: null,
+      checkedAt,
+      applying: this.applying,
+      lastError: null,
+    };
+    if (this.channel === targetChannel) {
+      this._lastError = null;
+      this._lastRelease = null;
+      this._lastCheckAt = checkedAt;
+      if (manual) this._lastManualCheckAt = checkedAt;
+      this._lastCheckResult = res;
+    }
+    return res;
+  }
+
   async checkForUpdates({ force = false, manual = false, channel = null } = {}) {
     if (channel !== null && channel !== undefined) {
       this.setChannel(channel);
@@ -479,6 +525,7 @@ export class UpdateService {
           timeoutMs: 15_000,
         });
         if (!res.ok) {
+          try { await res.body?.cancel?.(); } catch {}
           const errCode = `http_${res.status}`;
           if (this.channel === targetChannel) this._lastError = errCode;
           return {
@@ -496,62 +543,11 @@ export class UpdateService {
         let rel = null;
         if (targetChannel === 'beta') {
           rel = this._pickBestBetaOrStableRelease(payload);
-          if (!rel) {
-            const emptyBetaRes = {
-              ok: true,
-              channel: targetChannel,
-              isPrerelease: false,
-              currentVersion: this.currentVersion,
-              latestVersion: this.currentVersion,
-              latestTag: null,
-              hasUpdate: false,
-              mode: this.platform === 'win32' ? 'installer' : 'manual',
-              hotReloadCapable: this.platform === 'win32',
-              manualRequired: this.platform !== 'win32',
-              releaseUrl: RELEASES_PAGE_URL,
-              downloadUrl: null,
-              checkedAt,
-              applying: this.applying,
-              lastError: null,
-            };
-            if (this.channel === targetChannel) {
-              this._lastError = null;
-              this._lastRelease = null;
-              this._lastCheckAt = checkedAt;
-              if (manual) this._lastManualCheckAt = checkedAt;
-              this._lastCheckResult = emptyBetaRes;
-            }
-            return emptyBetaRes;
-          }
+          if (!rel) return this._recordNoUpdate(targetChannel, checkedAt, manual);
         } else {
           rel = payload;
           if (rel?.draft === true || rel?.prerelease === true) {
-            const skippedRes = {
-              ok: true,
-              channel: targetChannel,
-              isPrerelease: false,
-              currentVersion: this.currentVersion,
-              latestVersion: this.currentVersion,
-              latestTag: null,
-              hasUpdate: false,
-              skippedPrerelease: true,
-              mode: this.platform === 'win32' ? 'installer' : 'manual',
-              hotReloadCapable: this.platform === 'win32',
-              manualRequired: this.platform !== 'win32',
-              releaseUrl: RELEASES_PAGE_URL,
-              downloadUrl: null,
-              checkedAt,
-              applying: this.applying,
-              lastError: null,
-            };
-            if (this.channel === targetChannel) {
-              this._lastError = null;
-              this._lastRelease = null;
-              this._lastCheckAt = checkedAt;
-              if (manual) this._lastManualCheckAt = checkedAt;
-              this._lastCheckResult = skippedRes;
-            }
-            return skippedRes;
+            return this._recordNoUpdate(targetChannel, checkedAt, manual, { skippedPrerelease: true });
           }
         }
 
@@ -591,7 +587,7 @@ export class UpdateService {
         }
         return out;
       } catch (err) {
-        const msg = String(err?.message || err || 'check_failed');
+        const msg = redactProxySecrets(String(err?.message || err || 'check_failed'));
         if (this.channel === targetChannel) this._lastError = msg;
         return {
           ...this.getStatus(),
@@ -786,7 +782,7 @@ export class UpdateService {
         if (tmpDir) {
           try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
         }
-        const msg = String(err?.message || err || 'apply_failed');
+        const msg = redactProxySecrets(String(err?.message || err || 'apply_failed'));
         this._lastError = msg;
         if (auto && latestTag) {
           this._failedAutoTags.add(latestTag);

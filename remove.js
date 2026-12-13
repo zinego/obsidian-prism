@@ -22,15 +22,29 @@ const REDLINE_DIR_SEGMENTS = new Set([
   'prism-knowledge-space',
   'antigravity-spark',
 ]);
-const PURGE_EXACT_FILES = [
+let sharedPurgeDataFiles = null;
+try {
+  const manifestMod = require('./src/platform/install-manifest.cjs');
+  if (Array.isArray(manifestMod?.PURGE_DATA_FILES) && manifestMod.PURGE_DATA_FILES.length > 0) {
+    sharedPurgeDataFiles = [...manifestMod.PURGE_DATA_FILES];
+  }
+} catch {}
+const PURGE_EXACT_FILES = sharedPurgeDataFiles || [
   'obsidian-prism-config.backup.json',
   'obsidian-prism-thought.json',
   'obsidian-prism-thought-cache.json',
   USAGE_ROLLUP_CACHE_FILENAME,
+  'obsidian-prism-storage-guard-state.json',
   'obsidian-prism-sidebar.json',
   'obsidian-prism-sidebar.json.lock',
   'obsidian-prism-wallpaper.json',
   'obsidian-prism-suggester.json',
+  'llm-profiles.json',
+  'project-partitions.json',
+  'obsidian-prism-proxy.json',
+  'obsidian-prism-network-proxy.json',
+  'obsidian-prism-we-props.json',
+  'obsidian-prism-drafts.json',
 ];
 
 function parseCliArgs(argv = process.argv.slice(2)) {
@@ -223,6 +237,38 @@ function purgeUserPluginData(opts = {}) {
     } catch {}
   }
 
+  const sidecarPluginDir = geminiRoot ? path.join(geminiRoot, 'antigravity', 'sidecar_data', 'obsidian-prism') : null;
+  if (sidecarPluginDir && !hasRedlineSegment(sidecarPluginDir) && !hasSymlinkInChain(sidecarPluginDir, geminiRoot) && fs.existsSync(sidecarPluginDir)) {
+    try {
+      const spStat = fs.lstatSync(sidecarPluginDir);
+      if (!spStat.isSymbolicLink() && spStat.isDirectory()) {
+        for (const f of ['obsidian-prism-wallpaper.json', 'obsidian-prism-we-props.json', '.bundle-cache.json']) {
+          const fp = path.join(sidecarPluginDir, f);
+          if (safeUnlinkNoSymlink(fp)) purgedPaths.push(fp);
+        }
+        for (const entry of fs.readdirSync(sidecarPluginDir, { withFileTypes: true })) {
+          if (entry.isSymbolicLink()) continue;
+          if (entry.isFile() && /-cache\.json$/i.test(entry.name)) {
+            const fp = path.join(sidecarPluginDir, entry.name);
+            if (safeUnlinkNoSymlink(fp)) purgedPaths.push(fp);
+          }
+        }
+        for (const d of ['dlc', 'we-scene-props', '.bundle-cache']) {
+          const dp = path.join(sidecarPluginDir, d);
+          if (!hasRedlineSegment(dp) && !hasSymlinkInChain(dp, sidecarPluginDir) && fs.existsSync(dp)) {
+            try {
+              const dStat = fs.lstatSync(dp);
+              if (!dStat.isSymbolicLink() && dStat.isDirectory()) {
+                fs.rmSync(dp, { recursive: true, force: true });
+                purgedPaths.push(dp);
+              }
+            } catch {}
+          }
+        }
+      }
+    } catch {}
+  }
+
   return purgedPaths;
 }
 
@@ -400,6 +446,7 @@ if (require.main === module) {
 
 module.exports = {
   USAGE_ROLLUP_CACHE_FILENAME,
+  PURGE_EXACT_FILES,
   DAEMON_STOP_POLL_MS,
   DAEMON_STOP_GRACEFUL_TIMEOUT_MS,
   DAEMON_STOP_SIGKILL_WAIT_MS,

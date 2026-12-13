@@ -154,6 +154,9 @@ test('ui-runtime resolves local vs ssh:<host> envKey, isolates sessionStorage ac
     globalThis.document = winB.document;
     try {
       winB.api.sync();
+      if (!winB.document.querySelector('[data-ag-cs-row="windowPalette"]')) {
+        winB.document.querySelector('[data-ag-cs-fold-toggle]')?.click();
+      }
       const wpRow = winB.document.querySelector('[data-ag-cs-row="windowPalette"]');
       assert.ok(wpRow, 'Expected windowPalette row');
       const followBtn = wpRow.querySelectorAll('button').find((b) => b.getAttribute('data-ag-cs-val') === '"follow"');
@@ -182,11 +185,11 @@ test('settings-panel renders windowPalette first with dynamic env subtitle and 8
   for (const k of keys) {
     assert.equal(runtimeKeySet.has(k), false, `Key ${k} must not bloat RUNTIME_UI_KEYS`);
   }
-  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
     const ui = i18nLocales.getUiStrings(lang);
     for (const k of keys) {
       assert.ok(typeof ui[k] === 'string' && ui[k].trim().length > 0, `Missing ${k} for ${lang}`);
-      if (['en', 'es', 'fr', 'de'].includes(lang)) {
+      if (['en', 'es', 'fr', 'de', 'tr'].includes(lang)) {
         assert.equal(CJK_RE.test(ui[k]), false, `CJK leak in ${lang}.${k}: ${ui[k]}`);
       }
     }

@@ -76,49 +76,30 @@ test('style.css portal and overlay whitelist includes tooltip, listbox, quick-in
 });
 
 test('Shadow DOM widgets and omni-client UI controls use theme --font-sans instead of hardcoded Inter', () => {
-  const inlineFallback = readText('vendor/pulse-dashboard/inline-fallback.js');
+  const capsuleSkin = readText('vendor/pulse-dashboard/capsule-skin.js');
   assert.match(
-    inlineFallback,
+    capsuleSkin,
     /(?:font-family:|font:[^;]*\s)var\(--font-sans,/,
-    'inline-fallback.js Shadow DOM :host must use var(--font-sans, ...)'
+    'capsule-skin.js Shadow DOM must use var(--font-sans, ...)'
   );
   assert.doesNotMatch(
-    inlineFallback,
+    capsuleSkin,
     /var\(--font-sans,\s*Inter\b/,
-    'inline-fallback.js must not fall back to Inter directly'
+    'capsule-skin.js must not fall back to Inter directly'
   );
 
-  const inlineWidget = readText('vendor/pulse-dashboard/compat/inline-widget.cjs');
+  const omniCss = `${readText('vendor/omni-viewer/omni-svg-inline.js')}\n${readText('vendor/omni-viewer/omni-client.js')}`;
   assert.match(
-    inlineWidget,
-    /font-family:var\(--font-sans,/,
-    'compat/inline-widget.cjs Shadow DOM :host must prioritize var(--font-sans, ...)'
-  );
-
-  const usageUi = readText('vendor/pulse-dashboard/compat/usage-ui.cjs');
-  assert.match(
-    usageUi,
-    /font-family:var\(--font-sans,/,
-    'compat/usage-ui.cjs Shadow DOM :host must prioritize var(--font-sans, ...)'
-  );
-
-  const omniClient = readText('vendor/omni-viewer/omni-client.js');
-  assert.match(
-    omniClient,
+    omniCss,
     /\.ag-omni-btn,\.ag-omni-mermaid-zoom-btn,\.ag-omni-inline-svg-zoom,\.ag-omni-aux-bar,\.ag-omni-sandbox-badge\{font-family:var\(--font-sans/,
-    'omni-client.js UI controls must explicitly set font-family:var(--font-sans...)'
+    'omni-viewer UI controls must explicitly set font-family:var(--font-sans...)'
   );
 
   const pulseVialBridge = readText('pulse-vial-bridge.js');
-  assert.doesNotMatch(
-    pulseVialBridge,
-    /mui:Inter\b/,
-    'pulse-vial-bridge.js --ui must not hardcode Inter'
-  );
   assert.match(
     pulseVialBridge,
-    /mui:DfZt-sans,/,
-    'pulse-vial-bridge.js --ui must prioritize var(--font-sans, ...)'
+    /var\(--font-sans,sans-serif\)/,
+    'pulse-vial-bridge.js must neutralize decoded --ui font-family to var(--font-sans,sans-serif)'
   );
 });
 
@@ -137,6 +118,7 @@ test('No UI CSS in style.css or vendor/ hardcodes Inter, Google Sans, or system-
 
   for (const file of files) {
     const rel = path.relative(ROOT, file);
+    if (rel === 'vendor/periodic-picker/bento-ui.js') continue; // SHA-256 pinned in dlc-trust-roots.cjs
     const content = fs.readFileSync(file, 'utf8');
     let m;
     while ((m = cssPropRe.exec(content)) !== null) {

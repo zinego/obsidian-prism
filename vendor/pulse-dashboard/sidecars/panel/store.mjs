@@ -5,8 +5,10 @@ import { BackgroundStatistics } from './background-statistics.mjs';
 import { dirname, join } from 'node:path';
 import { collectionFailure } from './collection-state.mjs';
 import { createHash } from 'node:crypto';
+import { quotaAccountHash, quotaContextKey, runWithQuotaAccountContext } from '../../../../src/daemon/quota-guard.mjs';
 import { AntigravityClient } from './client.mjs';
 import { quotaMetrics, trajectoryMetrics } from './metrics.mjs';
+import { extractModelEnums, extractModelLabelMap } from './renderer-rpc-normalizers.mjs';
 import { SessionHistory, usableMetrics, reconcileMetrics, safeMetrics } from './history.mjs';
 import { TranscriptReader } from './transcript.mjs';
 import { DelegatedUsage } from './delegated-usage.mjs';
@@ -78,8 +80,16 @@ export function fallbackQuotaFromUserStatus(user, now = Date.now()) {
     else if (/claude|anthropic|gpt|openai|\bo[134]\b/.test(hay)) { family = 'claude'; displayName = 'Claude / GPT'; }
     else if (/gemini|google|carbon|hydrogen/.test(hay)) { family = 'gemini'; displayName = 'Gemini'; }
     else if (modelId || label) { family = (modelId || label).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'model'; }
-    const winKey = typeof qi.window === 'string' && /week|7d|7_days/i.test(qi.window) ? 'weekly' : '5h';
     const resetTime = toIsoResetTime(qi.resetTime ?? qi.resetAt);
+    let winKey = '5h';
+    if (typeof qi.window === 'string' && qi.window.trim()) {
+      winKey = /week|7d|7_days/i.test(qi.window) ? 'weekly' : '5h';
+    } else if (resetTime) {
+      const resetMs = Date.parse(resetTime);
+      if (Number.isFinite(resetMs) && resetMs - now > 12 * 3600 * 1000) {
+        winKey = 'weekly';
+      }
+    }
     const bucket = {
       bucketId: `${family}-${winKey}`,
       window: winKey,
@@ -118,18 +128,19 @@ export class MetricsStore {
     const cdpPort = opts.cdpPort ?? opts.debugPort ?? null;
     const client = isClientInstance
       ? clientOrOpts
-      : (opts.client || new AntigravityClient({ ...(cdpPort ? { cdpPort } : {}), ...(typeof opts.rendererRpc === 'function' ? { rendererRpc: opts.rendererRpc } : {}), ...(opts.dataDir ? { paths: () => platformPaths({ dataDir: resolvedDataDir }) } : {}) }));
+      : (opts.client || new AntigravityClient({ quotaGuard: opts.quotaGuard, ...(cdpPort ? { cdpPort } : {}), ...(typeof opts.rendererRpc === 'function' ? { rendererRpc: opts.rendererRpc } : {}), ...(opts.dataDir ? { paths: () => platformPaths({ dataDir: resolvedDataDir }) } : {}) }));
     if (cdpPort && typeof client.setCdpPort === 'function') client.setCdpPort(cdpPort);
 
     const history = opts.history || new SessionHistory(join(resolvedDataDir, 'history-v1'));
     const onTrajectory = opts.onTrajectory || null;
     const onBackgroundResult = opts.onBackgroundResult || null;
     const background = opts.background;
-    const transcripts = opts.transcripts !== undefined ? opts.transcripts : new TranscriptReader();
+    const transcripts = opts.transcripts;
     const owns = opts.owns || (() => true);
 
     this.dataDir = resolvedDataDir;
     this.client = client;
+    this.quotaScopeKey = opts.quotaScopeKey;
     this.history = history;
     this.onTrajectory = onTrajectory;
     this.onBackgroundResult = onBackgroundResult;
@@ -180,6 +191,17 @@ export class MetricsStore {
   storageScope(identity = this.identity) { return identity || LOCAL_SCOPE; }
   quota = null;
   quotaAt = 0;
+  quotaDegraded = false;
+  quotaDegradedCount = 0;
+  quotaDegradedRetryAfter = 0;
+  quotaStaleReason = null;
+  lastResetRefreshAttemptAt = 0;
+  quotaFailureCount = 0;
+  quotaRetryAfter = 0;
+  quotaLastError = null;
+  quotaPrimaryFailureCount = 0;
+  quotaPrimaryRetryAfter = 0;
+  quotaPrimaryLastError = null;
   quotaPending = null;
   identity = null;
   serverPid = null;
@@ -237,32 +259,126 @@ export class MetricsStore {
 
   async refreshQuota(force = false) {
     if (!this.owned()) throw new Error('后台已重新连接，请等待刷新');
-    if (!force && this.quota && Date.now() - this.quotaAt < 60000) return;
+    const now = Date.now();
+    const parseResetMs = (w) => {
+      const ms = typeof w?.resetAt === 'string' ? Date.parse(w.resetAt) : NaN;
+      return Number.isFinite(ms) ? ms : NaN;
+    };
+    const resetDue =
+      now - (this.lastResetRefreshAttemptAt || 0) >= 60000 &&
+      Array.isArray(this.quota) &&
+      this.quota.some((g) => ['5h', 'weekly'].some((k) => {
+        const w = g?.windows?.[k];
+        if (!w || w.available === false || w.disabled === true) return false;
+        const ms = parseResetMs(w);
+        return Number.isFinite(ms) && ms <= now && this.quotaAt < ms;
+      }));
+    const applyLiveExpiry = (groups) => {
+      if (!Array.isArray(groups)) return groups;
+      let changed = false;
+      const next = groups.map((g) => {
+        if (!g?.windows) return g;
+        let gChanged = false;
+        const nextWin = { ...g.windows };
+        for (const k of ['5h', 'weekly']) {
+          const w = nextWin[k];
+          if (!w || w.available === false || w.disabled === true || w.expired) continue;
+          const ms = parseResetMs(w);
+          if (Number.isFinite(ms) && ms <= now) {
+            nextWin[k] = { ...w, expired: true };
+            gChanged = true;
+          }
+        }
+        if (!gChanged) return g;
+        changed = true;
+        return { ...g, windows: nextWin };
+      });
+      return changed ? next : groups;
+    };
+    if (!force && this.quotaDegraded && now < this.quotaDegradedRetryAfter) {
+      if (this.quota) this.quota = applyLiveExpiry(this.quota);
+      return;
+    }
+    if (!force && now < this.quotaPrimaryRetryAfter) {
+      if (this.quota) {
+        this.quota = applyLiveExpiry(this.quota);
+        return;
+      }
+      if (this.quotaPrimaryLastError) throw this.quotaPrimaryLastError;
+    }
+    if (!force && !resetDue && !this.quotaDegraded && this.quota && now - this.quotaAt < 60000) {
+      this.quota = applyLiveExpiry(this.quota);
+      return;
+    }
+    if (!force && now < this.quotaRetryAfter) {
+      if (this.quota) this.quota = applyLiveExpiry(this.quota);
+      throw (this.quotaLastError || new Error('GetUserStatus temporarily unavailable'));
+    }
     if (this.quotaPending) return this.quotaPending;
-    const epoch = this.epoch;
+    if (resetDue) this.lastResetRefreshAttemptAt = now;
+    const forceUpstreamQuota = Boolean(force || resetDue || this.quotaDegraded || !this.quotaAt || (now - this.quotaAt >= 60000));
+    let epoch = this.epoch;
     this.quotaPending = (async () => {
-      const user = await this.client.call('GetUserStatus');
+      let user;
+      try {
+        user = await this.client.call('GetUserStatus');
+      } catch (err) {
+        if (!this.owned() || epoch !== this.epoch) throw new Error('后台已重新连接，请等待刷新');
+        this.quotaFailureCount = Math.min((this.quotaFailureCount || 0) + 1, 5);
+        const cooldownMs = Math.min(60000, 5000 * (2 ** (this.quotaFailureCount - 1)));
+        this.quotaRetryAfter = Date.now() + cooldownMs;
+        this.quotaLastError = err;
+        if (this.quota) this.quota = applyLiveExpiry(this.quota);
+        throw err;
+      }
       if (!this.owned() || epoch !== this.epoch) throw new Error('后台已重新连接，请等待刷新');
-      const email = user.userStatus?.email;
-      const identity = email ? createHash('sha256').update(email).digest('hex') : null;
+      this.quotaFailureCount = 0;
+      this.quotaRetryAfter = 0;
+      this.quotaLastError = null;
+      const identity = quotaAccountHash(user.userStatus?.email);
       if (identity !== this.identity) {
+        epoch = ++this.epoch;
+        this.knownModelEnums = null;
+        this.knownModelLabels = null;
         this.background?.reset();
         this.delegated.reset();
         this.transcripts?.reset();
         this.client.resetTrajectories?.();
         this.quota = null;
         this.quotaAt = 0;
+        this.quotaDegraded = false;
+        this.quotaDegradedCount = 0;
+        this.quotaDegradedRetryAfter = 0;
+        this.quotaStaleReason = null;
+        this.lastResetRefreshAttemptAt = 0;
+        this.quotaFailureCount = 0;
+        this.quotaRetryAfter = 0;
+        this.quotaLastError = null;
+        this.quotaPrimaryFailureCount = 0;
+        this.quotaPrimaryRetryAfter = 0;
+        this.quotaPrimaryLastError = null;
         this.sessions.clear();
         this.summaries = [];
         this.summariesAt = 0;
+        this.summariesPending = null;
         this.clearUsagePersistenceErrors();
       }
       this.identity = identity;
+      const enums = extractModelEnums(user);
+      if (enums.size > 0) this.knownModelEnums = enums;
+      const labels = extractModelLabelMap(user);
+      if (labels.size > 0) this.knownModelLabels = labels;
+      let fetchedAt;
       let primaryQuota = null;
       let quotaErr = null;
       try {
-        const response = await this.client.call('RetrieveUserQuotaSummary', force ? { forceRefresh: true } : {});
+        const scopeKey = this.quotaScopeKey || this.client?.server?.scopeKey || 'local';
+        const response = await runWithQuotaAccountContext(
+          { accountHash: identity || null, scopeKey },
+          () => this.client.call('RetrieveUserQuotaSummary', forceUpstreamQuota ? { forceRefresh: true } : {})
+        );
         if (!this.owned() || epoch !== this.epoch || identity !== this.identity) throw new Error('后台已重新连接，请等待刷新');
+        fetchedAt = response?.fetchedAt ?? Date.now();
         primaryQuota = quotaMetrics(response);
       } catch (err) {
         if (!this.owned() || epoch !== this.epoch || identity !== this.identity) throw new Error('后台已重新连接，请等待刷新');
@@ -274,66 +390,109 @@ export class MetricsStore {
       if (!hasUsablePool(primaryQuota)) {
         const fallbackQuota = fallbackQuotaFromUserStatus(user);
         if (hasUsablePool(fallbackQuota)) {
+          const ts = Date.now();
           this.quota = fallbackQuota;
-          this.quotaAt = Date.now();
+          this.quotaAt = ts;
+          this.quotaDegraded = true;
+          this.quotaDegradedCount = Math.min((this.quotaDegradedCount || 0) + 1, 5);
+          this.quotaDegradedRetryAfter = ts + Math.min(60000, 5000 * (2 ** (this.quotaDegradedCount - 1)));
+          this.quotaStaleReason = quotaErr ? String(quotaErr.message || quotaErr) : 'quota_fallback';
           return;
         }
-        if (quotaErr) throw quotaErr;
+        const primaryBackoffs = [5000, 15000, 30000, 60000];
+        this.quotaPrimaryFailureCount = Math.min((this.quotaPrimaryFailureCount || 0) + 1, 4);
+        const backoffMs = primaryBackoffs[this.quotaPrimaryFailureCount - 1] ?? 60000;
+        this.quotaPrimaryRetryAfter = Date.now() + backoffMs;
+        this.quotaPrimaryLastError = quotaErr || new Error('empty_quota_groups');
+        if (quotaErr) {
+          if (this.quota) {
+            this.quotaDegraded = true;
+            this.quotaStaleReason = String(quotaErr.message || quotaErr);
+          }
+          throw quotaErr;
+        }
+        if (!hasUsablePool(this.quota)) {
+          this.quota = Array.isArray(primaryQuota) ? primaryQuota : [];
+          this.quotaAt = 0;
+        }
+        this.quotaDegraded = true;
+        this.quotaStaleReason = 'empty_quota_groups';
+        return;
       }
-      this.quota = Array.isArray(primaryQuota) ? primaryQuota : [];
-      this.quotaAt = Date.now();
+      this.quotaDegraded = false;
+      this.quotaDegradedCount = 0;
+      this.quotaDegradedRetryAfter = 0;
+      this.quotaStaleReason = null;
+      this.quotaPrimaryFailureCount = 0;
+      this.quotaPrimaryRetryAfter = 0;
+      this.quotaPrimaryLastError = null;
+      this.quota = primaryQuota;
+      this.quotaAt = fetchedAt ?? Date.now();
     })().finally(() => { this.quotaPending = null; });
     return this.quotaPending;
   }
 
+  _isRemoteScope() {
+    return /^(?:ssh|remote|wsl|dev-container):/i.test(String(this.quotaScopeKey || this.client?.server?.scopeKey || ''));
+  }
+
   async listConversations(force = false) {
     if (!this.owned()) throw new Error('后台已重新连接，请等待刷新');
-    if (!force && Date.now() - this.summariesAt < 12000) return this.summaries;
+    const isRemote = this._isRemoteScope();
+    if (!force && Date.now() - this.summariesAt < (isRemote ? 60000 : 12000)) return this.summaries;
+    if (this.summariesPending) return this.summariesPending;
     const scope = this.identity, epoch = this.epoch;
-    const response = await this.client.call('GetAllCascadeTrajectories', { excludeSubtrajectories: false });
-    if (!this.owned() || scope !== this.identity || epoch !== this.epoch) throw new Error('后台已重新连接，请等待刷新');
-    const toEpochMs = (t) => {
-      if (t === undefined || t === null || t === '') return 0;
-      if (typeof t === 'bigint' || typeof t === 'number') {
-        const n = Number(t);
-        if (!Number.isFinite(n) || n <= 0) return 0;
-        return n > 1e11 ? n : n * 1000;
-      }
-      if (typeof t === 'string') return Date.parse(t) || 0;
-      if (typeof t === 'object' && t.seconds !== undefined) {
-        const s = Number(t.seconds || 0);
-        return Number.isFinite(s) && s > 0 ? s * 1000 : 0;
-      }
-      return 0;
-    };
-    this.summaries = Object.entries(response.trajectorySummaries || {})
-      .map(([id, value]) => {
-        const meta = value?.trajectoryMetadata || {};
-        const subagent = Boolean(meta.parentConversationId) || Number(meta.nestingDepth || 0) > 0;
-        const modMs = toEpochMs(value?.lastModifiedTime);
-        const modIso = typeof value?.lastModifiedTime === 'string'
-          ? value.lastModifiedTime
-          : (modMs > 0 ? new Date(modMs).toISOString() : null);
-        return {
-          id,
-          title: value?.summary || '未命名会话',
-          modifiedAt: modIso || value?.lastModifiedTime,
-          lastModifiedTime: value?.lastModifiedTime,
-          createdTime: value?.createdTime,
-          status: value?.status,
-          stepCount: value?.stepCount,
-          lastUserInputStepIndex: value?.lastUserInputStepIndex,
-          trajectoryMetadata: meta,
-          subagent,
-          parentConversationId: meta.parentConversationId || null,
-          rootConversationId: meta.rootConversationId || null,
-          workspace: extractWorkspaceName(value),
-          _sortMs: toEpochMs(value?.lastModifiedTime),
+    const p = (async () => {
+      const response = await this.client.call('GetAllCascadeTrajectories', {
+        excludeSubtrajectories: isRemote,
+        ...(isRemote ? { remote: true } : {}),
+      });
+      if (!this.owned() || scope !== this.identity || epoch !== this.epoch) throw new Error('后台已重新连接，请等待刷新');
+      const toEpochMs = (t) => {
+        if (t === undefined || t === null || t === '') return 0;
+        if (typeof t === 'bigint' || typeof t === 'number') {
+          const n = Number(t);
+          if (!Number.isFinite(n) || n <= 0) return 0;
+          return n > 1e11 ? n : n * 1000;
+        }
+        if (typeof t === 'string') return Date.parse(t) || 0;
+        if (typeof t === 'object' && t.seconds !== undefined) {
+          const s = Number(t.seconds || 0);
+          return Number.isFinite(s) && s > 0 ? s * 1000 : 0;
+        }
+        return 0;
+      };
+      this.summaries = Object.entries(response.trajectorySummaries || {})
+        .map(([id, value]) => {
+          const meta = value?.trajectoryMetadata || {};
+          const subagent = Boolean(meta.parentConversationId) || Number(meta.nestingDepth || 0) > 0;
+          const modMs = toEpochMs(value?.lastModifiedTime);
+          const modIso = typeof value?.lastModifiedTime === 'string'
+            ? value.lastModifiedTime
+            : (modMs > 0 ? new Date(modMs).toISOString() : null);
+          return {
+            id,
+            title: value?.summary || '未命名会话',
+            modifiedAt: modIso || value?.lastModifiedTime,
+            lastModifiedTime: value?.lastModifiedTime,
+            createdTime: value?.createdTime,
+            status: value?.status,
+            stepCount: value?.stepCount,
+            lastUserInputStepIndex: value?.lastUserInputStepIndex,
+            trajectoryMetadata: meta,
+            subagent,
+            parentConversationId: meta.parentConversationId || null,
+            rootConversationId: meta.rootConversationId || null,
+            workspace: extractWorkspaceName(value),
+            _sortMs: toEpochMs(value?.lastModifiedTime),
         };
       })
       .sort((a, b) => b._sortMs - a._sortMs);
-    this.summariesAt = Date.now();
-    return this.summaries;
+      this.summariesAt = Date.now();
+      return this.summaries;
+    })();
+    this.summariesPending = p;
+    try { return await p; } finally { if (this.summariesPending === p) this.summariesPending = null; }
   }
 
   async acceptBackground(scope, id, result, { database, revision, isCurrent }) {
@@ -400,19 +559,28 @@ export class MetricsStore {
     return started;
   }
 
-  async session(id, force = false) {
+  async session(id, force = false, opts = null) {
     if (!GUID.test(id)) throw new Error('会话标识无效');
     if (!this.owned()) throw new Error('后台已重新连接，请等待刷新');
     id = id.toLowerCase();
+    const freshContext = Boolean(opts?.freshContext);
     const identity = this.identity, scope = this.storageScope(identity), epoch = this.epoch;
     let entry = this.sessions.get(id);
-    if (entry?.pending) return entry.pending;
-    if (!force && entry?.data && Date.now() - entry.updatedAt < 4500) return entry.data;
+    if (entry?.pending) {
+      if (!freshContext || entry.pendingFreshContext) return entry.pending;
+      try { await entry.pending; } catch {}
+      if (!this.owned() || identity !== this.identity || epoch !== this.epoch) throw new Error('后台已重新连接，请等待刷新');
+      entry = this.sessions.get(id);
+      if (entry?.pending) return entry.pending;
+    }
+    const isSettledProxy = this.client?.server?.mode === 'renderer-proxy' && Boolean(this.client?._isProxySettled?.(entry?.data));
+    if (!force && !freshContext && entry?.data && ((!this._isRemoteScope() && (Date.now() - entry.updatedAt < 4500 || (isSettledProxy && Date.now() - entry.updatedAt < 10000))) || (this._isRemoteScope() && Date.now() - entry.updatedAt < 15000))) return entry.data;
     entry ||= {};
     this.sessions.delete(id);
     this.sessions.set(id, entry);
     this.evictSessions(id);
     const current = () => this.owned() && identity === this.identity && epoch === this.epoch && this.sessions.get(id) === entry;
+    entry.pendingFreshContext = freshContext;
     entry.pending = (async () => {
       if (!entry.data) {
         const saved = await this.history.load(scope, id);
@@ -428,19 +596,37 @@ export class MetricsStore {
         if (state?.state === 'processing') return entry.data || null;
         if (entry.backgroundReady) {
           const age = Date.now() - (entry.backgroundCompletedAt || 0);
-          if (force && age < BACKGROUND_MANUAL_COOLDOWN_MS) return entry.data;
-          if (!force && Date.now() - entry.backgroundCheckedAt < 30000) return entry.data;
-          const summary = await this.client.reader.summary(id, null, force);
+          if (force && !freshContext && age < BACKGROUND_MANUAL_COOLDOWN_MS) return entry.data;
+          if (!force && !freshContext && Date.now() - entry.backgroundCheckedAt < 30000) return entry.data;
+          const summary = await this.client.reader.summary(id, null, force, freshContext);
           if (!current()) throw Error('后台已重新连接，请等待刷新');
           entry.backgroundCheckedAt = Date.now();
           const revision = JSON.stringify([summary.stepCount ?? null, summary.lastModifiedTime ?? null, summary.status ?? null, summary.lastUserInputStepIndex ?? null]);
-          if (revision === entry.backgroundRevision && age < (force ? BACKGROUND_MANUAL_COOLDOWN_MS : BACKGROUND_RECHECK_MS)) return entry.data;
+          if (revision === entry.backgroundRevision && age < (force || freshContext ? BACKGROUND_MANUAL_COOLDOWN_MS : BACKGROUND_RECHECK_MS)) return entry.data;
         }
         this.startBackground(scope, id, entry, current);
         return entry.data || null;
       }
-      const raw = await this.client.trajectory(id, { force, isCurrent: current });
+      const useIncremental = !force && Boolean(entry.data && entry.lastStepSig && Number.isInteger(entry.lastStepCount));
+      let raw = await this.client.trajectory(id, {
+        force,
+        freshContext,
+        isCurrent: current,
+        ...(useIncremental ? { lastStepCount: entry.lastStepCount, lastStepSig: entry.lastStepSig } : {}),
+      });
       if (!current()) throw new Error('后台已重新连接，请等待刷新');
+      if (raw && raw.unchanged === true && !entry.data) {
+        raw = await this.client.trajectory(id, { force: true, freshContext: true, isCurrent: current });
+        if (!current()) throw new Error('后台已重新连接，请等待刷新');
+      }
+      if (raw && raw.unchanged === true && entry.data) {
+        entry.collection = null;
+        entry.updatedAt = Date.now();
+        entry.lastSuccessAt = new Date().toISOString();
+        if (Number.isInteger(raw.numTotalSteps) && raw.numTotalSteps >= 0) entry.lastStepCount = raw.numTotalSteps;
+        if (typeof raw.lastStepSig === 'string' && raw.lastStepSig) entry.lastStepSig = raw.lastStepSig;
+        return entry.data;
+      }
       if (this.onTrajectory) {
         try {
           const result = await this.onTrajectory(scope, id, raw, { isCurrent: current, guardKey: entry });
@@ -452,7 +638,12 @@ export class MetricsStore {
       if (!current()) throw new Error('后台已重新连接，请等待刷新');
       entry.collection = null;
       entry.lastSuccessAt = new Date().toISOString();
-      const fresh = trajectoryMetrics(raw);
+      const rawStepsCount = Number(raw?.numTotalSteps ?? raw?.trajectory?.steps?.length);
+      if (Number.isSafeInteger(rawStepsCount) && rawStepsCount >= 0) entry.lastStepCount = rawStepsCount;
+      if (typeof raw?.lastStepSig === 'string' && raw.lastStepSig) entry.lastStepSig = raw.lastStepSig;
+      const fresh = trajectoryMetrics(raw, null, (this.knownModelEnums || this.knownModelLabels)
+        ? { knownModelEnums: this.knownModelEnums, knownModelLabels: this.knownModelLabels }
+        : null);
       fresh.delegatedConversations = [...new Set([...delegatedIds(id, raw, this.client.reader?.summaries || {}), ...(entry.data?.delegatedConversations || [])])].slice(0, 128);
       fresh.taskUsage = this.delegated.request(scope, id, raw, { saved: entry.data?.taskUsage, knownIds: fresh.delegatedConversations, force, isCurrent: current });
       try {
@@ -482,11 +673,11 @@ export class MetricsStore {
         }
         throw error;
       })
-      .finally(() => { entry.pending = null; });
+      .finally(() => { entry.pending = null; entry.pendingFreshContext = false; });
     return entry.pending;
   }
 
-  async snapshot({ conversationId, force = false, quotaRefresh = false, selectLatest = true, cdpPort = null } = {}) {
+  async snapshot({ conversationId, force = false, freshContext = false, quotaRefresh = false, selectLatest = true, cdpPort = null, includeConversations = true } = {}) {
     if (cdpPort) this.setCdpPort(cdpPort);
     let connection = 'live', error = null, speed = null, sessionError = null, collection = null;
     try {
@@ -500,10 +691,21 @@ export class MetricsStore {
         this.transcripts?.reset();
         this.quota = null;
         this.quotaAt = 0;
+        this.quotaDegraded = false;
+        this.quotaDegradedCount = 0;
+        this.quotaDegradedRetryAfter = 0;
+        this.quotaStaleReason = null;
+        this.quotaFailureCount = 0;
+        this.quotaRetryAfter = 0;
+        this.quotaLastError = null;
+        this.quotaPrimaryFailureCount = 0;
+        this.quotaPrimaryRetryAfter = 0;
+        this.quotaPrimaryLastError = null;
         this.sessions.clear();
         this.identity = null;
         this.summaries = [];
         this.summariesAt = 0;
+        this.summariesPending = null;
         this.serverPid = server.pid;
         this.clearUsagePersistenceErrors();
       }
@@ -525,7 +727,7 @@ export class MetricsStore {
       const selected = conversationId || (selectLatest !== false ? summaries[0]?.id : null);
       if (selected) {
         try {
-          speed = await this.session(selected, force);
+          speed = await this.session(selected, force, { freshContext });
         } catch (e) {
           sessionError = e.message;
         }
@@ -545,16 +747,23 @@ export class MetricsStore {
         collection = { ...entry?.collection, ...this.background?.state(conversationId.toLowerCase()), freshness: usableMetrics(speed) ? 'saved' : 'unavailable', lastSuccessAt: entry.lastSuccessAt || null };
       }
     }
+    if (this.quotaDegraded && connection === 'live') {
+      connection = 'degraded';
+    }
+    const stale = Boolean(this.quotaDegraded || connection !== 'live');
     return {
       connection,
       error,
+      stale,
+      ...(this.quotaStaleReason && error == null ? { quotaError: this.quotaStaleReason } : {}),
       sessionError,
       collection,
       serverTime: new Date().toISOString(),
+      quotaContext: quotaContextKey(this.quotaScopeKey || this.client.server?.scopeKey || 'local', this.identity),
       quotaUpdatedAt: this.quotaAt ? new Date(this.quotaAt).toISOString() : null,
       groups: this.quota || [],
       speed,
-      conversations: this.summaries,
+      conversations: includeConversations === false ? [] : this.summaries,
       persistenceError: this.persistenceError,
       source: 'Antigravity local API',
     };
@@ -562,6 +771,16 @@ export class MetricsStore {
 
   dispose() {
     this.disposed = true;
+    this.quotaDegraded = false;
+    this.quotaDegradedCount = 0;
+    this.quotaDegradedRetryAfter = 0;
+    this.quotaStaleReason = null;
+    this.quotaFailureCount = 0;
+    this.quotaRetryAfter = 0;
+    this.quotaLastError = null;
+    this.quotaPrimaryFailureCount = 0;
+    this.quotaPrimaryRetryAfter = 0;
+    this.quotaPrimaryLastError = null;
     this.background?.dispose();
     this.delegated.dispose();
     this.transcripts?.reset();
@@ -569,6 +788,7 @@ export class MetricsStore {
     this.sessions.clear();
     this.summaries = [];
     this.summariesAt = 0;
+    this.summariesPending = null;
     this.epoch++;
   }
 }

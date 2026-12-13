@@ -205,10 +205,10 @@ test('v1.0.7-beta.2 Task 2 (PR #21 hardening): conv-aura caps pre-sleep WebGL2 p
   flushRafs();
   assert.equal(glowDraws, drawsAfterIdle1, 'idle pre-sleep must throttle 16ms ticks to stay capped at ~30fps');
 
-  nowMs += 20; // total +36ms >= 31ms -> must draw!
+  nowMs += 40; // total +56ms >= 54ms balanced idle-breath gap -> must draw!
   flushTimers();
   flushRafs();
-  assert.equal(glowDraws, drawsAfterIdle1 + 1, 'idle pre-sleep must draw cleanly at ~33ms step');
+  assert.equal(glowDraws, drawsAfterIdle1 + 1, 'idle pre-sleep must draw cleanly at ~33ms+ step');
 
   // 2) Running phase: smooth WebGL2 VSync 60fps via rAF directly
   running = true;
@@ -440,6 +440,14 @@ test('v1.0.7-beta.2 Task 3 (PR #23 hardening): syncHostAnimatedIcons detects Rea
   sb.window = sb;
   sb.globalThis = sb;
 
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8'), sb);
+  sb.__agAnimatedIcons = {
+    ...sb.__agAnimatedIcons,
+    renderIcon(name, opts) {
+      renderCount += 1;
+      return `<path data-icon="${name}" data-size="${opts?.size || 15}"/>`;
+    },
+  };
   vm.runInNewContext(uiSrc, sb);
   assert.equal(typeof sb.__agCsUiMain, 'function', 'ui-runtime must expose __agCsUiMain factory');
   sb.__agCsUiMain({ motionLevel: 'ultra' });

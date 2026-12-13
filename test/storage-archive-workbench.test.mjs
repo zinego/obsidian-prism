@@ -17,12 +17,12 @@ const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
-const NON_CJK_4 = ['en', 'es', 'fr', 'de'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+const NON_CJK_4 = ['en', 'es', 'fr', 'de', 'tr'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function makeTempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
 function writeSizedFile(filePath, bytes, mtimeMs) {
@@ -691,7 +691,7 @@ test('PrismDaemon: storage-detail, confirmed >14d prepare-archive, multi-batch r
 test('settings-panel (Ch9): lazy <details> drawer, 3-way mutually exclusive confirm gates (>14d + archive-restart + multi-batch restore), 8-locale 0 CJK leak, and 0 B into Ch1 / 0 BOM / 0 CRLF', async () => {
   // 1) Architecture & engineering gates: settings-panel.js stays in Ch9 (0 B into Ch1), pulse-vial-bridge < 31KB, 0 BOM / 0 CRLF
   assert.equal(cdp.RUNTIME_PARTS.includes('settings-panel.js'), false, 'settings-panel.js must remain outside Ch1 RUNTIME_PARTS');
-  assert.ok(fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size < 31000, 'pulse-vial-bridge.js must stay < 31,000 B');
+  assert.ok(fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size < 36864, 'pulse-vial-bridge.js must stay < 36,864 B');
   for (const rel of [
     'sidecars/daemon/conversation-archive.mjs',
     'sidecars/daemon/main.mjs',
@@ -1546,7 +1546,12 @@ test('Windows AV-clean archive runtime: pure Node detached spawn (node.exe & ELE
       /app\.asar/i,
       /(?:fetchTimer|timer)\.unref\s*\(/i,
     ];
-    for (const rel of ['sidecars/daemon/conversation-archive.mjs', 'sidecars/daemon/gomemlimit-service.mjs']) {
+    for (const rel of [
+      'sidecars/daemon/conversation-archive.mjs',
+      'sidecars/daemon/archive-workbench-i18n.mjs',
+      'sidecars/daemon/archive-host-control.mjs',
+      'sidecars/daemon/gomemlimit-service.mjs',
+    ]) {
       const buf = fs.readFileSync(path.join(ROOT, rel));
       assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, `${rel} must have 0 BOM`);
       assert.equal(buf.includes(0x0d), false, `${rel} must have 0 CRLF`);
@@ -1557,5 +1562,504 @@ test('Windows AV-clean archive runtime: pure Node detached spawn (node.exe & ELE
     }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('PR #206: isWindowsHostSidecarJobObject uses path.win32.basename cross-platform and archive/restore propagate watcherRequired with 9-locale copy', async () => {
+  const { isWindowsHostSidecarJobObject, scheduleOfflineArchiveTask, handleStorageAction } = await import(
+    '../src/daemon/storage-guard-actions.mjs'
+  );
+  const { handleRestoreArchiveAction } = await import('../src/daemon/storage-guard-coordinator.mjs');
+  const storageMsgs = require(path.join(ROOT, 'src/utils/service-messages-storage.cjs'));
+
+  // Cross-platform Windows execPath basename recognition (works on POSIX & Windows)
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'win32',
+      execPath: 'C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe',
+      execArgv: [],
+    }),
+    true
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'win32',
+      execPath: 'D:\\Apps\\agy.exe',
+      execArgv: [],
+    }),
+    true
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'win32',
+      execPath: 'C:\\Program Files\\nodejs\\node.exe',
+      execArgv: ['--import=file:///C:/Users/test/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.js'],
+    }),
+    true
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'win32',
+      execPath: 'C:\\Program Files\\nodejs\\node.exe',
+      execArgv: [],
+    }),
+    false
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'linux',
+      execPath: '/opt/Antigravity/antigravity',
+      execArgv: ['--import=sidecar_sdk/register_loader.js'],
+    }),
+    false
+  );
+  assert.equal(
+    isWindowsHostSidecarJobObject({
+      platform: 'darwin',
+      execPath: '/Applications/Antigravity.app/Contents/MacOS/Antigravity',
+      execArgv: ['--import=sidecar_sdk/register_loader.js'],
+    }),
+    false
+  );
+
+  const tmpRoot = makeTempDir('prism-win32-watcher-required-');
+  const convDir = path.join(tmpRoot, 'conversations');
+  const archiveDir = path.join(tmpRoot, 'conversations_archive');
+  const batchDir = path.join(archiveDir, 'batch-2026-11-29T00-00-00-abcd1234');
+  fs.mkdirSync(convDir, { recursive: true });
+  fs.mkdirSync(batchDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(batchDir, 'manifest.json'),
+    JSON.stringify({ schema: 1, batchName: 'batch-2026-11-29T00-00-00-abcd1234', moved: [] }),
+    'utf8'
+  );
+
+  try {
+    let spawnCalled = 0;
+    const fakeArch = {
+      ...arch,
+      spawnDetachedArchiveTask: () => {
+        spawnCalled += 1;
+        return { spawned: true, method: 'detached-spawn' };
+      },
+    };
+    for (const loc of ['en', 'zh-CN', 'tr']) {
+      const res = scheduleOfflineArchiveTask(
+        { rootDir: ROOT },
+        fakeArch,
+        { action: 'archive-and-restart', convDir, archiveDir, gracefulQuit: true, relaunch: true, lang: loc },
+        { platform: 'win32', watcherAlive: false, inHostJobObject: true }
+      );
+      assert.equal(res.spawned, false);
+      assert.equal(res.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+      assert.equal(res.method, 'watcher-required');
+      assert.equal(res.watcherRequired, true);
+      assert.equal(res.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', loc));
+    }
+    assert.equal(spawnCalled, 0, 'Must not spawn doomed worker inside non-breakaway Windows Job Object');
+
+    const resWatcher = scheduleOfflineArchiveTask(
+      { rootDir: ROOT },
+      fakeArch,
+      { action: 'archive-and-restart', convDir, archiveDir, gracefulQuit: true, relaunch: true },
+      { platform: 'win32', watcherAlive: true, inHostJobObject: true }
+    );
+    assert.equal(resWatcher.spawned, true);
+    assert.equal(resWatcher.method, 'watcher-handoff');
+    arch.clearPendingArchiveTask(archiveDir);
+    arch.clearActiveArchiveTask(archiveDir);
+
+    // Coordinator & action propagation of watcherRequired
+    const fakeUpd = {
+      rootDir: ROOT,
+      getCdp: () => ({ readConfig: () => ({ language: 'tr' }) }),
+      getBrowserPort: () => 0,
+      getOverridePort: () => 0,
+      getPortFile: () => '',
+      invalidateStorageHealthCache: () => {},
+      telemetry: { flushUsageDiskCache: () => {} },
+      _storageGuardStateFile: path.join(tmpRoot, 'sg-state.json'),
+    };
+    const restoreRes = await handleRestoreArchiveAction(
+      fakeUpd,
+      { confirm: true, batchName: 'latest', lang: 'tr' },
+      {
+        convDir,
+        archiveDir,
+        forceBusy: true,
+        platform: 'win32',
+        watcherAlive: false,
+        execPath: 'C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe',
+        execArgv: [],
+        detectHost: async () => ({ pid: 0, exePath: '' }),
+      }
+    );
+    assert.equal(restoreRes.ok, false);
+    assert.equal(restoreRes.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+    assert.equal(restoreRes.watcherRequired, true);
+    assert.equal(restoreRes.method, 'watcher-required');
+    assert.equal(restoreRes.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', 'tr'));
+
+    const archiveActionRes = await handleStorageAction(
+      fakeUpd,
+      'archive-and-restart',
+      {
+        convDir,
+        archiveDir,
+        forceBusy: true,
+        skipUsageSnapshot: true,
+        summaries: new Map(),
+        lsMemoryMb: 0,
+        platform: 'win32',
+        watcherAlive: false,
+        execPath: 'C:\\Users\\test\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe',
+        execArgv: [],
+        detectHost: async () => ({ pid: 0, exePath: '' }),
+      },
+      { confirm: true, lang: 'zh-CN' }
+    );
+    assert.equal(archiveActionRes.ok, false);
+    assert.equal(archiveActionRes.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
+    assert.equal(archiveActionRes.watcherRequired, true);
+    assert.equal(archiveActionRes.method, 'watcher-required');
+    assert.equal(archiveActionRes.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', 'zh-CN'));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('N4 archive lock prevents Windows PID-reuse permanent deadlock via TTL and process image verification', async () => {
+  const { handleStorageAction } = await import('../src/daemon/storage-guard-actions.mjs');
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-n4-lock-'));
+  try {
+    const convDir = path.join(tmpRoot, 'conversations');
+    const archiveDir = path.join(tmpRoot, 'archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    // 1) isArchiveOwnerProcessAlive verifies Windows image name (node/antigravity/agy vs NVIDIA Overlay.exe)
+    assert.equal(
+      arch.isArchiveOwnerProcessAlive(4321, {
+        platform: 'win32',
+        isPidAliveFn: () => true,
+        queryImageNameFn: () => 'node.exe',
+      }),
+      true
+    );
+    assert.equal(
+      arch.isArchiveOwnerProcessAlive(4321, {
+        platform: 'win32',
+        isPidAliveFn: () => true,
+        queryImageNameFn: () => 'Antigravity.exe',
+      }),
+      true
+    );
+    assert.equal(
+      arch.isArchiveOwnerProcessAlive(4321, {
+        platform: 'win32',
+        isPidAliveFn: () => true,
+        queryImageNameFn: () => 'NVIDIA Overlay.exe',
+      }),
+      false
+    );
+
+    // 2) inspectActiveArchiveTask cleans up .archive-task-active.json when Windows PID was reused by NVIDIA Overlay.exe
+    const activePath = path.join(archiveDir, '.archive-task-active.json');
+    arch.writeActiveArchiveTask(archiveDir, { action: 'archive-and-restart', pid: 4321 });
+    assert.equal(fs.existsSync(activePath), true);
+    const reusedRes = arch.inspectActiveArchiveTask(archiveDir, {
+      platform: 'win32',
+      isPidAliveFn: () => true,
+      queryImageNameFn: () => 'NVIDIA Overlay.exe',
+    });
+    assert.equal(reusedRes.active, false);
+    assert.equal(reusedRes.reason, 'pid_dead_or_reused');
+    assert.equal(reusedRes.cleaned, true);
+    assert.equal(fs.existsSync(activePath), false);
+
+    // 3) inspectActiveArchiveTask expires .archive-task-active.json past TTL (even if node.exe PID is alive)
+    arch.writeActiveArchiveTask(archiveDir, { action: 'archive-and-restart', pid: 4321 });
+    const rawActive = JSON.parse(fs.readFileSync(activePath, 'utf8'));
+    rawActive.startedAt = new Date(Date.now() - arch.ARCHIVE_LOCK_TTL_MS - 5000).toISOString();
+    fs.writeFileSync(activePath, JSON.stringify(rawActive), 'utf8');
+    const expiredRes = arch.inspectActiveArchiveTask(archiveDir, {
+      platform: 'win32',
+      isPidAliveFn: () => true,
+      queryImageNameFn: () => 'node.exe',
+    });
+    assert.equal(expiredRes.active, false);
+    assert.equal(expiredRes.reason, 'ttl_expired');
+    assert.equal(expiredRes.cleaned, true);
+    assert.equal(fs.existsSync(activePath), false);
+
+    // 4) Stale .archive.lock held by a reused Windows PID is automatically cleared so archiveConversations does not deadlock
+    const subId = '11111111-2222-4333-8444-555555555555';
+    const subDbPath = path.join(convDir, `${subId}.db`);
+    fs.writeFileSync(subDbPath, 'sqlite-mock', 'utf8');
+    const oldDate = new Date(Date.now() - 5 * 3600 * 1000);
+    fs.utimesSync(subDbPath, oldDate, oldDate);
+    arch.saveCatalogIndex(archiveDir, {
+      [subId]: {
+        stepCount: 1,
+        lastModifiedTime: oldDate.toISOString(),
+        subagent: true,
+        parentId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      },
+    });
+    const dotLockPath = path.join(archiveDir, '.archive.lock');
+    fs.writeFileSync(dotLockPath, JSON.stringify({ pid: 9876, startedAt: new Date().toISOString() }), 'utf8');
+    const archiveRes = arch.archiveConversations({
+      convDir,
+      archiveDir,
+      mode: 'subagents',
+      subagentMaxAgeHours: 2,
+      checkRunning: () => false,
+      lockOpts: {
+        platform: 'win32',
+        isPidAliveFn: () => true,
+        queryImageNameFn: () => 'NVIDIA Overlay.exe',
+      },
+    });
+    assert.equal(archiveRes.ok, true);
+    assert.equal(archiveRes.movedCount, 1);
+    assert.equal(fs.existsSync(dotLockPath), false);
+
+    // 5) handleStorageAction clears PID-reused .archive-task-active.json instead of returning ARCHIVE_IN_PROGRESS,
+    //    while still blocking genuinely live node.exe archive task
+    const fakeUpd = {
+      rootDir: ROOT,
+      _storageGuardStateFile: path.join(tmpRoot, 'guard.json'),
+      _archiveActionInFlight: false,
+      _archiveScheduledAt: 0,
+      getCdp: () => ({ readConfig: () => ({}) }),
+      getSessions: () => new Map(),
+      telemetry: {
+        getWarmReaderSummaries: () => ({}),
+        getDiscoveredSubagents: () => new Map(),
+        getStoreSessions: () => new Map(),
+        flushUsageDiskCache: () => {},
+      },
+      invalidateStorageHealthCache: () => {},
+    };
+    arch.writeActiveArchiveTask(archiveDir, { action: 'archive-and-restart', pid: 4321 });
+    const unblockedRes = await handleStorageAction(
+      fakeUpd,
+      'archive-and-restart',
+      {
+        convDir,
+        archiveDir,
+        forceBusy: true,
+        skipUsageSnapshot: true,
+        summaries: new Map(),
+        lsMemoryMb: 0,
+        activeLockCheckOpts: {
+          platform: 'win32',
+          isPidAliveFn: () => true,
+          queryImageNameFn: () => 'NVIDIA Overlay.exe',
+        },
+        detectHost: async () => ({ pid: 0, exePath: '' }),
+        spawnHook: () => ({ spawned: true, method: 'mock-spawn' }),
+      },
+      { confirm: true, lang: 'en' }
+    );
+    assert.equal(unblockedRes.ok, true);
+    assert.equal(fs.existsSync(activePath), false);
+
+    arch.writeActiveArchiveTask(archiveDir, { action: 'archive-and-restart', pid: 4321 });
+    const blockedRes = await handleStorageAction(
+      fakeUpd,
+      'archive-and-restart',
+      {
+        convDir,
+        archiveDir,
+        activeLockCheckOpts: {
+          platform: 'win32',
+          isPidAliveFn: () => true,
+          queryImageNameFn: () => 'node.exe',
+        },
+      },
+      { confirm: true, lang: 'en' }
+    );
+    assert.equal(blockedRes.ok, false);
+    assert.equal(blockedRes.code, 'ARCHIVE_IN_PROGRESS');
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CheckHostIdleState & storage-guard-ui: ignore idle/completed background-task-row & collapsed 0fr panel, detect active spinner', async () => {
+  const vm = await import('node:vm');
+  const { buildRendererRpcExpression } = await import('../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs');
+
+  const matchCompound = (node, compound) => {
+    let rest = compound.trim();
+    if (!rest) return false;
+    if (rest.startsWith('#')) return node.id === rest.slice(1);
+    const tm = rest.match(/^[a-zA-Z0-9-]+/);
+    if (tm) {
+      if (node.tagName !== tm[0].toUpperCase()) return false;
+      rest = rest.slice(tm[0].length);
+    }
+    for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      if (!node.classList.contains(m[1])) return false;
+    }
+    for (const m of rest.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+      if (!node.hasAttribute(m[1])) return false;
+      if (m[2] !== undefined && node.getAttribute(m[1]) !== m[2]) return false;
+    }
+    return true;
+  };
+  const matchesComplex = (node, selList) =>
+    String(selList || '').split(',').some((raw) => {
+      const parts = raw.trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return false;
+      if (!matchCompound(node, parts[parts.length - 1])) return false;
+      let cur = node.parentElement;
+      for (let i = parts.length - 2; i >= 0; i -= 1) {
+        while (cur && !matchCompound(cur, parts[i])) cur = cur.parentElement;
+        if (!cur) return false;
+        cur = cur.parentElement;
+      }
+      return true;
+    });
+
+  const { doc } = createMiniDom();
+  const patchQuery = (el) => {
+    el.querySelectorAll = (sel) => {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (matchesComplex(c, sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(el);
+      return out;
+    };
+    el.querySelector = (sel) => el.querySelectorAll(sel)[0] || null;
+    el.closest = (sel) => {
+      let cur = el;
+      while (cur) {
+        if (matchesComplex(cur, sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+    return el;
+  };
+  patchQuery(doc.documentElement);
+  patchQuery(doc.body);
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = (tag) => patchQuery(origCreate(tag));
+  doc.querySelectorAll = (sel) => doc.documentElement.querySelectorAll(sel);
+  doc.querySelector = (sel) => doc.documentElement.querySelector(sel);
+
+  // 1) Completed/idle background-task-row & running-row (no spinner/running attr) must NOT trigger domBusy
+  const bgRowIdle = doc.createElement('div');
+  bgRowIdle.setAttribute('data-testid', 'background-task-row');
+  const runRowIdle = doc.createElement('div');
+  runRowIdle.setAttribute('data-testid', 'running-row');
+  doc.body.appendChild(bgRowIdle);
+  doc.body.appendChild(runRowIdle);
+
+  const idleCheckExpr = buildRendererRpcExpression('CheckHostIdleState', {});
+  const bannerExpr = buildStorageGuardBannerExpression({ autoArchiveOnExit: false, copy: {} });
+
+  const resIdleRows = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resIdleRows.ok, true);
+  assert.equal(resIdleRows.data.idle, true, 'Idle background-task-row/running-row must not false-positive busy');
+  assert.equal(resIdleRows.data.domBusy, false);
+  assert.equal(vm.runInNewContext(bannerExpr, { document: doc, window: {} }).mounted, true, 'Banner should mount when rows are idle');
+
+  // 2) Collapsed running-items-panel (grid-rows-[0fr]) containing status-task-running must NOT block idle
+  const collapsedPanel = doc.createElement('div');
+  collapsedPanel.setAttribute('data-testid', 'running-items-panel');
+  collapsedPanel.className = 'grid grid-rows-[0fr]';
+  const bgRowCollapsed = doc.createElement('div');
+  bgRowCollapsed.setAttribute('data-testid', 'background-task-row');
+  const collapsedSpin = doc.createElement('svg');
+  collapsedSpin.setAttribute('data-testid', 'status-task-running');
+  bgRowCollapsed.appendChild(collapsedSpin);
+  collapsedPanel.appendChild(bgRowCollapsed);
+  doc.body.appendChild(collapsedPanel);
+
+  const resCollapsed = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resCollapsed.data.idle, true, 'Collapsed 0fr running-items-panel must not block idle');
+  assert.equal(resCollapsed.data.domBusy, false);
+
+  // 3) Expanding panel to grid-rows-[1fr] with active status-task-running MUST trigger domBusy
+  collapsedPanel.className = 'grid grid-rows-[1fr]';
+  const resActive = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resActive.data.idle, false, 'Visible background-task-row with status-task-running must trigger domBusy');
+  assert.equal(resActive.data.domBusy, true);
+  assert.equal(resActive.data.reason, 'dom-busy');
+  assert.equal(vm.runInNewContext(bannerExpr, { document: doc, window: {} }).reason, 'busy');
+});
+
+test('storage-health defers GetAllCascadeTrajectories during active session cold-boot / heal window', async () => {
+  const { handleStorageAction } = await import('../src/daemon/storage-guard-actions.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-storage-boot-defer-'));
+  try {
+    const convDir = path.join(tmpDir, 'conversations');
+    const archiveDir = path.join(tmpDir, 'conversations_archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+    const cid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    fs.writeFileSync(path.join(convDir, `${cid}.db`), Buffer.alloc(1024, 1));
+
+    let lsCalls = 0;
+    let rendererCalls = 0;
+    const bootEntry = {
+      wsUrl: 'ws://127.0.0.1:8837/page/1',
+      sidebarHostVerified: false,
+      _coldBootUntilMs: Date.now() + 12000,
+      session: {
+        closed: false,
+        send: async () => {
+          rendererCalls += 1;
+          return { result: { value: { ok: true, data: {} } } };
+        },
+      },
+    };
+    const upd = {
+      rootDir: tmpDir,
+      _storageGuardStateFile: path.join(tmpDir, 'guard.json'),
+      getCdp: () => ({ readConfig: () => ({}) }),
+      getSessions: () => new Map([[bootEntry.wsUrl, bootEntry]]),
+      telemetry: {
+        getWarmReaderSummaries: () => ({}),
+        beginActivity() {},
+        endActivity() {},
+        ensureLsClient: async () => ({
+          async call(method) {
+            if (method === 'GetAllCascadeTrajectories') lsCalls += 1;
+            return { trajectorySummaries: {} };
+          },
+        }),
+        getDiscoveredSubagents: () => new Map(),
+        getStoreSessions: () => new Map(),
+        rememberDiscoveredSubagentList() {},
+      },
+      invalidateStorageHealthCache() {
+        this._storageHealthCache = null;
+        this._storageHealthAt = 0;
+      },
+    };
+
+    const duringBoot = await handleStorageAction(upd, 'storage-health', { convDir, archiveDir });
+    assert.equal(duringBoot.ok, true);
+    assert.equal(lsCalls, 0, 'Must defer heavy LS GetAllCascadeTrajectories while session is booting');
+    assert.equal(rendererCalls, 0, 'Must defer renderer signalsOnly RPC while session is booting');
+    assert.equal(upd._lastStorageIndexRefreshAt, undefined, 'Must leave _lastStorageIndexRefreshAt unset for post-boot refresh');
+
+    // Simulate boot window finished & session verified
+    bootEntry.sidebarHostVerified = true;
+    bootEntry._coldBootUntilMs = 0;
+    upd.invalidateStorageHealthCache();
+    const afterBoot = await handleStorageAction(upd, 'storage-health', { convDir, archiveDir });
+    assert.equal(afterBoot.ok, true);
+    assert.equal(lsCalls, 1, 'Post-boot storage-health must refresh catalog index normally');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

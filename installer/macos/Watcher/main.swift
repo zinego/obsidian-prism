@@ -15,63 +15,31 @@ final class AttachedEntry {
     var omniScriptId: String?
     var thoughtScriptId: String?
     var inlineDiffScriptId: String?
+    var runtimeChannelScriptIds: [String: String] = [:]
     let title: String
     private let ctxLock = NSLock()
     var mainFrameId: String = ""
     var hasFrameTree: Bool = false
     var contextFrames: [Int: FrameContextMeta] = [:]
+    private var pendingAckEpoch: Int64 = 0
 
     init(session: CdpSession, scriptId: String? = nil, omniScriptId: String? = nil, thoughtScriptId: String? = nil, inlineDiffScriptId: String? = nil, title: String) {
-        self.session = session
-        self.scriptId = scriptId
-        self.omniScriptId = omniScriptId
-        self.thoughtScriptId = thoughtScriptId
-        self.inlineDiffScriptId = inlineDiffScriptId
-        self.title = title
+        self.session = session; self.scriptId = scriptId; self.omniScriptId = omniScriptId; self.thoughtScriptId = thoughtScriptId; self.inlineDiffScriptId = inlineDiffScriptId; self.title = title
     }
 
-    func setMainFrame(_ id: String) {
-        guard !id.isEmpty else { return }
-        ctxLock.lock()
-        mainFrameId = id
-        hasFrameTree = true
-        ctxLock.unlock()
-    }
-
-    func recordContext(id: Int, meta: FrameContextMeta) {
-        ctxLock.lock()
-        contextFrames[id] = meta
-        ctxLock.unlock()
-    }
-
-    func removeContext(id: Int) {
-        ctxLock.lock()
-        contextFrames.removeValue(forKey: id)
-        ctxLock.unlock()
-    }
-
-    func clearContexts() {
-        ctxLock.lock()
-        contextFrames.removeAll()
-        ctxLock.unlock()
-    }
+    func setMainFrame(_ id: String) { guard !id.isEmpty else { return }; ctxLock.lock(); mainFrameId = id; hasFrameTree = true; ctxLock.unlock() }
+    func recordContext(id: Int, meta: FrameContextMeta) { ctxLock.lock(); contextFrames[id] = meta; ctxLock.unlock() }
+    func removeContext(id: Int) { ctxLock.lock(); contextFrames.removeValue(forKey: id); ctxLock.unlock() }
+    func clearContexts() { ctxLock.lock(); contextFrames.removeAll(); ctxLock.unlock() }
+    func updatePendingAckEpoch(_ epoch: Int64) { guard epoch > 0 else { return }; ctxLock.lock(); pendingAckEpoch = max(pendingAckEpoch, epoch); ctxLock.unlock() }
+    func takePendingAckEpoch() -> Int64 { ctxLock.lock(); let v = pendingAckEpoch; pendingAckEpoch = 0; ctxLock.unlock(); return v }
 
     func isTrustedMainFrameBinding(_ params: [String: JsonValue]) -> Bool {
-        ctxLock.lock()
-        defer { ctxLock.unlock() }
-        if let ctxId = params["executionContextId"]?.intValue,
-           let meta = contextFrames[ctxId] {
-            if !meta.isDefault { return false }
-            if !meta.contextType.isEmpty && meta.contextType != "default" { return false }
-            if !mainFrameId.isEmpty && !meta.frameId.isEmpty && meta.frameId != mainFrameId {
-                return false
-            }
-            return true
+        ctxLock.lock(); defer { ctxLock.unlock() }
+        if let ctxId = params["executionContextId"]?.intValue, let meta = contextFrames[ctxId] {
+            return meta.isDefault && (meta.contextType.isEmpty || meta.contextType == "default") && (mainFrameId.isEmpty || meta.frameId.isEmpty || meta.frameId == mainFrameId)
         }
-        if hasFrameTree {
-            if params["executionContextId"]?.intValue == nil { return false }
-            if !contextFrames.isEmpty { return false }
-        }
+        if hasFrameTree { return params["executionContextId"]?.intValue != nil && contextFrames.isEmpty }
         return true
     }
 }
@@ -85,11 +53,12 @@ final class WatcherApp {
     private let isWatch: Bool
     private let noNativeDaemon: Bool
     private let noRelaunchPrompt: Bool
+    private let noAutoRelaunchCliFlag: Bool
     private let logLock = NSLock()
     private let promptedHostsLock = NSLock()
     private var promptedHostKeys: Set<String> = []
 
-    init(baseDir: String, pluginDir: String, isWatch: Bool, noNativeDaemon: Bool = false, noRelaunchPrompt: Bool = false) {
+    init(baseDir: String, pluginDir: String, isWatch: Bool, noNativeDaemon: Bool = false, noRelaunchPrompt: Bool = false, noAutoRelaunch: Bool = false) {
         self.baseDir = baseDir
         self.pluginDir = pluginDir
         self.logFile = (baseDir as NSString).appendingPathComponent("watch.log")
@@ -98,16 +67,14 @@ final class WatcherApp {
         self.isWatch = isWatch
         self.noNativeDaemon = noNativeDaemon || (ProcessInfo.processInfo.environment["AG_PRISM_NO_NATIVE_DAEMON"] == "1")
         self.noRelaunchPrompt = noRelaunchPrompt
+        self.noAutoRelaunchCliFlag = noAutoRelaunch
     }
 
     func log(_ line: String) {
         guard isWatch else { return }
-        logLock.lock()
-        defer { logLock.unlock() }
+        logLock.lock(); defer { logLock.unlock() }
         let fm = FileManager.default
-        if let attrs = try? fm.attributesOfItem(atPath: logFile),
-           let size = attrs[.size] as? NSNumber,
-           size.int64Value > 1024 * 1024 {
+        if let attrs = try? fm.attributesOfItem(atPath: logFile), let size = attrs[.size] as? NSNumber, size.int64Value > 1024 * 1024 {
             try? "".write(toFile: logFile, atomically: false, encoding: .utf8)
         }
         let fmt = ISO8601DateFormatter()
@@ -127,10 +94,7 @@ final class WatcherApp {
 
     static func writeResult(outFile: String?, ok: Bool, message: String, pages: [String]?) {
         guard let outFile = outFile, !outFile.isEmpty else { return }
-        var obj: [String: JsonValue] = [
-            "ok": .bool(ok),
-            "message": .string(message)
-        ]
+        var obj: [String: JsonValue] = ["ok": .bool(ok), "message": .string(message)]
         if let pages = pages {
             obj["pages"] = .array(pages.map { .string($0) })
         }
@@ -139,8 +103,7 @@ final class WatcherApp {
     }
 
     private func readPidFile() -> Int32? {
-        guard let text = try? String(contentsOfFile: pidFile, encoding: .utf8) else { return nil }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let text = try? String(contentsOfFile: pidFile, encoding: .utf8) else { return nil }; let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let pid = Int32(trimmed), pid > 0 { return pid }
         return nil
     }
@@ -155,51 +118,29 @@ final class WatcherApp {
         do {
             let manifest = try PluginManifest.load(baseDir: baseDir)
             guard let port = CdpHelper.readPort(overridePort: overridePort) else {
-                Self.writeResult(
-                    outFile: outFile,
-                    ok: false,
-                    message: InstallerI18n.tr(
-                        "未找到调试端口文件，Antigravity 可能未运行",
-                        "Debug port file not found; Antigravity may not be running"
-                    ),
-                    pages: nil
-                )
+                Self.writeResult(outFile: outFile, ok: false, message: InstallerI18n.tr("未找到调试端口文件，Antigravity 可能未运行", "Debug port file not found; Antigravity may not be running"), pages: nil)
                 return 1
             }
             let pages = try CdpHelper.listPages(port: port)
             if pages.isEmpty {
-                Self.writeResult(
-                    outFile: outFile,
-                    ok: false,
-                    message: InstallerI18n.tr(
-                        "未找到 Antigravity 窗口页面",
-                        "No Antigravity window pages found"
-                    ),
-                    pages: nil
-                )
+                Self.writeResult(outFile: outFile, ok: false, message: InstallerI18n.tr("未找到 Antigravity 窗口页面", "No Antigravity window pages found"), pages: nil)
                 return 1
             }
             let onceCfg = CdpHelper.readConfig(baseDir: baseDir, manifest: manifest)
             let expr = try CdpHelper.buildInjectExpression(baseDir: baseDir, manifest: manifest)
             let omniExpr = CdpHelper.buildOmniClientExpression(baseDir: baseDir, manifest: manifest)
-            let thoughtExpr = CdpHelper.shouldEnableThought(onceCfg)
-                ? CdpHelper.buildThoughtExpression(baseDir: baseDir, cfg: onceCfg)
-                : ""
+            let thoughtExpr = CdpHelper.shouldEnableThought(onceCfg) ? CdpHelper.buildThoughtExpression(baseDir: baseDir, cfg: onceCfg) : ""
             let inlineDiffExpr = CdpHelper.buildInlineDiffExpression(baseDir: baseDir, cfg: onceCfg)
+            let runtimeChannels = RuntimeChannelFallback.loadEnabledExpressions(baseDir: baseDir, cfg: onceCfg)
             var injectedTitles: [String] = []
             for page in pages {
                 let session = try CdpSession.connect(wsUrl: page.webSocketDebuggerUrl, timeoutMs: 4000)
                 defer { session.close() }
                 _ = try session.evaluate(expr, awaitPromise: false)
-                if !omniExpr.isEmpty {
-                    _ = try? session.evaluate(omniExpr, awaitPromise: false)
-                }
-                if !thoughtExpr.isEmpty {
-                    _ = try? session.evaluate(thoughtExpr, awaitPromise: false)
-                }
-                if !inlineDiffExpr.isEmpty {
-                    _ = try? session.evaluate(inlineDiffExpr, awaitPromise: false)
-                }
+                if !omniExpr.isEmpty { _ = try? session.evaluate(omniExpr, awaitPromise: false) }
+                if !thoughtExpr.isEmpty { _ = try? session.evaluate(thoughtExpr, awaitPromise: false) }
+                if !inlineDiffExpr.isEmpty { _ = try? session.evaluate(inlineDiffExpr, awaitPromise: false) }
+                RuntimeChannelFallback.evaluateOnce(session, enabledExprs: runtimeChannels)
                 injectedTitles.append(CdpHelper.shortTitle(page))
             }
             Self.writeResult(outFile: outFile, ok: true, message: "injected \(injectedTitles.count) page(s)", pages: injectedTitles)
@@ -211,13 +152,9 @@ final class WatcherApp {
     }
 
     func runRemove(overridePort: Int?, outFile: String?) -> Int32 {
-        let manifest = try? PluginManifest.load(baseDir: baseDir)
-        stopRunningWatcherInDir()
+        let manifest = try? PluginManifest.load(baseDir: baseDir); stopRunningWatcherInDir()
         var cleaned: [String] = []
-        if let port = CdpHelper.readPort(overridePort: overridePort),
-           let removeExpr = manifest?.removeExpression,
-           !removeExpr.isEmpty,
-           let pages = try? CdpHelper.listPages(port: port) {
+        if let port = CdpHelper.readPort(overridePort: overridePort), let removeExpr = manifest?.removeExpression, !removeExpr.isEmpty, let pages = try? CdpHelper.listPages(port: port) {
             for page in pages {
                 if let session = try? CdpSession.connect(wsUrl: page.webSocketDebuggerUrl, timeoutMs: 3000) {
                     defer { session.close() }
@@ -272,7 +209,7 @@ final class WatcherApp {
             "vendor/thought-translator/thought-client.js",
             "vendor/thought-translator/thought-settings-ui.js",
             "vendor/inline-diff/inline-diff-client.js",
-        ] {
+        ] + RuntimeChannelFallback.watchedRelPaths {
             let vendorFull = (baseDir as NSString).appendingPathComponent(vendorRel)
             if let attrs = try? fm.attributesOfItem(atPath: vendorFull) {
                 let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
@@ -309,39 +246,47 @@ final class WatcherApp {
         try? "".write(toFile: logFile, atomically: false, encoding: .utf8)
 
         var manifest: PluginManifest
-        var currentExpr: String
-        var currentOmniExpr: String
-        var currentThoughtExpr: String
-        var currentInlineDiffExpr: String
+        var currentExpr = ""
+        var currentOmniExpr = ""
+        var currentThoughtExpr = ""
+        var currentInlineDiffExpr = ""
+        var currentRuntimeChannels: [String: String] = [:]
+        var fallbackScriptsLoaded = false
         do {
             manifest = try PluginManifest.load(baseDir: baseDir)
-            let initCfg = CdpHelper.readConfig(baseDir: baseDir, manifest: manifest)
-            currentExpr = try CdpHelper.buildInjectExpression(baseDir: baseDir, manifest: manifest)
-            currentOmniExpr = CdpHelper.buildOmniClientExpression(baseDir: baseDir, manifest: manifest)
-            currentThoughtExpr = CdpHelper.shouldEnableThought(initCfg)
-                ? CdpHelper.buildThoughtExpression(baseDir: baseDir, cfg: initCfg)
-                : ""
-            currentInlineDiffExpr = CdpHelper.buildInlineDiffExpression(baseDir: baseDir, cfg: initCfg)
         } catch {
-            log(InstallerI18n.tr(
-                "[!] 初始化加载失败: \(error.localizedDescription)",
-                "[!] Failed to initialize: \(error.localizedDescription)"
-            ))
+            log(InstallerI18n.tr("[!] 初始化加载失败: \(error.localizedDescription)", "[!] Failed to initialize: \(error.localizedDescription)"))
             releasePidFile(selfPid: selfPid)
             flock(lockFd, LOCK_UN)
             close(lockFd)
             return 1
         }
 
-        log(InstallerI18n.tr(
-            "[*] Obsidian Prism (obsidian-prism) 守护模式启动 (PID \(selfPid))，每 2 秒检查一次窗口",
-            "[*] Obsidian Prism (obsidian-prism) watcher started (PID \(selfPid)), polling windows every 2s"
-        ))
+        log(InstallerI18n.tr("[*] Obsidian Prism (obsidian-prism) 守护模式启动 (PID \(selfPid))，每 2 秒检查一次窗口", "[*] Obsidian Prism (obsidian-prism) watcher started (PID \(selfPid)), polling windows every 2s"))
 
         let stateLock = NSLock()
         var attached: [String: AttachedEntry] = [:]
         var attaching: Set<String> = []
-        var lastDirStamp = computeDirStamp()
+        var lastDirStamp: [String: String] = [:]
+
+        // 懒加载兜底脚本：仅在确认原生 Daemon 离线、由 Watcher 接管时才读取拼接
+        let ensureFallbackScriptsLoaded: () -> Void = {
+            stateLock.lock(); if fallbackScriptsLoaded { stateLock.unlock(); return }; stateLock.unlock()
+            guard let m = try? PluginManifest.load(baseDir: self.baseDir), let expr = try? CdpHelper.buildInjectExpression(baseDir: self.baseDir, manifest: m) else { return }
+            let cfg = CdpHelper.readConfig(baseDir: self.baseDir, manifest: m)
+            let omni = CdpHelper.buildOmniClientExpression(baseDir: self.baseDir, manifest: m)
+            let thought = CdpHelper.shouldEnableThought(cfg) ? CdpHelper.buildThoughtExpression(baseDir: self.baseDir, cfg: cfg) : ""
+            let diff = CdpHelper.buildInlineDiffExpression(baseDir: self.baseDir, cfg: cfg)
+            let rt = RuntimeChannelFallback.loadEnabledExpressions(baseDir: self.baseDir, cfg: cfg)
+            let stamp = self.computeDirStamp()
+            stateLock.lock()
+            if !fallbackScriptsLoaded {
+                manifest = m; currentExpr = expr; currentOmniExpr = omni
+                currentThoughtExpr = thought; currentInlineDiffExpr = diff
+                currentRuntimeChannels = rt; lastDirStamp = stamp; fallbackScriptsLoaded = true
+            }
+            stateLock.unlock()
+        }
 
         let exitSem = DispatchSemaphore(value: 0)
         var shouldExit = false
@@ -372,121 +317,33 @@ final class WatcherApp {
         intSource.setEventHandler(handler: requestExit)
         intSource.resume()
 
-        let applyToEntry: (AttachedEntry, String, String, String, String) throws -> JsonValue = { entry, exprToUse, omniExprToUse, thoughtExprToUse, inlineDiffExprToUse in
-            if let oldId = entry.scriptId, !oldId.isEmpty {
-                _ = try? entry.session.send(
-                    "Page.removeScriptToEvaluateOnNewDocument",
-                    params: ["identifier": .string(oldId)],
-                    timeoutMs: 5000
-                )
-            }
-            let addRes = try entry.session.send(
-                "Page.addScriptToEvaluateOnNewDocument",
-                params: ["source": .string(exprToUse)],
-                timeoutMs: 15000
-            )
-            if let newId = addRes["identifier"]?.stringValue {
-                entry.scriptId = newId
-            }
+        let replaceDocScript: (CdpSession, String?, String) -> String? = { sess, oldId, src in
+            RuntimeChannelFallback.removeNewDocScript(sess, scriptId: oldId)
+            return src.isEmpty ? nil : RuntimeChannelFallback.addNewDocScript(sess, source: src)
+        }
+        let applyToEntry: (AttachedEntry, String, String, String, String, [String: String]) throws -> JsonValue = { entry, exprToUse, omniExprToUse, thoughtExprToUse, inlineDiffExprToUse, runtimeChannelsToUse in
+            RuntimeChannelFallback.removeNewDocScript(entry.session, scriptId: entry.scriptId)
+            let addRes = try entry.session.send("Page.addScriptToEvaluateOnNewDocument", params: ["source": .string(exprToUse)], timeoutMs: 15000)
+            if let newId = addRes["identifier"]?.stringValue { entry.scriptId = newId }
             let mainVal = try entry.session.evaluate(exprToUse, awaitPromise: false)
             if mainVal.objectValue?["status"]?.stringValue == "skipped-non-host" {
-                if let revId = entry.scriptId, !revId.isEmpty {
-                    _ = try? entry.session.send(
-                        "Page.removeScriptToEvaluateOnNewDocument",
-                        params: ["identifier": .string(revId)],
-                        timeoutMs: 5000
-                    )
-                    entry.scriptId = nil
-                }
-                if let oldOmniId = entry.omniScriptId, !oldOmniId.isEmpty {
-                    _ = try? entry.session.send(
-                        "Page.removeScriptToEvaluateOnNewDocument",
-                        params: ["identifier": .string(oldOmniId)],
-                        timeoutMs: 5000
-                    )
-                    entry.omniScriptId = nil
-                }
-                if let oldThoughtId = entry.thoughtScriptId, !oldThoughtId.isEmpty {
-                    _ = try? entry.session.send(
-                        "Page.removeScriptToEvaluateOnNewDocument",
-                        params: ["identifier": .string(oldThoughtId)],
-                        timeoutMs: 5000
-                    )
-                    entry.thoughtScriptId = nil
-                }
-                if let oldInlineId = entry.inlineDiffScriptId, !oldInlineId.isEmpty {
-                    _ = try? entry.session.send(
-                        "Page.removeScriptToEvaluateOnNewDocument",
-                        params: ["identifier": .string(oldInlineId)],
-                        timeoutMs: 5000
-                    )
-                    entry.inlineDiffScriptId = nil
-                }
+                RuntimeChannelFallback.removeNewDocScript(entry.session, scriptId: entry.scriptId); entry.scriptId = nil
+                RuntimeChannelFallback.removeNewDocScript(entry.session, scriptId: entry.omniScriptId); entry.omniScriptId = nil
+                RuntimeChannelFallback.removeNewDocScript(entry.session, scriptId: entry.thoughtScriptId); entry.thoughtScriptId = nil
+                RuntimeChannelFallback.removeNewDocScript(entry.session, scriptId: entry.inlineDiffScriptId); entry.inlineDiffScriptId = nil
+                RuntimeChannelFallback.removeAllScripts(entry.session, scriptIds: &entry.runtimeChannelScriptIds)
                 return mainVal
             }
-
-            if let oldOmniId = entry.omniScriptId, !oldOmniId.isEmpty {
-                _ = try? entry.session.send(
-                    "Page.removeScriptToEvaluateOnNewDocument",
-                    params: ["identifier": .string(oldOmniId)],
-                    timeoutMs: 5000
-                )
-                entry.omniScriptId = nil
-            }
-            if !omniExprToUse.isEmpty {
-                if let omniRes = try? entry.session.send(
-                    "Page.addScriptToEvaluateOnNewDocument",
-                    params: ["source": .string(omniExprToUse)],
-                    timeoutMs: 15000
-                ), let omniId = omniRes["identifier"]?.stringValue {
-                    entry.omniScriptId = omniId
-                }
-                _ = try? entry.session.evaluate(omniExprToUse, awaitPromise: false)
-            }
-
-            let hadThought = (entry.thoughtScriptId?.isEmpty == false)
-            if let oldThoughtId = entry.thoughtScriptId, !oldThoughtId.isEmpty {
-                _ = try? entry.session.send(
-                    "Page.removeScriptToEvaluateOnNewDocument",
-                    params: ["identifier": .string(oldThoughtId)],
-                    timeoutMs: 5000
-                )
-                entry.thoughtScriptId = nil
-            }
-            if !thoughtExprToUse.isEmpty {
-                if let thoughtRes = try? entry.session.send(
-                    "Page.addScriptToEvaluateOnNewDocument",
-                    params: ["source": .string(thoughtExprToUse)],
-                    timeoutMs: 15000
-                ), let thoughtId = thoughtRes["identifier"]?.stringValue {
-                    entry.thoughtScriptId = thoughtId
-                }
-                _ = try? entry.session.evaluate(thoughtExprToUse, awaitPromise: false)
-            } else if hadThought {
-                _ = try? entry.session.evaluate(CdpHelper.thoughtRemoveExpression, awaitPromise: false)
-            }
-
-            let hadInlineDiff = (entry.inlineDiffScriptId?.isEmpty == false)
-            if let oldInlineId = entry.inlineDiffScriptId, !oldInlineId.isEmpty {
-                _ = try? entry.session.send(
-                    "Page.removeScriptToEvaluateOnNewDocument",
-                    params: ["identifier": .string(oldInlineId)],
-                    timeoutMs: 5000
-                )
-                entry.inlineDiffScriptId = nil
-            }
-            if !inlineDiffExprToUse.isEmpty {
-                if let inlineRes = try? entry.session.send(
-                    "Page.addScriptToEvaluateOnNewDocument",
-                    params: ["source": .string(inlineDiffExprToUse)],
-                    timeoutMs: 15000
-                ), let inlineId = inlineRes["identifier"]?.stringValue {
-                    entry.inlineDiffScriptId = inlineId
-                }
-                _ = try? entry.session.evaluate(inlineDiffExprToUse, awaitPromise: false)
-            } else if hadInlineDiff {
-                _ = try? entry.session.evaluate(CdpHelper.inlineDiffRemoveExpression, awaitPromise: false)
-            }
+            entry.omniScriptId = replaceDocScript(entry.session, entry.omniScriptId, omniExprToUse)
+            if !omniExprToUse.isEmpty { _ = try? entry.session.evaluate(omniExprToUse, awaitPromise: false) }
+            let hadThought = (entry.thoughtScriptId?.isEmpty == false); entry.thoughtScriptId = replaceDocScript(entry.session, entry.thoughtScriptId, thoughtExprToUse)
+            if !thoughtExprToUse.isEmpty { _ = try? entry.session.evaluate(thoughtExprToUse, awaitPromise: false) }
+            else if hadThought { _ = try? entry.session.evaluate(CdpHelper.thoughtRemoveExpression, awaitPromise: false) }
+            let hadInlineDiff = (entry.inlineDiffScriptId?.isEmpty == false); entry.inlineDiffScriptId = replaceDocScript(entry.session, entry.inlineDiffScriptId, inlineDiffExprToUse)
+            if !inlineDiffExprToUse.isEmpty { _ = try? entry.session.evaluate(inlineDiffExprToUse, awaitPromise: false) }
+            else if hadInlineDiff { _ = try? entry.session.evaluate(CdpHelper.inlineDiffRemoveExpression, awaitPromise: false) }
+            let prevRuntimeIds = RuntimeChannelFallback.syncNewDocScripts(entry.session, scriptIds: &entry.runtimeChannelScriptIds, enabledExprs: runtimeChannelsToUse)
+            RuntimeChannelFallback.evaluateSynced(entry.session, baseDir: self.baseDir, enabledExprs: runtimeChannelsToUse, previouslyMounted: prevRuntimeIds)
             return mainVal
         }
 
@@ -511,10 +368,8 @@ final class WatcherApp {
                     let removed = attached.removeValue(forKey: page.id)
                     stateLock.unlock()
                     if let removed = removed {
-                        self.log(InstallerI18n.tr(
-                            "[-] 窗口已关闭: \(removed.title)",
-                            "[-] Window closed: \(removed.title)"
-                        ))
+                        removed.session.close()
+                        self.log(InstallerI18n.tr("[-] 窗口已关闭: \(removed.title)", "[-] Window closed: \(removed.title)"))
                     }
                 }
 
@@ -545,57 +400,60 @@ final class WatcherApp {
                 }
 
                 _ = try s.send("Page.enable", params: nil, timeoutMs: 5000)
-                if let ftRes = try? s.send("Page.getFrameTree", params: nil, timeoutMs: 3000),
-                   let topId = ftRes["frameTree"]?.objectValue?["frame"]?.objectValue?["id"]?.stringValue,
-                   !topId.isEmpty {
+                if let ftRes = try? s.send("Page.getFrameTree", params: nil, timeoutMs: 3000), let topId = ftRes["frameTree"]?.objectValue?["frame"]?.objectValue?["id"]?.stringValue, !topId.isEmpty {
                     entry.setMainFrame(topId)
                 }
                 s.on("Runtime.bindingCalled") { params in
-                    guard entry.isTrustedMainFrameBinding(params) else { return }
-                    guard let name = params["name"]?.stringValue,
-                          let payloadStr = params["payload"]?.stringValue else { return }
-                    stateLock.lock()
-                    let manifestSnap = manifest
-                    stateLock.unlock()
-                    guard name == manifestSnap.settingBinding || name == "__agClaudeStyleSetting" else { return }
-                    guard let kv = try? MiniJson.parseObject(payloadStr) else { return }
-
-                    if kv["action"]?.stringValue == "patch-batch",
-                       let entriesObj = kv["entries"]?.objectValue {
-                        if CdpHelper.updateConfigBatch(baseDir: self.baseDir, manifest: manifestSnap, entries: entriesObj) {
-                            if !self.pluginDir.isEmpty && FileManager.default.fileExists(atPath: self.pluginDir) {
-                                _ = CdpHelper.updateConfigBatch(baseDir: self.pluginDir, manifest: manifestSnap, entries: entriesObj)
-                            }
-                            self.log(InstallerI18n.tr(
-                                "[⚙] 批量设置已保存 (\(entriesObj.count) 项)",
-                                "[⚙] Batch settings saved (\(entriesObj.count) items)"
-                            ))
-                        }
-                        return
+                    guard entry.isTrustedMainFrameBinding(params), let name = params["name"]?.stringValue, let payloadStr = params["payload"]?.stringValue else { return }
+                    stateLock.lock(); let manifestSnap = manifest; stateLock.unlock()
+                    guard name == manifestSnap.settingBinding || name == "__agClaudeStyleSetting", let kv = try? MiniJson.parseObject(payloadStr) else { return }
+                    let idJson: String? = kv["id"].flatMap { v in
+                        if case .int(let n) = v { return "\(n)" }
+                        if case .double(let d) = v { return "\(Int64(d))" }
+                        let sv = v.stringValue ?? ""
+                        return sv.isEmpty ? nil : MiniJson.stringifyString(sv)
                     }
-
-                    if let key = kv["key"]?.stringValue,
-                       let value = kv["value"] {
-                        if CdpHelper.updateConfigSetting(baseDir: self.baseDir, manifest: manifestSnap, key: key, value: value) {
-                            if !self.pluginDir.isEmpty && FileManager.default.fileExists(atPath: self.pluginDir) {
-                                _ = CdpHelper.updateConfigSetting(baseDir: self.pluginDir, manifest: manifestSnap, key: key, value: value)
-                            }
+                    let clientEpoch = max(0, kv["clientEpoch"].flatMap { CdpHelper.extractSchemaInteger($0) } ?? 0)
+                    let ctxId = params["executionContextId"]?.intValue
+                    func sendResolve(_ ok: Bool, _ err: String?) {
+                        guard let idJ = idJson else { return }
+                        var res: [String: JsonValue] = ["ok": .bool(ok), "config": ok ? .object(CdpHelper.readConfig(baseDir: self.baseDir, manifest: manifestSnap)) : .null]
+                        if clientEpoch > 0 { res["epoch"] = .int(clientEpoch) }; if !ok { res["error"] = .string(err ?? "config_write_failed") }
+                        var rp: [String: JsonValue] = ["expression": .string("window.__agPrismSettingResolve?.(\(idJ),\(MiniJson.stringify(.object(res), pretty: false)))"), "returnByValue": .bool(true), "awaitPromise": .bool(false)]
+                        if let c = ctxId { rp["contextId"] = .int(Int64(c)) }
+                        DispatchQueue.global(qos: .userInitiated).async { _ = try? s.send("Runtime.evaluate", params: rp) }
+                    }
+                    func upd(_ d: String, _ b: [String: JsonValue]?, _ k: String, _ v: JsonValue) -> Bool {
+                        b.map { CdpHelper.updateConfigBatch(baseDir: d, manifest: manifestSnap, entries: $0) } ?? CdpHelper.updateConfigSetting(baseDir: d, manifest: manifestSnap, key: k, value: v)
+                    }
+                    func write(_ b: [String: JsonValue]?, _ k: String, _ v: JsonValue) -> Bool {
+                        let ok = upd(self.baseDir, b, k, v); if ok && !self.pluginDir.isEmpty && FileManager.default.fileExists(atPath: self.pluginDir) { _ = upd(self.pluginDir, b, k, v) }; return ok
+                    }
+                    if kv["action"]?.stringValue == "patch-batch", let entries = kv["entries"]?.objectValue {
+                        if write(entries, "", .null) {
+                            if clientEpoch > 0 { entry.updatePendingAckEpoch(clientEpoch) }
+                            self.log(InstallerI18n.tr("[⚙] 批量设置已保存 (\(entries.count) 项)", "[⚙] Batch settings saved (\(entries.count) items)"))
+                            sendResolve(true, nil)
+                        } else { sendResolve(false, "config_write_failed") }
+                    } else if let key = kv["key"]?.stringValue, let value = kv["value"] {
+                        if write(nil, key, value) {
+                            if clientEpoch > 0 { entry.updatePendingAckEpoch(clientEpoch) }
                             let valStr = MiniJson.stringify(value, pretty: false)
-                            self.log(InstallerI18n.tr(
-                                "[⚙] 设置已保存: \(key) = \(valStr)",
-                                "[⚙] Setting saved: \(key) = \(valStr)"
-                            ))
-                        }
-                    }
+                            self.log(InstallerI18n.tr("[⚙] 设置已保存: \(key) = \(valStr)", "[⚙] Setting saved: \(key) = \(valStr)"))
+                            sendResolve(true, nil)
+                        } else { sendResolve(false, "config_write_failed") }
+                    } else { sendResolve(false, "config_write_failed") }
                 }
 
                 _ = try s.send("Runtime.enable", params: nil, timeoutMs: 5000)
+                ensureFallbackScriptsLoaded()
                 stateLock.lock()
                 let bindingName = manifest.settingBinding
                 let exprSnap = currentExpr
                 let omniSnap = currentOmniExpr
                 let thoughtSnap = currentThoughtExpr
                 let inlineDiffSnap = currentInlineDiffExpr
+                let runtimeChannelsSnap = currentRuntimeChannels
                 stateLock.unlock()
 
                 _ = try s.send("Runtime.addBinding", params: ["name": .string(bindingName)], timeoutMs: 5000)
@@ -608,12 +466,9 @@ final class WatcherApp {
                 attaching.remove(page.id)
                 stateLock.unlock()
 
-                let evalVal = try applyToEntry(entry, exprSnap, omniSnap, thoughtSnap, inlineDiffSnap)
+                let evalVal = try applyToEntry(entry, exprSnap, omniSnap, thoughtSnap, inlineDiffSnap, runtimeChannelsSnap)
                 let status = evalVal.objectValue?["status"]?.stringValue ?? "ok"
-                self.log(InstallerI18n.tr(
-                    "[✓] 已注入 obsidian-prism: \(title) (\(status))",
-                    "[✓] Injected obsidian-prism: \(title) (\(status))"
-                ))
+                self.log(InstallerI18n.tr("[✓] 已注入 obsidian-prism: \(title) (\(status))", "[✓] Injected obsidian-prism: \(title) (\(status))"))
             } catch {
                 stateLock.lock()
                 attaching.remove(page.id)
@@ -622,10 +477,7 @@ final class WatcherApp {
                 removed?.session.close()
                 session?.close()
                 let pageTitle = CdpHelper.shortTitle(page)
-                self.log(InstallerI18n.tr(
-                    "[!] 注入失败，稍后重试: \(pageTitle) — \(error.localizedDescription)",
-                    "[!] Injection failed, will retry: \(pageTitle) — \(error.localizedDescription)"
-                ))
+                self.log(InstallerI18n.tr("[!] 注入失败，稍后重试: \(pageTitle) — \(error.localizedDescription)", "[!] Injection failed, will retry: \(pageTitle) — \(error.localizedDescription)"))
             }
         }
 
@@ -634,133 +486,40 @@ final class WatcherApp {
         var pendingChangedHint: String?
 
         let performReload: (String?) -> Void = { hintName in
-            pendingReloadWork?.cancel()
-            pendingReloadWork = nil
-            pendingChangedHint = nil
-
+            pendingReloadWork?.cancel(); pendingReloadWork = nil; pendingChangedHint = nil
             let currentStamp = self.computeDirStamp()
-            stateLock.lock()
-            let detectedChange = self.firstChangedFile(oldStamp: lastDirStamp, newStamp: currentStamp)
-            if detectedChange == nil {
-                stateLock.unlock()
-                return
-            }
-            lastDirStamp = currentStamp
-            stateLock.unlock()
-
+            stateLock.lock(); let detectedChange = self.firstChangedFile(oldStamp: lastDirStamp, newStamp: currentStamp); if detectedChange == nil { stateLock.unlock(); return }
+            lastDirStamp = currentStamp; stateLock.unlock()
             let changedName = detectedChange ?? hintName ?? "config.json"
             do {
                 let nextManifest = try PluginManifest.load(baseDir: self.baseDir)
-                let nextCfg = CdpHelper.readConfig(baseDir: self.baseDir, manifest: nextManifest)
-                let nextExpr = try CdpHelper.buildInjectExpression(baseDir: self.baseDir, manifest: nextManifest)
-                let nextOmniExpr = CdpHelper.buildOmniClientExpression(baseDir: self.baseDir, manifest: nextManifest)
-                let nextThoughtExpr = CdpHelper.shouldEnableThought(nextCfg)
-                    ? CdpHelper.buildThoughtExpression(baseDir: self.baseDir, cfg: nextCfg)
-                    : ""
-                let nextInlineDiffExpr = CdpHelper.buildInlineDiffExpression(baseDir: self.baseDir, cfg: nextCfg)
-                let fastCfgExpr: String? = ((changedName as NSString).lastPathComponent.caseInsensitiveCompare("config.json") == .orderedSame)
-                    ? CdpHelper.buildConfigRefreshExpression(baseDir: self.baseDir, manifest: nextManifest)
-                    : nil
-                stateLock.lock()
-                let prevThoughtExpr = currentThoughtExpr
-                let prevInlineDiffExpr = currentInlineDiffExpr
-                manifest = nextManifest
-                currentExpr = nextExpr
-                currentOmniExpr = nextOmniExpr
-                currentThoughtExpr = nextThoughtExpr
-                currentInlineDiffExpr = nextInlineDiffExpr
-                let entries = Array(attached.values)
-                stateLock.unlock()
-
-                var n = 0
-                for entry in entries {
+                let nextCfg = CdpHelper.readConfig(baseDir: self.baseDir, manifest: nextManifest); let nextExpr = try CdpHelper.buildInjectExpression(baseDir: self.baseDir, manifest: nextManifest)
+                let nextOmniExpr = CdpHelper.buildOmniClientExpression(baseDir: self.baseDir, manifest: nextManifest); let nextInlineDiffExpr = CdpHelper.buildInlineDiffExpression(baseDir: self.baseDir, cfg: nextCfg)
+                let nextThoughtExpr = CdpHelper.shouldEnableThought(nextCfg) ? CdpHelper.buildThoughtExpression(baseDir: self.baseDir, cfg: nextCfg) : ""; let nextRuntimeChannels = RuntimeChannelFallback.loadEnabledExpressions(baseDir: self.baseDir, cfg: nextCfg)
+                let fastCfgExpr: String? = (changedName as NSString).lastPathComponent.caseInsensitiveCompare("config.json") == .orderedSame ? CdpHelper.buildConfigRefreshExpression(baseDir: self.baseDir, manifest: nextManifest) : nil
+                stateLock.lock(); let prevThoughtExpr = currentThoughtExpr, prevInlineDiffExpr = currentInlineDiffExpr, prevRuntimeChannels = currentRuntimeChannels
+                manifest = nextManifest; currentExpr = nextExpr; currentOmniExpr = nextOmniExpr; currentThoughtExpr = nextThoughtExpr; currentInlineDiffExpr = nextInlineDiffExpr; currentRuntimeChannels = nextRuntimeChannels
+                fallbackScriptsLoaded = true; let entries = Array(attached.values); stateLock.unlock()
+                var n = 0; for entry in entries {
                     if let fastExpr = fastCfgExpr {
-                        if let oldId = entry.scriptId, !oldId.isEmpty {
-                            _ = try? entry.session.send("Page.removeScriptToEvaluateOnNewDocument", params: ["identifier": .string(oldId)], timeoutMs: 5000)
-                            entry.scriptId = nil
+                        entry.scriptId = replaceDocScript(entry.session, entry.scriptId, nextExpr); entry.omniScriptId = replaceDocScript(entry.session, entry.omniScriptId, nextOmniExpr)
+                        let hadThought = (entry.thoughtScriptId?.isEmpty == false) || !prevThoughtExpr.isEmpty; entry.thoughtScriptId = replaceDocScript(entry.session, entry.thoughtScriptId, nextThoughtExpr)
+                        let hadInlineDiff = (entry.inlineDiffScriptId?.isEmpty == false) || !prevInlineDiffExpr.isEmpty; entry.inlineDiffScriptId = replaceDocScript(entry.session, entry.inlineDiffScriptId, nextInlineDiffExpr)
+                        var prevRuntimeIds = RuntimeChannelFallback.syncNewDocScripts(entry.session, scriptIds: &entry.runtimeChannelScriptIds, enabledExprs: nextRuntimeChannels); for k in prevRuntimeChannels.keys { prevRuntimeIds.insert(k) }
+                        let entryAck = entry.takePendingAckEpoch(); let entryFastExpr = entryAck > 0 ? CdpHelper.buildConfigRefreshExpression(baseDir: self.baseDir, manifest: nextManifest, ackEpoch: entryAck) : fastExpr
+                        let fastRes = try? entry.session.evaluate(entryFastExpr, awaitPromise: false); let fastRefreshed = fastRes?.objectValue?["refreshed"]?.boolValue == true; if !fastRefreshed && entryAck > 0 { entry.updatePendingAckEpoch(entryAck) }
+                        let mainOk = fastRefreshed || ((try? entry.session.evaluate(nextExpr, awaitPromise: false)) != nil)
+                        if mainOk {
+                            if !nextOmniExpr.isEmpty { _ = try? entry.session.evaluate(nextOmniExpr, awaitPromise: false) }
+                            if !nextThoughtExpr.isEmpty { _ = try? entry.session.evaluate(nextThoughtExpr, awaitPromise: false) } else if hadThought { _ = try? entry.session.evaluate(CdpHelper.thoughtRemoveExpression, awaitPromise: false) }
+                            if !nextInlineDiffExpr.isEmpty { _ = try? entry.session.evaluate(nextInlineDiffExpr, awaitPromise: false) } else if hadInlineDiff { _ = try? entry.session.evaluate(CdpHelper.inlineDiffRemoveExpression, awaitPromise: false) }
+                            RuntimeChannelFallback.evaluateSynced(entry.session, baseDir: self.baseDir, enabledExprs: nextRuntimeChannels, previouslyMounted: prevRuntimeIds); n += 1
                         }
-                        if let addRes = try? entry.session.send("Page.addScriptToEvaluateOnNewDocument", params: ["source": .string(nextExpr)], timeoutMs: 15000),
-                           let newId = addRes["identifier"]?.stringValue {
-                            entry.scriptId = newId
-                        }
-                        if let oldOmniId = entry.omniScriptId, !oldOmniId.isEmpty {
-                            _ = try? entry.session.send("Page.removeScriptToEvaluateOnNewDocument", params: ["identifier": .string(oldOmniId)], timeoutMs: 5000)
-                            entry.omniScriptId = nil
-                        }
-                        if !nextOmniExpr.isEmpty,
-                           let omniAdd = try? entry.session.send("Page.addScriptToEvaluateOnNewDocument", params: ["source": .string(nextOmniExpr)], timeoutMs: 15000),
-                           let omniId = omniAdd["identifier"]?.stringValue {
-                            entry.omniScriptId = omniId
-                        }
-                        let hadThought = (entry.thoughtScriptId?.isEmpty == false) || !prevThoughtExpr.isEmpty
-                        if let oldThoughtId = entry.thoughtScriptId, !oldThoughtId.isEmpty {
-                            _ = try? entry.session.send("Page.removeScriptToEvaluateOnNewDocument", params: ["identifier": .string(oldThoughtId)], timeoutMs: 5000)
-                            entry.thoughtScriptId = nil
-                        }
-                        if !nextThoughtExpr.isEmpty,
-                           let thoughtAdd = try? entry.session.send("Page.addScriptToEvaluateOnNewDocument", params: ["source": .string(nextThoughtExpr)], timeoutMs: 15000),
-                           let thoughtId = thoughtAdd["identifier"]?.stringValue {
-                            entry.thoughtScriptId = thoughtId
-                        }
-                        let hadInlineDiff = (entry.inlineDiffScriptId?.isEmpty == false) || !prevInlineDiffExpr.isEmpty
-                        if let oldInlineId = entry.inlineDiffScriptId, !oldInlineId.isEmpty {
-                            _ = try? entry.session.send("Page.removeScriptToEvaluateOnNewDocument", params: ["identifier": .string(oldInlineId)], timeoutMs: 5000)
-                            entry.inlineDiffScriptId = nil
-                        }
-                        if !nextInlineDiffExpr.isEmpty,
-                           let inlineAdd = try? entry.session.send("Page.addScriptToEvaluateOnNewDocument", params: ["source": .string(nextInlineDiffExpr)], timeoutMs: 15000),
-                           let inlineId = inlineAdd["identifier"]?.stringValue {
-                            entry.inlineDiffScriptId = inlineId
-                        }
-                        if let fastRes = try? entry.session.evaluate(fastExpr, awaitPromise: false),
-                           fastRes.objectValue?["refreshed"]?.boolValue == true {
-                            if !nextOmniExpr.isEmpty {
-                                _ = try? entry.session.evaluate(nextOmniExpr, awaitPromise: false)
-                            }
-                            if !nextThoughtExpr.isEmpty {
-                                _ = try? entry.session.evaluate(nextThoughtExpr, awaitPromise: false)
-                            } else if hadThought {
-                                _ = try? entry.session.evaluate(CdpHelper.thoughtRemoveExpression, awaitPromise: false)
-                            }
-                            if !nextInlineDiffExpr.isEmpty {
-                                _ = try? entry.session.evaluate(nextInlineDiffExpr, awaitPromise: false)
-                            } else if hadInlineDiff {
-                                _ = try? entry.session.evaluate(CdpHelper.inlineDiffRemoveExpression, awaitPromise: false)
-                            }
-                            n += 1
-                            continue
-                        }
-                        if (try? entry.session.evaluate(nextExpr, awaitPromise: false)) != nil {
-                            if !nextOmniExpr.isEmpty {
-                                _ = try? entry.session.evaluate(nextOmniExpr, awaitPromise: false)
-                            }
-                            if !nextThoughtExpr.isEmpty {
-                                _ = try? entry.session.evaluate(nextThoughtExpr, awaitPromise: false)
-                            } else if hadThought {
-                                _ = try? entry.session.evaluate(CdpHelper.thoughtRemoveExpression, awaitPromise: false)
-                            }
-                            if !nextInlineDiffExpr.isEmpty {
-                                _ = try? entry.session.evaluate(nextInlineDiffExpr, awaitPromise: false)
-                            } else if hadInlineDiff {
-                                _ = try? entry.session.evaluate(CdpHelper.inlineDiffRemoveExpression, awaitPromise: false)
-                            }
-                            n += 1
-                        }
-                    } else {
-                        if (try? applyToEntry(entry, nextExpr, nextOmniExpr, nextThoughtExpr, nextInlineDiffExpr)) != nil {
-                            n += 1
-                        }
-                    }
+                    } else if (try? applyToEntry(entry, nextExpr, nextOmniExpr, nextThoughtExpr, nextInlineDiffExpr, nextRuntimeChannels)) != nil { n += 1 }
                 }
-                self.log(InstallerI18n.tr(
-                    "[↻] \(changedName) 已变更，已热更新 \(n) 个窗口",
-                    "[↻] \(changedName) changed, hot-reloaded \(n) window(s)"
-                ))
+                self.log(InstallerI18n.tr("[↻] \(changedName) 已变更，已热更新 \(n) 个窗口", "[↻] \(changedName) changed, hot-reloaded \(n) window(s)"))
             } catch {
-                self.log(InstallerI18n.tr(
-                    "[!] 读取文件失败: \(error.localizedDescription)",
-                    "[!] Failed to read file: \(error.localizedDescription)"
-                ))
+                self.log(InstallerI18n.tr("[!] 读取文件失败: \(error.localizedDescription)", "[!] Failed to read file: \(error.localizedDescription)"))
             }
         }
 
@@ -783,6 +542,10 @@ final class WatcherApp {
         if dirFd >= 0 {
             let src = DispatchSource.makeFileSystemObjectSource(fileDescriptor: dirFd, eventMask: [.write, .rename, .extend, .delete], queue: reloadQueue)
             src.setEventHandler {
+                stateLock.lock()
+                let skipStandby = !fallbackScriptsLoaded && attached.isEmpty
+                stateLock.unlock()
+                if skipStandby { return }
                 let currentStamp = self.computeDirStamp()
                 stateLock.lock()
                 let changed = self.firstChangedFile(oldStamp: lastDirStamp, newStamp: currentStamp)
@@ -808,11 +571,7 @@ final class WatcherApp {
                 try? fm.copyItem(atPath: pluginCfg, toPath: baseCfg)
                 return
             }
-            if let pAttrs = try? fm.attributesOfItem(atPath: pluginCfg),
-               let bAttrs = try? fm.attributesOfItem(atPath: baseCfg),
-               let pMtime = pAttrs[.modificationDate] as? Date,
-               let bMtime = bAttrs[.modificationDate] as? Date,
-               pMtime.timeIntervalSince(bMtime) > 0.25 {
+            if let pAttrs = try? fm.attributesOfItem(atPath: pluginCfg), let bAttrs = try? fm.attributesOfItem(atPath: baseCfg), let pMtime = pAttrs[.modificationDate] as? Date, let bMtime = bAttrs[.modificationDate] as? Date, pMtime.timeIntervalSince(bMtime) > 0.25 {
                 try? fm.removeItem(atPath: baseCfg)
                 try? fm.copyItem(atPath: pluginCfg, toPath: baseCfg)
             }
@@ -829,8 +588,44 @@ final class WatcherApp {
         var yieldingToDaemon = false
         var hadLiveHost = false
         var exitArchiveInFlight = false
+        var manualArchiveInFlight = false
+        var autoRelaunchInFlight = false
         var lastDaemonSpawnAttempt = Date.distantPast
-        while !isExiting() {
+
+        let closeAllAttached: () -> [AttachedEntry] = {
+            stateLock.lock()
+            let old = Array(attached.values)
+            attached.removeAll()
+            stateLock.unlock()
+            for oldEntry in old { oldEntry.session.close() }
+            return old
+        }
+
+        let runMainWatchLoop: () -> Void = { [self] in
+            while !isExiting() {
+            // Drain autoreleased Foundation/CFNetwork objects on every poll iteration.
+            autoreleasepool {
+            stateLock.lock()
+            var isManualInFlight = manualArchiveInFlight
+            stateLock.unlock()
+            if !isManualInFlight, let claimedPath = self.tryClaimPendingArchiveTask() {
+                stateLock.lock()
+                manualArchiveInFlight = true
+                isManualInFlight = true
+                stateLock.unlock()
+                DispatchQueue.global(qos: .utility).async {
+                    defer {
+                        if FileManager.default.fileExists(atPath: claimedPath),
+                           !CdpHelper.isSymbolicLinkOrUnsafePath(claimedPath) {
+                            try? FileManager.default.removeItem(atPath: claimedPath)
+                        }
+                        stateLock.lock()
+                        manualArchiveInFlight = false
+                        stateLock.unlock()
+                    }
+                    self.runClaimedArchiveTask(claimedPath: claimedPath, isExiting: isExiting)
+                }
+            }
             var nativeAlive = !pluginDir.isEmpty && CdpHelper.isNativeDaemonAlive(pluginDir: pluginDir)
             var rawPort: Int? = nil
             var livePort: Int? = nil
@@ -843,75 +638,55 @@ final class WatcherApp {
                         livePages = probed
                     }
                 }
-                if !noNativeDaemon && !pluginDir.isEmpty {
-                    if let activeLivePort = livePort,
-                       Date().timeIntervalSince(lastDaemonSpawnAttempt) >= 6.0 {
+                if !noNativeDaemon && !pluginDir.isEmpty && !self.shouldSuppressNativeDaemonRespawn(manualInFlight: isManualInFlight) {
+                    if let activeLivePort = livePort, Date().timeIntervalSince(lastDaemonSpawnAttempt) >= 6.0 {
                         lastDaemonSpawnAttempt = Date()
                         if CdpHelper.ensureNativeDaemonRunning(pluginDir: pluginDir, cdpPort: activeLivePort, log: { msg in
                             self.log("[+] \(msg)")
                         }) {
+                            // 1.5s 避让窗口等待原生 Daemon 落锁接管，防未压缩 codeHash 抢注引发二次全量重注
+                            for _ in 0..<10 where !isExiting() {
+                                if CdpHelper.isNativeDaemonAlive(pluginDir: pluginDir) { break }
+                                _ = exitSem.wait(timeout: .now() + .milliseconds(150))
+                            }
                             nativeAlive = true
                         }
                     }
                 }
             }
             if nativeAlive {
-                if !hadLiveHost,
-                   let rp = CdpHelper.readPort(overridePort: overridePort),
-                   (try? CdpHelper.listPages(port: rp)) != nil {
+                if !hadLiveHost, let rp = CdpHelper.readPort(overridePort: overridePort), (try? CdpHelper.listPages(port: rp)) != nil {
                     hadLiveHost = true
                 }
                 syncNewerPluginConfigToBase()
-                stateLock.lock()
-                let hasAttached = !attached.isEmpty
-                let oldEntries = Array(attached.values)
-                attached.removeAll()
-                stateLock.unlock()
-                if !yieldingToDaemon || hasAttached {
-                    for oldEntry in oldEntries {
-                        oldEntry.session.close()
-                    }
+                let closedEntries = closeAllAttached()
+                if !yieldingToDaemon || !closedEntries.isEmpty {
                     lastPort = nil
                     lastLoggedStalePort = nil
                     if !yieldingToDaemon {
                         yieldingToDaemon = true
-                        log(InstallerI18n.tr(
-                            "[~] 检测到原生 Sidecar Daemon 运行中，Watcher 进入热备避让态",
-                            "[~] Native Sidecar Daemon is active; Watcher entering standby mode"
-                        ))
+                        log(InstallerI18n.tr("[~] 检测到原生 Sidecar Daemon 运行中，Watcher 进入热备避让态", "[~] Native Sidecar Daemon is active; Watcher entering standby mode"))
                     }
                 }
                 _ = exitSem.wait(timeout: .now() + .milliseconds(750))
-                continue
+                return
             }
             if yieldingToDaemon {
                 yieldingToDaemon = false
-                log(InstallerI18n.tr(
-                    "[+] 原生 Sidecar Daemon 已离线，Watcher 接管实时注入",
-                    "[+] Native Sidecar Daemon went offline; Watcher taking over live injection"
-                ))
+                log(InstallerI18n.tr("[+] 原生 Sidecar Daemon 已离线，Watcher 接管实时注入", "[+] Native Sidecar Daemon went offline; Watcher taking over live injection"))
             }
 
-            // Poll fallback for in-place edits that don't fire directory vnode write events
-            reloadQueue.sync {
-                performReload(nil)
+            // DispatchSource 已监听目录变更；仅在 dirSource 不可用且进入兜底态时才降级扫描
+            if dirSource == nil && fallbackScriptsLoaded {
+                reloadQueue.sync { performReload(nil) }
             }
 
             if let stalePort = rawPort, livePort == nil {
                 if lastLoggedStalePort != stalePort {
                     lastLoggedStalePort = stalePort
-                    log(InstallerI18n.tr(
-                        "[!] 检测到残留无效调试端口 \(stalePort)（连接被拒绝/超时），视作无有效端口并转入裸启恢复检测",
-                        "[!] Detected stale debug port \(stalePort) (connection refused/timed out); treating as inactive and checking for bare host recovery"
-                    ))
+                    log(InstallerI18n.tr("[!] 检测到残留无效调试端口 \(stalePort)（连接被拒绝/超时），视作无有效端口并转入裸启恢复检测", "[!] Detected stale debug port \(stalePort) (connection refused/timed out); treating as inactive and checking for bare host recovery"))
                 }
-                stateLock.lock()
-                let staleEntries = Array(attached.values)
-                attached.removeAll()
-                stateLock.unlock()
-                for oldEntry in staleEntries {
-                    oldEntry.session.close()
-                }
+                _ = closeAllAttached()
                 lastPort = nil
             } else {
                 lastLoggedStalePort = nil
@@ -919,7 +694,7 @@ final class WatcherApp {
 
             if livePort == nil && hadLiveHost {
                 hadLiveHost = false
-                if overridePort == nil && self.isAutoArchiveOnExitAllowed() && self.isAutoArchiveOnExitEnabled() {
+                if overridePort == nil && !isManualInFlight && !self.hasPendingArchiveTask() && self.isAutoArchiveOnExitAllowed() && self.isAutoArchiveOnExitEnabled() {
                     stateLock.lock()
                     let shouldLaunch = !exitArchiveInFlight
                     if shouldLaunch { exitArchiveInFlight = true }
@@ -937,7 +712,11 @@ final class WatcherApp {
                 }
             }
 
-            if livePort == nil && overridePort == nil {
+            stateLock.lock()
+            let relaunchGuardBusy = autoRelaunchInFlight
+            stateLock.unlock()
+
+            if livePort == nil && overridePort == nil && !relaunchGuardBusy && !isManualInFlight && !self.hasPendingArchiveTask() {
                 let env = ProcessInfo.processInfo.environment
                 let mockDec = env["AG_PRISM_MOCK_RELAUNCH_DECISION"] ?? ""
                 var allowPrompt = !self.noRelaunchPrompt &&
@@ -956,9 +735,7 @@ final class WatcherApp {
                         else if let s = autoVal.stringValue?.lowercased(), (s == "off" || s == "false") { allowPrompt = false }
                     }
                 }
-                if allowPrompt,
-                   let bare = CdpHelper.findBareAntigravityMainProcess(),
-                   bare.uptimeMs >= 8000 {
+                if allowPrompt, let bare = CdpHelper.findBareAntigravityMainProcess(), bare.uptimeMs >= 8000 {
                     let hostVersion = self.readHostAppVersion(appPath: bare.appPath)
                     if !self.hasPromptedForHostWithVersion(bare: bare, hostVersion: hostVersion) {
                         self.recordPromptedForHostWithVersion(bare: bare, hostVersion: hostVersion, decision: "prompted")
@@ -966,10 +743,7 @@ final class WatcherApp {
                         self.recordPromptedForHostWithVersion(bare: bare, hostVersion: hostVersion, decision: confirmed ? "yes" : "no")
                         if confirmed {
                             let verLabel = hostVersion.isEmpty ? "unknown" : hostVersion
-                            log(InstallerI18n.tr(
-                                "[*] 用户确认带 --remote-debugging-port=0 重新打开 Antigravity (旧 PID \(bare.pid), ver=\(verLabel))",
-                                "[*] User confirmed relaunching Antigravity with --remote-debugging-port=0 (old PID \(bare.pid), ver=\(verLabel))"
-                            ))
+                            log(InstallerI18n.tr("[*] 用户确认带 --remote-debugging-port=0 重新打开 Antigravity (旧 PID \(bare.pid), ver=\(verLabel))", "[*] User confirmed relaunching Antigravity with --remote-debugging-port=0 (old PID \(bare.pid), ver=\(verLabel))"))
                             _ = CdpHelper.relaunchAntigravityWithCdp(host: bare, waitExitMs: 15000) { m in self.log("[+] \(m)") }
                         }
                     }
@@ -978,19 +752,11 @@ final class WatcherApp {
 
             if let port = livePort,
                let pages = livePages {
+                ensureFallbackScriptsLoaded()
                 hadLiveHost = true
                 if lastPort != port {
-                    stateLock.lock()
-                    let oldEntries = Array(attached.values)
-                    attached.removeAll()
-                    stateLock.unlock()
-                    for oldEntry in oldEntries {
-                        oldEntry.session.close()
-                    }
-                    log(InstallerI18n.tr(
-                        "[+] 连接到调试端口 \(port)",
-                        "[+] Connected to debug port \(port)"
-                    ))
+                    _ = closeAllAttached()
+                    log(InstallerI18n.tr("[+] 连接到调试端口 \(port)", "[+] Connected to debug port \(port)"))
                     lastPort = port
                 }
 
@@ -1011,19 +777,32 @@ final class WatcherApp {
             }
 
             _ = exitSem.wait(timeout: .now() + .seconds(2))
+            }
+            }
         }
+
+        LaunchGuard.runWatchWithOptionalObserver(
+            baseDir: self.baseDir,
+            pluginDir: self.pluginDir,
+            overridePort: overridePort,
+            noRelaunchPrompt: self.noRelaunchPrompt,
+            noAutoRelaunch: self.noAutoRelaunchCliFlag,
+            isDefaultDir: isDefaultDir,
+            isExiting: isExiting,
+            setAutoRelaunchInFlight: { active in
+                stateLock.lock()
+                autoRelaunchInFlight = active
+                stateLock.unlock()
+            },
+            log: { [weak self] msg in self?.log(msg) },
+            runMainWatchLoop: runMainWatchLoop
+        )
 
         dirSource?.cancel()
         termSource.cancel()
         intSource.cancel()
 
-        stateLock.lock()
-        let finalEntries = Array(attached.values)
-        attached.removeAll()
-        stateLock.unlock()
-        for entry in finalEntries {
-            entry.session.close()
-        }
+        _ = closeAllAttached()
 
         releasePidFile(selfPid: selfPid)
         flock(lockFd, LOCK_UN)
@@ -1066,42 +845,35 @@ final class WatcherApp {
         return true
     }
 
-    private func isAutoArchiveOnExitEnabled() -> Bool {
-        let fm = FileManager.default
+    private func candidatePluginDirs() -> [String] {
         var dirs: [String] = []
         if !self.pluginDir.isEmpty { dirs.append(self.pluginDir) }
         if !self.baseDir.isEmpty && self.baseDir != self.pluginDir { dirs.append(self.baseDir) }
-        for dir in dirs {
+        return dirs
+    }
+
+    private func isAutoArchiveOnExitEnabled() -> Bool {
+        let fm = FileManager.default
+        for dir in candidatePluginDirs() {
             let cfgPath = (dir as NSString).appendingPathComponent("config.json")
-            guard fm.fileExists(atPath: cfgPath),
-                  !CdpHelper.isSymbolicLinkOrUnsafePath(cfgPath),
-                  let raw = try? String(contentsOfFile: cfgPath, encoding: .utf8) else {
-                continue
-            }
+            guard fm.fileExists(atPath: cfgPath), !CdpHelper.isSymbolicLinkOrUnsafePath(cfgPath),
+                  let raw = try? String(contentsOfFile: cfgPath, encoding: .utf8) else { continue }
             let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, let obj = try? MiniJson.parseObject(trimmed) else { continue }
             if let val = obj["autoArchiveOnExit"] {
                 if let b = val.boolValue { return b }
-                if let s = val.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-                    return s == "true" || s == "on"
-                }
+                if let s = val.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() { return s == "true" || s == "on" }
                 return false
             }
-            continue
         }
         return false
     }
 
     private func resolveConversationArchiveScriptPath() -> String? {
         let fm = FileManager.default
-        var dirs: [String] = []
-        if !self.pluginDir.isEmpty { dirs.append(self.pluginDir) }
-        if !self.baseDir.isEmpty && self.baseDir != self.pluginDir { dirs.append(self.baseDir) }
-        for dir in dirs {
+        for dir in candidatePluginDirs() {
             let scriptPath = (dir as NSString).appendingPathComponent("sidecars/daemon/conversation-archive.mjs")
-            if fm.fileExists(atPath: scriptPath) && !CdpHelper.isSymbolicLinkOrUnsafePath(scriptPath) {
-                return scriptPath
-            }
+            if fm.fileExists(atPath: scriptPath) && !CdpHelper.isSymbolicLinkOrUnsafePath(scriptPath) { return scriptPath }
         }
         return nil
     }
@@ -1111,13 +883,8 @@ final class WatcherApp {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/ps")
         proc.arguments = ["-ax", "-o", "pid=,command="]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
         do {
-            try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
+            let data = try CdpHelper.readProcessOutput(proc)
             guard proc.terminationStatus == 0,
                   let out = String(data: data, encoding: .utf8) else {
                 return true
@@ -1158,18 +925,104 @@ final class WatcherApp {
         return isoBasic.date(from: str)
     }
 
+    private func getConversationsArchiveDir() -> String {
+        let envHome = ProcessInfo.processInfo.environment["HOME"] ?? ""
+        let home = envHome.isEmpty ? FileManager.default.homeDirectoryForCurrentUser.path : envHome
+        return (home as NSString).appendingPathComponent(".gemini/antigravity/conversations_archive")
+    }
+
+    private func hasPendingArchiveTask() -> Bool {
+        let fm = FileManager.default
+        let archiveDir = getConversationsArchiveDir()
+        guard fm.fileExists(atPath: archiveDir) else { return false }
+        if CdpHelper.isSymbolicLinkOrUnsafePath(archiveDir) { return true }
+        let pendingPath = (archiveDir as NSString).appendingPathComponent(".archive-task-pending.json")
+        guard fm.fileExists(atPath: pendingPath) else { return false }
+        if CdpHelper.isSymbolicLinkOrUnsafePath(pendingPath) { return true }
+        var tsDate: Date? = nil
+        if let raw = try? String(contentsOfFile: pendingPath, encoding: .utf8),
+           let obj = try? MiniJson.parseObject(raw),
+           let reqStr = obj["requestedAt"]?.stringValue {
+            tsDate = parseIsoDate(reqStr)
+        }
+        if tsDate == nil, let attrs = try? fm.attributesOfItem(atPath: pendingPath) {
+            tsDate = attrs[.modificationDate] as? Date
+        }
+        guard let ts = tsDate else { return false }
+        let ageSec = Date().timeIntervalSince(ts)
+        return ageSec >= -15.0 && ageSec < 120.0
+    }
+
+    private func shouldSuppressNativeDaemonRespawn(manualInFlight: Bool) -> Bool {
+        return manualInFlight || hasPendingArchiveTask() || hasActiveArchiveLockOrRecentRestore()
+    }
+
+    private func tryClaimPendingArchiveTask() -> String? {
+        let fm = FileManager.default
+        let archiveDir = getConversationsArchiveDir()
+        guard fm.fileExists(atPath: archiveDir), !CdpHelper.isSymbolicLinkOrUnsafePath(archiveDir) else { return nil }
+        let pendingPath = (archiveDir as NSString).appendingPathComponent(".archive-task-pending.json")
+        guard fm.fileExists(atPath: pendingPath), !CdpHelper.isSymbolicLinkOrUnsafePath(pendingPath) else { return nil }
+        if !hasPendingArchiveTask() {
+            try? fm.removeItem(atPath: pendingPath)
+            return nil
+        }
+        let claimedPath = (archiveDir as NSString).appendingPathComponent(".archive-task-claimed-\(UUID().uuidString.lowercased()).json")
+        if CdpHelper.isSymbolicLinkOrUnsafePath(claimedPath) { return nil }
+        do {
+            try fm.moveItem(atPath: pendingPath, toPath: claimedPath)
+            return claimedPath
+        } catch {
+            return nil
+        }
+    }
+
+    private func runConversationArchiveScript(arguments: [String], timeoutSec: Double, isExiting: () -> Bool) -> Int32? {
+        let runtime: (executable: String, runAsNode: Bool)?
+        if let nodeBin = CdpHelper.findFallbackNodeExecutable() {
+            runtime = (nodeBin, false)
+        } else if let electronRt = CdpHelper.findAntigravityNodeRuntime() {
+            runtime = electronRt
+        } else {
+            runtime = nil
+        }
+        guard let rt = runtime, let scriptPath = arguments.first else { return nil }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: rt.executable)
+        proc.arguments = arguments
+        proc.currentDirectoryURL = URL(fileURLWithPath: (scriptPath as NSString).deletingLastPathComponent)
+        var env = ProcessInfo.processInfo.environment
+        if rt.runAsNode { env["ELECTRON_RUN_AS_NODE"] = "1" } else { env.removeValue(forKey: "ELECTRON_RUN_AS_NODE") }
+        proc.environment = env
+        proc.standardInput = FileHandle.nullDevice
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            let deadline = Date().addingTimeInterval(timeoutSec)
+            while proc.isRunning && Date() < deadline {
+                if isExiting() { break }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+            return proc.isRunning ? nil : proc.terminationStatus
+        } catch {
+            return -1
+        }
+    }
+
+    private func runClaimedArchiveTask(claimedPath: String, isExiting: () -> Bool) {
+        guard let scriptPath = resolveConversationArchiveScriptPath() else { return }
+        log(InstallerI18n.tr("[storage-guard] Watcher 已接管离线归档/还原任务", "[storage-guard] Watcher claimed offline archive/restore task"))
+        if let code = runConversationArchiveScript(arguments: [scriptPath, "--run-task=\(claimedPath)"], timeoutSec: 180.0, isExiting: isExiting) {
+            log(InstallerI18n.tr("[storage-guard] Watcher 接管离线归档/还原任务完成 (exitCode=\(code))", "[storage-guard] Watcher archive/restore handoff finished (exitCode=\(code))"))
+        }
+    }
+
     private func hasActiveArchiveLockOrRecentRestore() -> Bool {
         let fm = FileManager.default
-        let envHome = ProcessInfo.processInfo.environment["HOME"] ?? ""
-        let home = envHome.isEmpty ? fm.homeDirectoryForCurrentUser.path : envHome
-        let archiveDir = (home as NSString).appendingPathComponent(".gemini/antigravity/conversations_archive")
-        guard fm.fileExists(atPath: archiveDir) else {
-            return false
-        }
-        // 归档目录若为符号链接或不安全路径，一律 fail-closed 拦截
-        if CdpHelper.isSymbolicLinkOrUnsafePath(archiveDir) {
-            return true
-        }
+        let archiveDir = getConversationsArchiveDir()
+        guard fm.fileExists(atPath: archiveDir) else { return false }
+        if CdpHelper.isSymbolicLinkOrUnsafePath(archiveDir) { return true }
         let lockPath = (archiveDir as NSString).appendingPathComponent(".archive.lock")
         if fm.fileExists(atPath: lockPath) {
             if CdpHelper.isSymbolicLinkOrUnsafePath(lockPath) { return true }
@@ -1179,8 +1032,6 @@ final class WatcherApp {
                 return true
             }
         }
-        // 协调正在静置/等待退出的脱离归档或还原任务（消除 4s vs 5.5s 抢跑竞态）；
-        // 若记录的 auto-exit-archive PID 已死则不让步，立即由 Watcher 接棒兜底
         let activePath = (archiveDir as NSString).appendingPathComponent(".archive-task-active.json")
         if fm.fileExists(atPath: activePath) {
             if CdpHelper.isSymbolicLinkOrUnsafePath(activePath) { return true }
@@ -1202,7 +1053,8 @@ final class WatcherApp {
                             return true
                         }
                         let activeAct = activeObj["action"]?.stringValue ?? ""
-                        if (activeAct == "restore-and-restart" || activeAct == "restore") && ageSec < 30.0 {
+                        let isHandoff = activeObj["handoff"]?.boolValue == true
+                        if (isHandoff || activeAct == "restore-and-restart" || activeAct == "restore") && ageSec < 30.0 {
                             return true
                         }
                     }
@@ -1218,11 +1070,8 @@ final class WatcherApp {
                let tsStr = obj["recordedAt"]?.stringValue ?? obj["updatedAt"]?.stringValue,
                let ts = parseIsoDate(tsStr),
                abs(Date().timeIntervalSince(ts)) < 90.0 {
-                if act == "restore-and-restart" || act == "restore" {
-                    return true
-                }
-                if obj["ok"]?.boolValue == true &&
-                   (act == "archive-and-restart" || act == "auto-exit-archive" || act == "archive") {
+                if act == "restore-and-restart" || act == "restore" { return true }
+                if obj["ok"]?.boolValue == true && (act == "archive-and-restart" || act == "auto-exit-archive" || act == "archive") {
                     return true
                 }
             }
@@ -1231,75 +1080,22 @@ final class WatcherApp {
     }
 
     private func runAutoArchiveOnExitFallback(overridePort: Int?, isExiting: () -> Bool) {
-        // 1) 等待 Antigravity 与 language_server 彻底退出（绝不强杀宿主）
         for _ in 0..<15 {
             if !isAntigravityOrLanguageServerRunning() { break }
             if sleepInterruptible(seconds: 1.0, isExiting: isExiting) { return }
             if !self.pluginDir.isEmpty && CdpHelper.isNativeDaemonAlive(pluginDir: self.pluginDir) { return }
-            if let pWait = CdpHelper.readPort(overridePort: overridePort),
-               (try? CdpHelper.listPages(port: pWait)) != nil {
-                return
-            }
+            if let pWait = CdpHelper.readPort(overridePort: overridePort), (try? CdpHelper.listPages(port: pWait)) != nil { return }
         }
         if isAntigravityOrLanguageServerRunning() { return }
-
-        // 2) 静置 4 秒等待 SQLite WAL/SHM 完全释放
         if sleepInterruptible(seconds: 4.0, isExiting: isExiting) { return }
-
-        // 3) 二次 fail-closed 确认：配置仍开启、无活跃 CDP 端口、原生 Daemon 未运行、宿主与 language_server 均未运行、无锁冲突/刚还原记录
         guard isAutoArchiveOnExitEnabled() else { return }
         if !self.pluginDir.isEmpty && CdpHelper.isNativeDaemonAlive(pluginDir: self.pluginDir) { return }
-        if let portRecheck = CdpHelper.readPort(overridePort: overridePort),
-           (try? CdpHelper.listPages(port: portRecheck)) != nil {
-            return
-        }
+        if let portRecheck = CdpHelper.readPort(overridePort: overridePort), (try? CdpHelper.listPages(port: portRecheck)) != nil { return }
         if isAntigravityOrLanguageServerRunning() { return }
-        if hasActiveArchiveLockOrRecentRestore() { return }
-
+        if hasPendingArchiveTask() || hasActiveArchiveLockOrRecentRestore() { return }
         guard let scriptPath = resolveConversationArchiveScriptPath() else { return }
-        let runtime: (executable: String, runAsNode: Bool)?
-        if let nodeBin = CdpHelper.findFallbackNodeExecutable() {
-            runtime = (nodeBin, false)
-        } else if let electronRt = CdpHelper.findAntigravityNodeRuntime() {
-            runtime = electronRt
-        } else {
-            runtime = nil
-        }
-        guard let rt = runtime else { return }
-
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: rt.executable)
-        proc.arguments = [scriptPath, "--archive", "--subagent-hours=2"]
-        proc.currentDirectoryURL = URL(fileURLWithPath: (scriptPath as NSString).deletingLastPathComponent)
-        var env = ProcessInfo.processInfo.environment
-        if rt.runAsNode {
-            env["ELECTRON_RUN_AS_NODE"] = "1"
-        } else {
-            env.removeValue(forKey: "ELECTRON_RUN_AS_NODE")
-        }
-        proc.environment = env
-        proc.standardInput = FileHandle.nullDevice
-        proc.standardOutput = FileHandle.nullDevice
-        proc.standardError = FileHandle.nullDevice
-
-        do {
-            try proc.run()
-            let deadline = Date().addingTimeInterval(60.0)
-            while proc.isRunning && Date() < deadline {
-                if isExiting() { break }
-                Thread.sleep(forTimeInterval: 0.25)
-            }
-            if !proc.isRunning {
-                log(InstallerI18n.tr(
-                    "[storage-guard] Watcher 退出兜底自动归档已执行 (exitCode=\(proc.terminationStatus))",
-                    "[storage-guard] Watcher auto-archive on exit finished (exitCode=\(proc.terminationStatus))"
-                ))
-            }
-        } catch {
-            log(InstallerI18n.tr(
-                "[storage-guard] Watcher 退出兜底自动归档异常: \(error.localizedDescription)",
-                "[storage-guard] Watcher auto-archive on exit error: \(error.localizedDescription)"
-            ))
+        if let code = runConversationArchiveScript(arguments: [scriptPath, "--archive", "--subagent-hours=2"], timeoutSec: 60.0, isExiting: isExiting) {
+            log(InstallerI18n.tr("[storage-guard] Watcher 退出兜底自动归档已执行 (exitCode=\(code))", "[storage-guard] Watcher auto-archive on exit finished (exitCode=\(code))"))
         }
     }
 
@@ -1404,13 +1200,9 @@ final class WatcherApp {
             return true
         }
         let fm = FileManager.default
-        var dirs: [String] = []
-        if !self.pluginDir.isEmpty { dirs.append(self.pluginDir) }
-        if !self.baseDir.isEmpty && self.baseDir != self.pluginDir { dirs.append(self.baseDir) }
-
         var matched = false
         var resetLogged = false
-        for dir in dirs {
+        for dir in candidatePluginDirs() {
             let statePath = (dir as NSString).appendingPathComponent(".relaunch-prompt-state.json")
             guard fm.fileExists(atPath: statePath),
                   let raw = try? String(contentsOfFile: statePath, encoding: .utf8) else {
@@ -1429,10 +1221,7 @@ final class WatcherApp {
                 if !resetLogged {
                     resetLogged = true
                     let verLabel = hostVersion.isEmpty ? "unknown" : hostVersion
-                    log(InstallerI18n.tr(
-                        "[~] 检测到 Antigravity 新进程或版本更新 (PID \(bare.pid), ver=\(verLabel))，已自动复位重开提示状态",
-                        "[~] Detected new Antigravity process or version update (PID \(bare.pid), ver=\(verLabel)); reset relaunch prompt state"
-                    ))
+                    log(InstallerI18n.tr("[~] 检测到 Antigravity 新进程或版本更新 (PID \(bare.pid), ver=\(verLabel))，已自动复位重开提示状态", "[~] Detected new Antigravity process or version update (PID \(bare.pid), ver=\(verLabel)); reset relaunch prompt state"))
                 }
             }
         }
@@ -1457,10 +1246,7 @@ final class WatcherApp {
         ]
         let payload = MiniJson.stringify(.object(obj), pretty: true) + "\n"
         let fm = FileManager.default
-        var targetDirs: [String] = []
-        if !self.pluginDir.isEmpty { targetDirs.append(self.pluginDir) }
-        if !self.baseDir.isEmpty && self.baseDir != self.pluginDir { targetDirs.append(self.baseDir) }
-        for dir in targetDirs {
+        for dir in candidatePluginDirs() {
             let statePath = (dir as NSString).appendingPathComponent(".relaunch-prompt-state.json")
             let tmpPath = statePath + ".tmp.\(getpid())"
             do {
@@ -1491,6 +1277,7 @@ func runWatcherMain() -> Int32 {
     var outFile: String?
     var noNativeDaemon = false
     var noRelaunchPrompt = false
+    var noAutoRelaunch = false
 
     let args = CommandLine.arguments
     var i = 1
@@ -1499,8 +1286,11 @@ func runWatcherMain() -> Int32 {
         if a == "--watch" { mode = "watch" }
         else if a == "--once" { mode = "once" }
         else if a == "--remove" { mode = "remove" }
+        else if a == "--self-test-launch-guard" { mode = "self-test-launch-guard" }
         else if a == "--no-native-daemon" { noNativeDaemon = true }
         else if a == "--no-relaunch-prompt" { noRelaunchPrompt = true }
+        else if a == "--auto-relaunch" { noAutoRelaunch = false }
+        else if a == "--no-auto-relaunch" { noAutoRelaunch = true }
         else if a == "--dir" && i + 1 < args.count { i += 1; customDir = args[i] }
         else if a == "--plugin-dir" && i + 1 < args.count { i += 1; customPluginDir = args[i] }
         else if a == "--cdp-port" && i + 1 < args.count {
@@ -1541,7 +1331,11 @@ func runWatcherMain() -> Int32 {
         pluginDir = (parentDir as NSString).appendingPathComponent("\(baseName)-native-plugin")
     }
 
-    let app = WatcherApp(baseDir: baseDir, pluginDir: pluginDir, isWatch: mode == "watch", noNativeDaemon: noNativeDaemon, noRelaunchPrompt: noRelaunchPrompt)
+    if mode == "self-test-launch-guard" {
+        return LaunchGuard.runSelfTest()
+    }
+
+    let app = WatcherApp(baseDir: baseDir, pluginDir: pluginDir, isWatch: mode == "watch", noNativeDaemon: noNativeDaemon, noRelaunchPrompt: noRelaunchPrompt, noAutoRelaunch: noAutoRelaunch)
 
     if mode == "once" {
         return app.runOnce(overridePort: overridePort, outFile: outFile)

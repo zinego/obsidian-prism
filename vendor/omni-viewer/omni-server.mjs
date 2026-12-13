@@ -1,25 +1,31 @@
-// Obsidian Prism — Omni Local Streaming Gateway, Scoped Sandbox Server & Native File RPC Engine
-// 仅监听 127.0.0.1 随机空闲端口，每次启动生成 64 位 hex 主鉴权令牌 + 独立 HMAC 单目录沙盒子令牌，提供 HTTP 206 Range 流、HTML 沙盒与安全文件 RPC。
+// Obsidian Prism — Omni Local Streaming Gateway & Sandbox RPC (127.0.0.1 loopback)
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { normalizeSshHost, normalizeRemotePosixPath as _normRemote, initSshState, clearSshState, attachOmniSshMethods, handleExtendedOmniRpc } from './omni-ssh-server.mjs';
+export { normalizeSshHost };
+export const normalizeRemotePosixPath = (raw) => _normRemote(raw, isSensitiveFilePath);
 
-export const OMNI_VERSION = '1.0.8-beta.3';
+function readPackageVersion(fallback = '1.0.9') {
+  try {
+    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+    if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
+  } catch {}
+  return fallback;
+}
+
+export const OMNI_VERSION = readPackageVersion();
 export const OMNI_BINDING = '__agPrismOmniCall';
 
 const MAX_TEXT_SLICE_BYTES = 2 * 1024 * 1024;
 const DEFAULT_HEAD_BYTES = 262144;
 const MAX_SANDBOX_MOUNTS = 64;
 const DEFAULT_SANDBOX_TTL_MS = 30 * 60 * 1000;
-const REMOTE_SSH_MAX_BYTES = 20 * 1024 * 1024; // 20971520
-const REMOTE_SSH_TIMEOUT_MS = 15000;
-const REMOTE_SSH_CACHE_TTL_MS = 10000;
-const REMOTE_SSH_CACHE_MAX_ENTRIES = 64;
-const REMOTE_SSH_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 
 const VIEWER_CSP = [
   "default-src 'self' blob: data:",
@@ -35,7 +41,16 @@ const VIEWER_CSP = [
 ].join('; ');
 
 export const SANDBOX_HTML_CSP = "sandbox allow-scripts; connect-src 'none'; form-action 'none'; navigate-to 'none'";
-const SUPPORTED_VIEWER_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'yue', 'en', 'ja', 'ko', 'es', 'fr', 'de']);
+const SUPPORTED_VIEWER_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']);
+function normalizeViewerLang(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 'zh-CN';
+  const lo = s.toLowerCase();
+  if (lo === 'yue' || lo.startsWith('yue-') || lo === 'zh-yue' || lo.includes('cantonese')) return 'zh-CN';
+  if (lo === 'zh-hk' || lo === 'zh-mo' || lo === 'zh-tw' || lo.startsWith('zh-hant')) return 'zh-TW';
+  if (lo === 'tr' || lo.startsWith('tr-') || lo === 'turkish' || lo === 'türkçe') return 'tr';
+  return SUPPORTED_VIEWER_LANGS.includes(s) ? s : 'zh-CN';
+}
 
 const MIME_BY_EXT = Object.freeze({
   '.mp4': 'video/mp4',
@@ -401,46 +416,6 @@ function trimIncompleteUtf8Tail(buf) {
   return len;
 }
 
-export function normalizeSshHost(raw) {
-  if (typeof raw !== 'string') return '';
-  if (!raw || raw.length > 255 || raw.startsWith('-')) return '';
-  if (!/^[a-zA-Z0-9._@:[\]-]+$/.test(raw)) return '';
-  return raw;
-}
-
-export function normalizeRemotePosixPath(raw) {
-  if (typeof raw !== 'string') return { cleanPath: '', statusCode: 400, error: 'Missing path parameter' };
-  const trimmed = raw.trim();
-  if (!trimmed) return { cleanPath: '', statusCode: 400, error: 'Missing path parameter' };
-  if (/[\0\r\n]/.test(trimmed) || !trimmed.startsWith('/')) {
-    return { cleanPath: '', statusCode: 400, error: 'Invalid remote POSIX path' };
-  }
-  if (/(?:^|\/)\.\.(?:\/|$)/.test(trimmed)) {
-    return { cleanPath: '', statusCode: 403, error: 'Blocked path traversal segment' };
-  }
-  const normalized = path.posix.normalize(trimmed);
-  if (!normalized.startsWith('/') || /(?:^|\/)\.\.(?:\/|$)/.test(normalized)) {
-    return { cleanPath: '', statusCode: 403, error: 'Blocked unsafe remote path' };
-  }
-  if (isSensitiveFilePath(normalized)) {
-    return { cleanPath: '', statusCode: 403, error: 'Access to sensitive file blocked' };
-  }
-  return { cleanPath: normalized, statusCode: 200, error: '' };
-}
-
-function sliceBufferTextSafe(rawSlice, offset, safeLimit, totalSize) {
-  const truncated = offset + rawSlice.length < totalSize;
-  const safeLen = truncated ? trimIncompleteUtf8Tail(rawSlice) : rawSlice.length;
-  const buffer = rawSlice.subarray(0, safeLen);
-  const hasNullByte = buffer.includes(0);
-  return {
-    buffer,
-    hasNullByte,
-    truncated,
-    nextOffset: offset + safeLen,
-  };
-}
-
 async function resolveSafeFileRealPath(absPath, { allowDir = false } = {}) {
   if (!absPath || isBlockedUncPath(absPath)) {
     const err = new Error('Blocked unsafe or remote UNC path');
@@ -596,17 +571,14 @@ export class OmniServer {
         : DEFAULT_SANDBOX_TTL_MS;
     this.version = options.version || OMNI_VERSION;
     this.execHooks = options.execHooks || null;
-    this.sshFetcher = typeof options.sshFetcher === 'function' ? options.sshFetcher : null;
     this.customWorkbenchRenderer = options.renderWorkbenchHtml || null;
     this.server = null;
     this.port = 0;
     this.baseUrl = '';
     this.sockets = new Set();
     this.sandboxMounts = new Map();
-    this._sshInFlight = new Map();
-    this._sshCache = new Map();
-    this._sshCacheBytes = 0;
     this._workbenchModPromise = null;
+    initSshState(this, options);
   }
 
   get running() {
@@ -646,9 +618,7 @@ export class OmniServer {
     this.port = 0;
     this.baseUrl = '';
     this.sandboxMounts.clear();
-    this._sshInFlight.clear();
-    this._sshCache.clear();
-    this._sshCacheBytes = 0;
+    clearSshState(this);
     for (const sock of this.sockets) {
       try {
         sock.destroy();
@@ -723,10 +693,7 @@ export class OmniServer {
       return false;
     }
     const lowOrigin = origin.toLowerCase();
-    if (/^(?:vscode-file|app):\/\/[a-z0-9._-]+(?:\/[^\s]*)?$/.test(lowOrigin)) {
-      return true;
-    }
-    if (/^file:\/\/[^\s]*$/.test(lowOrigin)) {
+    if (/^(?:vscode-file|app):\/\/[a-z0-9._-]+$/.test(lowOrigin)) {
       return true;
     }
     return /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/.test(lowOrigin);
@@ -800,220 +767,6 @@ export class OmniServer {
     res.end(body);
   }
 
-  _buildStreamHeaders(req, filePath, { isSandbox = false } = {}) {
-    const ext = path.extname(filePath).toLowerCase();
-    const mime = MIME_BY_EXT[ext] || 'application/octet-stream';
-    const baseHeaders = {
-      'Content-Type': mime,
-      'Accept-Ranges': 'bytes',
-      'Cache-Control': 'private, max-age=0, must-revalidate',
-      'Referrer-Policy': 'no-referrer',
-      ...this._resolveCorsHeaders(req, { isSandbox }),
-      'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Range, Content-Length',
-      'X-Content-Type-Options': 'nosniff',
-    };
-    if (isSandbox && (ext === '.html' || ext === '.htm')) {
-      delete baseHeaders['X-Content-Type-Options'];
-      baseHeaders['Content-Security-Policy'] = SANDBOX_HTML_CSP;
-    } else if (ext === '.html' || ext === '.htm' || ext === '.xhtml' || ext === '.svg') {
-      baseHeaders['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-    }
-    return baseHeaders;
-  }
-
-  _mapSshFetchError(err) {
-    if (err && typeof err.statusCode === 'number') return err;
-    const rawCode = err?.code;
-    const exitCode = typeof rawCode === 'number' ? rawCode : Number(err?.status);
-    if (exitCode === 44) {
-      const e = new Error('Remote file not found');
-      e.statusCode = 404;
-      return e;
-    }
-    if (exitCode === 43) {
-      const e = new Error('Remote file exceeds 20MB limit');
-      e.statusCode = 413;
-      return e;
-    }
-    if ((err?.killed && err?.signal === 'SIGTERM') || rawCode === 'ETIMEDOUT') {
-      const e = new Error('SSH fetch timed out');
-      e.statusCode = 504;
-      return e;
-    }
-    const e = new Error(err?.message ? `SSH fetch failed: ${err.message}` : 'SSH fetch failed');
-    e.statusCode = 502;
-    return e;
-  }
-
-  async _execSshReadFile(sshHost, remotePath) {
-    if (this.sshFetcher) {
-      try {
-        const result = await this.sshFetcher({
-          sshHost,
-          remotePath,
-          maxBytes: REMOTE_SSH_MAX_BYTES,
-          timeoutMs: REMOTE_SSH_TIMEOUT_MS,
-        });
-        const buf = Buffer.isBuffer(result)
-          ? result
-          : Buffer.isBuffer(result?.buffer)
-          ? result.buffer
-          : Buffer.from(result || '');
-        if (buf.length > REMOTE_SSH_MAX_BYTES) {
-          const e = new Error('Remote file exceeds 20MB limit');
-          e.statusCode = 413;
-          throw e;
-        }
-        return buf;
-      } catch (err) {
-        throw this._mapSshFetchError(err);
-      }
-    }
-
-    const b64Path = Buffer.from(remotePath, 'utf8').toString('base64');
-    const remoteCmd =
-      "sh -c 'p=$(printf %s \"$1\" | (base64 -d 2>/dev/null || base64 -D)); [ -f \"$p\" ] || exit 44; sz=$(wc -c < \"$p\" | tr -d \" \"); [ \"$sz\" -le 20971520 ] || exit 43; cat -- \"$p\"' _ " +
-      b64Path;
-
-    return await new Promise((resolve, reject) => {
-      execFile(
-        'ssh',
-        [
-          '-T',
-          '-n',
-          '-o',
-          'BatchMode=yes',
-          '-o',
-          'ConnectTimeout=5',
-          '-o',
-          'ServerAliveInterval=5',
-          '-o',
-          'ServerAliveCountMax=2',
-          '--',
-          sshHost,
-          remoteCmd,
-        ],
-        {
-          encoding: 'buffer',
-          maxBuffer: REMOTE_SSH_MAX_BYTES + 65536,
-          timeout: REMOTE_SSH_TIMEOUT_MS,
-          windowsHide: true,
-        },
-        (err, stdout) => {
-          if (err) {
-            return reject(this._mapSshFetchError(err));
-          }
-          const buf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout || '');
-          if (buf.length > REMOTE_SSH_MAX_BYTES) {
-            const e = new Error('Remote file exceeds 20MB limit');
-            e.statusCode = 413;
-            return reject(e);
-          }
-          resolve(buf);
-        }
-      );
-    });
-  }
-
-  async _fetchRemoteFile(sshHost, remotePath, { bypassCache = false } = {}) {
-    const key = `${sshHost}\0${remotePath}`;
-    if (!bypassCache) {
-      const now = Date.now();
-      const cached = this._sshCache.get(key);
-      if (cached) {
-        if (now - cached.cachedAt < REMOTE_SSH_CACHE_TTL_MS) {
-          this._sshCache.delete(key);
-          this._sshCache.set(key, cached);
-          return cached.buffer;
-        }
-        this._sshCache.delete(key);
-        this._sshCacheBytes = Math.max(0, this._sshCacheBytes - cached.size);
-      }
-
-      const existing = this._sshInFlight.get(key);
-      if (existing) return await existing;
-    } else {
-      const cached = this._sshCache.get(key);
-      if (cached) {
-        this._sshCache.delete(key);
-        this._sshCacheBytes = Math.max(0, this._sshCacheBytes - cached.size);
-      }
-    }
-
-    const promise = (async () => {
-      const buf = await this._execSshReadFile(sshHost, remotePath);
-      if (buf.length <= REMOTE_SSH_CACHE_MAX_BYTES) {
-        const prev = this._sshCache.get(key);
-        if (prev) {
-          this._sshCache.delete(key);
-          this._sshCacheBytes = Math.max(0, this._sshCacheBytes - prev.size);
-        }
-        const entry = { buffer: buf, cachedAt: Date.now(), size: buf.length };
-        this._sshCache.set(key, entry);
-        this._sshCacheBytes += entry.size;
-        while (
-          this._sshCache.size > REMOTE_SSH_CACHE_MAX_ENTRIES ||
-          this._sshCacheBytes > REMOTE_SSH_CACHE_MAX_BYTES
-        ) {
-          const oldestKey = this._sshCache.keys().next().value;
-          if (oldestKey === undefined) break;
-          const oldest = this._sshCache.get(oldestKey);
-          this._sshCache.delete(oldestKey);
-          if (oldest) this._sshCacheBytes = Math.max(0, this._sshCacheBytes - oldest.size);
-        }
-      }
-      return buf;
-    })().finally(() => {
-      if (this._sshInFlight.get(key) === promise) {
-        this._sshInFlight.delete(key);
-      }
-    });
-
-    if (!bypassCache) {
-      this._sshInFlight.set(key, promise);
-    }
-    return await promise;
-  }
-
-  _serveRemoteBufferStream(req, res, remotePath, buf) {
-    const baseHeaders = this._buildStreamHeaders(req, remotePath, { isSandbox: false });
-    const rangeInfo = parseHttpByteRange(req.headers.range, buf.length);
-    if (rangeInfo && rangeInfo.unsatisfiable) {
-      res.writeHead(416, {
-        ...baseHeaders,
-        'Content-Range': `bytes */${buf.length}`,
-        'Content-Length': 0,
-      });
-      res.end();
-      return;
-    }
-
-    const isHead = req.method === 'HEAD';
-    if (rangeInfo) {
-      res.writeHead(206, {
-        ...baseHeaders,
-        'Content-Range': `bytes ${rangeInfo.start}-${rangeInfo.end}/${buf.length}`,
-        'Content-Length': rangeInfo.length,
-      });
-      if (isHead) {
-        res.end();
-        return;
-      }
-      res.end(buf.subarray(rangeInfo.start, rangeInfo.end + 1));
-      return;
-    }
-
-    res.writeHead(200, {
-      ...baseHeaders,
-      'Content-Length': buf.length,
-    });
-    if (isHead || buf.length === 0) {
-      res.end();
-      return;
-    }
-    res.end(buf);
-  }
-
   async _serveFileStream(req, res, absPath, { isSandbox = false } = {}) {
     let realTarget;
     let st;
@@ -1085,308 +838,6 @@ export class OmniServer {
       else res.destroy();
     });
     stream.pipe(res);
-  }
-
-  async _buildMetaPayload({
-    path: rawPath = '',
-    sshHost: rawSsh = '',
-    headBytes = DEFAULT_HEAD_BYTES,
-    offset = 0,
-    bypassCache = false,
-  } = {}) {
-    let sshHost = '';
-    if (rawSsh !== null && rawSsh !== undefined && String(rawSsh).trim() !== '') {
-      sshHost = normalizeSshHost(rawSsh);
-      if (!sshHost) return { status: 400, body: { ok: false, error: 'Invalid ssh host parameter' } };
-    }
-
-    let absPath = '';
-    let sliceRes;
-    if (sshHost) {
-      const rp = normalizeRemotePosixPath(rawPath);
-      if (!rp.cleanPath) return { status: rp.statusCode, body: { ok: false, error: rp.error } };
-      absPath = rp.cleanPath;
-      try {
-        const remoteBuf = await this._fetchRemoteFile(sshHost, absPath, { bypassCache: Boolean(bypassCache) });
-        const safeOffset = Math.max(0, Number.isFinite(offset) ? Math.floor(offset) : 0);
-        const safeLimit = Math.min(
-          MAX_TEXT_SLICE_BYTES,
-          Math.max(1, Number.isFinite(headBytes) ? Math.floor(headBytes) : DEFAULT_HEAD_BYTES)
-        );
-        const rawSlice = remoteBuf.subarray(safeOffset, safeOffset + safeLimit);
-        const sliced = sliceBufferTextSafe(rawSlice, safeOffset, safeLimit, remoteBuf.length);
-        sliceRes = {
-          stat: { size: remoteBuf.length, mtimeMs: 0 },
-          ...sliced,
-        };
-      } catch (err) {
-        const code = err?.statusCode || 502;
-        return { status: code, body: { ok: false, error: err?.message || 'Unable to read remote file metadata' } };
-      }
-    } else {
-      const parsed = parseRawPathInput(rawPath);
-      if (parsed.blockedUnc) return { status: 403, body: { ok: false, error: 'Blocked remote UNC path' } };
-      absPath = parsed.cleanPath;
-      if (!absPath) return { status: 400, body: { ok: false, error: 'Missing path parameter' } };
-      try {
-        sliceRes = await readSafeFileSlice(absPath, offset, headBytes);
-      } catch (err) {
-        const code = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 400);
-        return { status: code, body: { ok: false, error: err?.message || 'Unable to read file metadata' } };
-      }
-    }
-
-    const ext = (sshHost ? path.posix.extname(absPath) : path.extname(absPath)).toLowerCase();
-    const previewKind = detectPreviewKind(absPath, MIME_BY_EXT[ext] || '');
-    const forceBinary =
-      previewKind === 'video' || previewKind === 'audio' || previewKind === 'pdf' || previewKind === 'font' ||
-      (previewKind === 'image' && ext !== '.svg');
-    const isBinary = forceBinary || sliceRes.hasNullByte;
-    const mime = lookupMimeType(absPath, isBinary);
-
-    const payload = {
-      ok: true,
-      path: absPath,
-      name: sshHost ? path.posix.basename(absPath) : path.basename(absPath),
-      ext,
-      size: sliceRes.stat.size,
-      mtimeMs: sliceRes.stat.mtimeMs,
-      mime,
-      isBinary,
-      previewKind,
-    };
-    if (sshHost) payload.ssh = sshHost;
-    if (!isBinary) {
-      payload.textSlice = sliceRes.buffer.toString('utf8');
-      payload.truncated = sliceRes.truncated;
-      payload.nextOffset = sliceRes.nextOffset;
-    }
-    return { status: 200, body: payload };
-  }
-
-  async _renderWorkbenchDocumentPayload(params = {}) {
-    const rawPath = String(params.path ?? params.filePath ?? '');
-    const reqKind = String(params.kind || 'auto').trim().toLowerCase();
-    const rawSsh = params.sshHost ?? params.ssh ?? '';
-    let sshHost = '';
-    if (rawSsh !== null && rawSsh !== undefined && String(rawSsh).trim() !== '') {
-      sshHost = normalizeSshHost(rawSsh);
-      if (!sshHost) return { ok: false, status: 400, error: 'Invalid ssh host parameter' };
-    }
-
-    let absPath = '';
-    let st = null;
-    let realTargetPath = '';
-    if (sshHost) {
-      if (rawPath) {
-        const rp = normalizeRemotePosixPath(rawPath);
-        if (!rp.cleanPath) return { ok: false, status: rp.statusCode, error: rp.error };
-        absPath = rp.cleanPath;
-        try {
-          const remoteBuf = await this._fetchRemoteFile(sshHost, absPath, { bypassCache: Boolean(params.bypassCache) });
-          st = { size: remoteBuf.length, mtimeMs: 0 };
-        } catch (err) {
-          if (reqKind !== 'mermaid') {
-            const code = err?.statusCode || 502;
-            return { ok: false, status: code, error: err?.message || 'Remote file unavailable' };
-          }
-          st = null;
-        }
-      } else if (reqKind !== 'mermaid') {
-        return { ok: false, status: 400, error: 'Missing path parameter' };
-      }
-    } else {
-      const parsed = rawPath ? parseRawPathInput(rawPath) : { cleanPath: '', blockedUnc: false };
-      if (parsed.blockedUnc) {
-        return { ok: false, status: 403, error: 'Blocked remote UNC path' };
-      }
-      absPath = parsed.cleanPath;
-
-      if (absPath) {
-        try {
-          const resolved = await resolveSafeFileRealPath(absPath, { allowDir: false });
-          realTargetPath = resolved.realTarget;
-          st = resolved.stat;
-        } catch (err) {
-          if (err?.statusCode === 403) {
-            return { ok: false, status: 403, error: err.message };
-          }
-          st = null;
-        }
-        if (!st && reqKind !== 'mermaid') {
-          return { ok: false, status: 404, error: 'Target file not found' };
-        }
-      } else if (reqKind !== 'mermaid') {
-        return { ok: false, status: 400, error: 'Missing path parameter' };
-      }
-    }
-
-    const wbMod = await this._loadWorkbenchModule();
-    const mime = absPath ? lookupMimeType(absPath, false) : 'text/plain; charset=utf-8';
-    let resolvedKind = reqKind;
-    if (!resolvedKind || resolvedKind === 'auto') {
-      if (wbMod && typeof wbMod.detectWorkbenchKind === 'function') {
-        resolvedKind = wbMod.detectWorkbenchKind(absPath, mime) || detectPreviewKind(absPath, mime);
-      } else {
-        resolvedKind = detectPreviewKind(absPath, mime);
-      }
-    }
-
-    const transport = params.transport === 'postMessage' ? 'postMessage' : 'http';
-    let sandboxUrl = '';
-    if (transport !== 'postMessage' && !sshHost && resolvedKind === 'html' && realTargetPath && st) {
-      const mountId = this._registerSandboxDir(path.dirname(realTargetPath));
-      const sandboxTok = this._deriveSandboxToken(mountId);
-      sandboxUrl = `${this.baseUrl}/sandbox/${sandboxTok}/${mountId}/${encodeURIComponent(path.basename(realTargetPath))}`;
-    }
-
-    const theme = params.theme === 'light' ? 'light' : 'dark';
-    const rawPal = String(params.palette || 'obsidian');
-    const palette = rawPal === 'warm' || rawPal === 'host' ? rawPal : 'obsidian';
-    const lightPreset = params.lightPreset === 'alabaster' ? 'alabaster' : 'crystal';
-    const rawAccent = String(params.accent || 'follow');
-    const accent = ['follow', 'cobalt', 'iris', 'amber', 'mono'].includes(rawAccent) ? rawAccent : 'follow';
-    const rawCorners = String(params.corners || 'balanced');
-    const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
-    const rawLang = String(params.lang || 'zh-CN');
-    const lang = SUPPORTED_VIEWER_LANGS.includes(rawLang) ? rawLang : 'zh-CN';
-    const sshSuffix = sshHost ? `&ssh=${encodeURIComponent(sshHost)}` : '';
-    const displayName = absPath
-      ? sshHost
-        ? path.posix.basename(absPath)
-        : path.basename(absPath)
-      : String(params.name || params.title || 'Mermaid Diagram');
-
-    const ctx = {
-      baseUrl: transport === 'postMessage' ? '' : this.baseUrl,
-      port: this.port,
-      token: transport === 'postMessage' ? '' : this.token,
-      transport,
-      bridgeToken: transport === 'postMessage' && typeof params.bridgeToken === 'string' ? params.bridgeToken : '',
-      path: absPath,
-      filePath: absPath,
-      ssh: sshHost,
-      name: displayName,
-      fileName: displayName,
-      ext: absPath ? (sshHost ? path.posix.extname(absPath) : path.extname(absPath)).toLowerCase() : '',
-      size: st ? st.size : 0,
-      mtimeMs: st ? st.mtimeMs : 0,
-      mime,
-      kind: resolvedKind,
-      previewKind: resolvedKind,
-      rawContent: typeof params.rawContent === 'string' ? params.rawContent : '',
-      streamUrl:
-        transport !== 'postMessage' && absPath
-          ? `${this.baseUrl}/stream?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
-          : '',
-      metaUrl:
-        transport !== 'postMessage' && absPath
-          ? `${this.baseUrl}/meta?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
-          : '',
-      sandboxInitUrl:
-        transport !== 'postMessage' && absPath
-          ? `${this.baseUrl}/sandbox-init?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}${sshSuffix}`
-          : '',
-      sandboxUrl,
-      theme,
-      palette,
-      lightPreset,
-      accent,
-      accentTone: accent,
-      corners,
-      cornerStyle: corners,
-      lang,
-      language: lang,
-      version: this.version,
-    };
-
-    const html =
-      wbMod && typeof wbMod.renderWorkbenchHtml === 'function'
-        ? await wbMod.renderWorkbenchHtml(ctx)
-        : buildFallbackViewerHtml(ctx);
-    return {
-      ok: true,
-      status: 200,
-      html: String(html || ''),
-      kind: resolvedKind,
-      path: absPath,
-      ssh: sshHost,
-    };
-  }
-
-  async readStreamAsset({ path: rawPath, sshHost: rawSshHost, maxBytes = 8 * 1024 * 1024, bypassCache = false } = {}) {
-    const rawLimit = Number(maxBytes);
-    const safeMaxBytes = Number.isFinite(rawLimit) && rawLimit > 0
-      ? Math.min(Math.floor(rawLimit), REMOTE_SSH_MAX_BYTES)
-      : 8 * 1024 * 1024;
-    const rawSsh = rawSshHost === undefined || rawSshHost === null ? '' : String(rawSshHost).trim();
-
-    if (rawSsh) {
-      const sshHost = normalizeSshHost(rawSsh);
-      if (!sshHost) {
-        return { ok: false, status: 400, error: 'Invalid ssh host parameter' };
-      }
-      const rp = normalizeRemotePosixPath(rawPath);
-      if (!rp.cleanPath) {
-        return { ok: false, status: rp.statusCode, error: rp.error };
-      }
-      try {
-        const buf = await this._fetchRemoteFile(sshHost, rp.cleanPath, { bypassCache: Boolean(bypassCache) });
-        if (buf.length > safeMaxBytes) {
-          return { ok: false, status: 413, error: 'File too large for inline transfer' };
-        }
-        const ext = path.posix.extname(rp.cleanPath).toLowerCase();
-        const mime = MIME_BY_EXT[ext] || 'application/octet-stream';
-        return {
-          ok: true,
-          status: 200,
-          mime,
-          size: buf.length,
-          base64: buf.toString('base64'),
-          path: rp.cleanPath,
-          ssh: sshHost,
-        };
-      } catch (err) {
-        const status = err?.statusCode || 502;
-        if (status === 413) return { ok: false, status: 413, error: 'File too large for inline transfer' };
-        if (status === 404) return { ok: false, status: 404, error: 'Remote file not found' };
-        if (status === 504) return { ok: false, status: 504, error: 'SSH fetch timed out' };
-        return { ok: false, status, error: 'SSH fetch failed' };
-      }
-    }
-
-    const parsed = parseRawPathInput(rawPath ?? '');
-    if (parsed.blockedUnc) {
-      return { ok: false, status: 403, error: 'Blocked remote UNC path' };
-    }
-    if (!parsed.cleanPath) {
-      return { ok: false, status: 400, error: 'Missing path parameter' };
-    }
-    try {
-      const { realTarget, stat: st } = await resolveSafeFileRealPath(parsed.cleanPath, { allowDir: false });
-      if (st.size > safeMaxBytes) {
-        return { ok: false, status: 413, error: 'File too large for inline transfer' };
-      }
-      const buf = await fs.promises.readFile(realTarget);
-      if (buf.length > safeMaxBytes) {
-        return { ok: false, status: 413, error: 'File too large for inline transfer' };
-      }
-      const ext = path.extname(realTarget).toLowerCase();
-      const mime = MIME_BY_EXT[ext] || 'application/octet-stream';
-      return {
-        ok: true,
-        status: 200,
-        mime,
-        size: buf.length,
-        base64: buf.toString('base64'),
-        path: parsed.cleanPath,
-        ssh: '',
-      };
-    } catch (err) {
-      const status = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 400);
-      const safeErr = err?.statusCode ? err.message : (status === 404 ? 'Target file not found' : 'Unable to read file');
-      return { ok: false, status, error: safeErr };
-    }
   }
 
   async _handleHttpRequest(req, res) {
@@ -1497,38 +948,61 @@ export class OmniServer {
         return this._sendJson(res, 200, { ok: true, pid: process.pid, version: this.version });
       }
 
+      const rawSsh = u.searchParams.get('ssh');
+      if (rawSsh !== null && rawSsh !== '') {
+        const sshHandled = await this._handleSshHttpRoute(req, res, u, pathname);
+        if (sshHandled !== null) return sshHandled;
+      }
+
       if (pathname === '/meta') {
         const rawPath = u.searchParams.get('path') || '';
-        const rawSsh = u.searchParams.get('ssh');
+        const parsed = parseRawPathInput(rawPath);
+        if (parsed.blockedUnc) return this._sendJson(res, 403, { ok: false, error: 'Blocked remote UNC path' });
+        const absPath = parsed.cleanPath;
+        if (!absPath) return this._sendJson(res, 400, { ok: false, error: 'Missing path parameter' });
+
         const headBytes = u.searchParams.has('headBytes')
           ? parseInt(u.searchParams.get('headBytes'), 10)
           : DEFAULT_HEAD_BYTES;
         const offset = u.searchParams.has('offset') ? parseInt(u.searchParams.get('offset'), 10) : 0;
-        const resMeta = await this._buildMetaPayload({
-          path: rawPath,
-          sshHost: rawSsh,
-          headBytes,
-          offset,
-        });
-        return this._sendJson(res, resMeta.status, resMeta.body);
+
+        let sliceRes;
+        try {
+          sliceRes = await readSafeFileSlice(absPath, offset, headBytes);
+        } catch (err) {
+          const code = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 400);
+          return this._sendJson(res, code, { ok: false, error: err?.message || 'Unable to read file metadata' });
+        }
+
+        const ext = path.extname(absPath).toLowerCase();
+        const previewKind = detectPreviewKind(absPath, MIME_BY_EXT[ext] || '');
+        const forceBinary =
+          previewKind === 'video' || previewKind === 'audio' || previewKind === 'pdf' || previewKind === 'font' ||
+          (previewKind === 'image' && ext !== '.svg');
+        const isBinary = forceBinary || sliceRes.hasNullByte;
+        const mime = lookupMimeType(absPath, isBinary);
+
+        const payload = {
+          ok: true,
+          path: absPath,
+          name: path.basename(absPath),
+          ext,
+          size: sliceRes.stat.size,
+          mtimeMs: sliceRes.stat.mtimeMs,
+          mime,
+          isBinary,
+          previewKind,
+        };
+        if (!isBinary) {
+          payload.textSlice = sliceRes.buffer.toString('utf8');
+          payload.truncated = sliceRes.truncated;
+          payload.nextOffset = sliceRes.nextOffset;
+        }
+        return this._sendJson(res, 200, payload);
       }
 
       if (pathname === '/stream') {
         const rawPath = u.searchParams.get('path') || '';
-        const rawSsh = u.searchParams.get('ssh');
-        if (rawSsh !== null && rawSsh !== '') {
-          const sshHost = normalizeSshHost(rawSsh);
-          if (!sshHost) return this._sendJson(res, 400, { ok: false, error: 'Invalid ssh host parameter' });
-          const rp = normalizeRemotePosixPath(rawPath);
-          if (!rp.cleanPath) return this._sendJson(res, rp.statusCode, { ok: false, error: rp.error });
-          try {
-            const remoteBuf = await this._fetchRemoteFile(sshHost, rp.cleanPath);
-            return this._serveRemoteBufferStream(req, res, rp.cleanPath, remoteBuf);
-          } catch (err) {
-            const code = err?.statusCode || 502;
-            return this._sendJson(res, code, { ok: false, error: err?.message || 'Remote file unavailable' });
-          }
-        }
         const parsed = parseRawPathInput(rawPath);
         if (parsed.blockedUnc) return this._sendJson(res, 403, { ok: false, error: 'Blocked remote UNC path' });
         const absPath = parsed.cleanPath;
@@ -1538,17 +1012,6 @@ export class OmniServer {
 
       if (pathname === '/sandbox-init') {
         const rawPath = u.searchParams.get('path') || '';
-        const rawSsh = u.searchParams.get('ssh');
-        if (rawSsh !== null && rawSsh !== '') {
-          const sshHost = normalizeSshHost(rawSsh);
-          if (!sshHost) return this._sendJson(res, 400, { ok: false, error: 'Invalid ssh host parameter' });
-          const rp = normalizeRemotePosixPath(rawPath);
-          if (!rp.cleanPath) return this._sendJson(res, rp.statusCode, { ok: false, error: rp.error });
-          return this._sendJson(res, 501, {
-            ok: false,
-            error: 'Sandbox directory mounting is unavailable for remote SSH files',
-          });
-        }
         const parsed = parseRawPathInput(rawPath);
         if (parsed.blockedUnc) return this._sendJson(res, 403, { ok: false, error: 'Blocked remote UNC path' });
         const absPath = parsed.cleanPath;
@@ -1578,23 +1041,104 @@ export class OmniServer {
       }
 
       if (pathname === '/viewer') {
-        const rendered = await this._renderWorkbenchDocumentPayload({
-          path: u.searchParams.get('path') || '',
-          kind: u.searchParams.get('kind') || 'auto',
-          sshHost: u.searchParams.get('ssh') || '',
-          name: u.searchParams.get('name') || '',
-          theme: u.searchParams.get('theme') || 'dark',
-          palette: u.searchParams.get('palette') || 'obsidian',
-          lightPreset: u.searchParams.get('lightPreset') || 'crystal',
-          accent: u.searchParams.get('accent') || 'follow',
-          corners: u.searchParams.get('corners') || 'balanced',
-          lang: u.searchParams.get('lang') || 'zh-CN',
-          transport: 'http',
-        });
-        if (!rendered.ok) {
-          return this._sendJson(res, rendered.status || 400, { ok: false, error: rendered.error });
+        const rawPath = u.searchParams.get('path') || '';
+        const reqKind = (u.searchParams.get('kind') || 'auto').trim().toLowerCase();
+        const parsed = rawPath ? parseRawPathInput(rawPath) : { cleanPath: '', blockedUnc: false };
+        if (parsed.blockedUnc) {
+          return this._sendJson(res, 403, { ok: false, error: 'Blocked remote UNC path' });
         }
-        const bodyBuf = Buffer.from(rendered.html, 'utf8');
+        const absPath = parsed.cleanPath;
+
+        let st = null;
+        let realTargetPath = '';
+        if (absPath) {
+          try {
+            const resolved = await resolveSafeFileRealPath(absPath, { allowDir: false });
+            realTargetPath = resolved.realTarget;
+            st = resolved.stat;
+          } catch (err) {
+            if (err?.statusCode === 403) {
+              return this._sendJson(res, 403, { ok: false, error: err.message });
+            }
+            st = null;
+          }
+          if (!st && reqKind !== 'mermaid') {
+            return this._sendJson(res, 404, { ok: false, error: 'Target file not found' });
+          }
+        } else if (reqKind !== 'mermaid') {
+          return this._sendJson(res, 400, { ok: false, error: 'Missing path parameter' });
+        }
+
+        const wbMod = await this._loadWorkbenchModule();
+        const mime = absPath ? lookupMimeType(absPath, false) : 'text/plain; charset=utf-8';
+        let resolvedKind = reqKind;
+        if (!resolvedKind || resolvedKind === 'auto') {
+          if (wbMod && typeof wbMod.detectWorkbenchKind === 'function') {
+            resolvedKind = wbMod.detectWorkbenchKind(absPath, mime) || detectPreviewKind(absPath, mime);
+          } else {
+            resolvedKind = detectPreviewKind(absPath, mime);
+          }
+        }
+
+        let sandboxUrl = '';
+        if (resolvedKind === 'html' && realTargetPath && st) {
+          const mountId = this._registerSandboxDir(path.dirname(realTargetPath));
+          const sandboxTok = this._deriveSandboxToken(mountId);
+          sandboxUrl = `${this.baseUrl}/sandbox/${sandboxTok}/${mountId}/${encodeURIComponent(path.basename(realTargetPath))}`;
+        }
+
+        const theme = u.searchParams.get('theme') === 'light' ? 'light' : 'dark';
+        const rawPal = u.searchParams.get('palette') || 'obsidian';
+        const palette = rawPal === 'warm' || rawPal === 'host' ? rawPal : 'obsidian';
+        const lightPreset = u.searchParams.get('lightPreset') === 'alabaster' ? 'alabaster' : 'crystal';
+        const rawAccent = u.searchParams.get('accent') || 'follow';
+        const accent = ['follow', 'cobalt', 'iris', 'amber', 'mono'].includes(rawAccent) ? rawAccent : 'follow';
+        const rawCorners = u.searchParams.get('corners') || 'balanced';
+        const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
+        const rawLang = u.searchParams.get('lang') || 'zh-CN';
+        const lang = normalizeViewerLang(rawLang);
+
+        const ctx = {
+          baseUrl: this.baseUrl,
+          port: this.port,
+          token: this.token,
+          path: absPath,
+          filePath: absPath,
+          name: absPath ? path.basename(absPath) : u.searchParams.get('name') || 'Mermaid Diagram',
+          fileName: absPath ? path.basename(absPath) : u.searchParams.get('name') || 'Mermaid Diagram',
+          ext: absPath ? path.extname(absPath).toLowerCase() : '',
+          size: st ? st.size : 0,
+          mtimeMs: st ? st.mtimeMs : 0,
+          mime,
+          kind: resolvedKind,
+          previewKind: resolvedKind,
+          streamUrl: absPath
+            ? `${this.baseUrl}/stream?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}`
+            : '',
+          metaUrl: absPath
+            ? `${this.baseUrl}/meta?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}`
+            : '',
+          sandboxInitUrl: absPath
+            ? `${this.baseUrl}/sandbox-init?token=${encodeURIComponent(this.token)}&path=${encodeURIComponent(absPath)}`
+            : '',
+          sandboxUrl,
+          theme,
+          palette,
+          lightPreset,
+          accent,
+          accentTone: accent,
+          corners,
+          cornerStyle: corners,
+          lang,
+          language: lang,
+          version: this.version,
+        };
+
+        const html =
+          wbMod && typeof wbMod.renderWorkbenchHtml === 'function'
+            ? await wbMod.renderWorkbenchHtml(ctx)
+            : buildFallbackViewerHtml(ctx);
+        const bodyBuf = Buffer.from(String(html || ''), 'utf8');
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': bodyBuf.length,
@@ -1628,42 +1172,8 @@ export class OmniServer {
 
     if (act === 'resolvePath') {
       const parsed = parseRawPathInput(rawParams.rawPath ?? rawParams.path ?? '', rawParams.workspaceHint || '');
-      if (parsed.blockedUnc) {
-        return {
-          ok: false,
-          blockedUnc: true,
-          error: 'Blocked remote UNC path',
-          exists: false,
-          path: '',
-          absPath: '',
-          relPath: '',
-          line: null,
-          endLine: null,
-          col: null,
-          lineStart: null,
-          lineEnd: null,
-          isDir: false,
-          size: 0,
-          ext: '',
-        };
-      }
-      if (!parsed.cleanPath) {
-        return {
-          ok: false,
-          exists: false,
-          path: '',
-          absPath: '',
-          relPath: '',
-          line: null,
-          endLine: null,
-          col: null,
-          lineStart: null,
-          lineEnd: null,
-          isDir: false,
-          size: 0,
-          ext: '',
-        };
-      }
+      if (parsed.blockedUnc) return { ok: false, blockedUnc: true, error: 'Blocked remote UNC path', exists: false, path: '', absPath: '', relPath: '', line: null, endLine: null, col: null, lineStart: null, lineEnd: null, isDir: false, size: 0, ext: '' };
+      if (!parsed.cleanPath) return { ok: false, exists: false, path: '', absPath: '', relPath: '', line: null, endLine: null, col: null, lineStart: null, lineEnd: null, isDir: false, size: 0, ext: '' };
       let isSens = isSensitiveFilePath(parsed.cleanPath);
       let st = null;
       try {
@@ -1750,11 +1260,9 @@ export class OmniServer {
       }
 
       // 分支 A: 网页或邮件协议白名单 (http / https / mailto)
-      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawTarget) && !/^[A-Za-z]:[\\/]/.test(rawTarget) && !/^file:\/\//i.test(rawTarget)) {
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawTarget) && !/^[A-Za-z]:[\\/]/.test(rawTarget)) {
         let parsedUrl;
-        try {
-          parsedUrl = new URL(rawTarget);
-        } catch {
+        try { parsedUrl = new URL(rawTarget); } catch {
           return { ok: false, blocked: true, error: 'Malformed URL' };
         }
         const proto = parsedUrl.protocol.toLowerCase();
@@ -1762,27 +1270,22 @@ export class OmniServer {
           return { ok: false, blocked: true, error: `Blocked unsafe protocol: ${proto}` };
         }
         const safeHref = parsedUrl.href;
-        if (this.execHooks && typeof this.execHooks.openExternal === 'function') {
-          await this.execHooks.openExternal(safeHref, { kind: 'url' });
+        if (/[\x00-\x1f\x7f]/.test(safeHref)) return { ok: false, blocked: true, error: 'Invalid or unsafe target' };
+        const hooks = this.execHooks;
+        if (typeof hooks?.openExternal === 'function') {
+          await hooks.openExternal(safeHref, { kind: 'url' });
           return { ok: true, target: safeHref, kind: 'url' };
         }
-        if (process.platform === 'win32') {
-          const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', safeHref], {
-            detached: true,
-            stdio: 'ignore',
-            windowsHide: true,
-          });
-          child.on('error', () => {});
-          child.unref();
-        } else if (process.platform === 'darwin') {
-          const child = spawn('open', [safeHref], { detached: true, stdio: 'ignore' });
-          child.on('error', () => {});
-          child.unref();
-        } else {
-          const child = spawn('xdg-open', [safeHref], { detached: true, stdio: 'ignore' });
-          child.on('error', () => {});
-          child.unref();
-        }
+        const spawnExternal = typeof hooks?.spawnExternal === 'function' ? hooks.spawnExternal : spawn;
+        const targetPlatform = typeof hooks?.platform === 'string' ? hooks.platform : process.platform;
+        const opts = { detached: true, stdio: 'ignore' };
+        const child = targetPlatform === 'win32'
+          ? spawnExternal('explorer.exe', [safeHref.replace(/"/g, '%22').replace(/,/g, '%2C')], { ...opts, windowsHide: true })
+          : targetPlatform === 'darwin'
+            ? spawnExternal('open', ['--', safeHref], opts)
+            : spawnExternal('xdg-open', [safeHref], opts);
+        child?.on?.('error', () => {});
+        child?.unref?.();
         return { ok: true, target: safeHref, kind: 'url' };
       }
 
@@ -1855,55 +1358,11 @@ export class OmniServer {
       }
     }
 
-    if (act === 'readInlineAsset') {
-      return await this.readStreamAsset({
-        path: rawParams.path ?? rawParams.rawPath ?? '',
-        sshHost: rawParams.sshHost ?? rawParams.ssh ?? '',
-        maxBytes: rawParams.maxBytes,
-        bypassCache: Boolean(rawParams.bypassCache),
-      });
-    }
-
-    if (act === 'renderWorkbenchDocument') {
-      const rendered = await this._renderWorkbenchDocumentPayload({
-        ...rawParams,
-        transport: 'postMessage',
-        bridgeToken: typeof rawParams.bridgeToken === 'string' ? rawParams.bridgeToken : '',
-      });
-      if (!rendered.ok) {
-        return { ok: false, status: rendered.status || 400, error: rendered.error || 'Failed to render workbench' };
-      }
-      return {
-        ok: true,
-        html: rendered.html,
-        kind: rendered.kind,
-        path: rendered.path,
-        ssh: rendered.ssh,
-      };
-    }
-
-    if (act === 'workbenchMeta') {
-      const headBytes = rawParams.headBytes !== undefined ? parseInt(rawParams.headBytes, 10) : DEFAULT_HEAD_BYTES;
-      const offset = rawParams.offset !== undefined ? parseInt(rawParams.offset, 10) : 0;
-      const resMeta = await this._buildMetaPayload({
-        path: rawParams.path ?? rawParams.rawPath ?? '',
-        sshHost: rawParams.sshHost ?? rawParams.ssh ?? '',
-        headBytes,
-        offset,
-        bypassCache: Boolean(rawParams.bypassCache),
-      });
-      return resMeta.body;
-    }
-
-    if (act === 'workbenchStream') {
-      return await this.readStreamAsset({
-        path: rawParams.path ?? rawParams.rawPath ?? '',
-        sshHost: rawParams.sshHost ?? rawParams.ssh ?? '',
-        maxBytes: rawParams.maxBytes ?? REMOTE_SSH_MAX_BYTES,
-        bypassCache: Boolean(rawParams.bypassCache),
-      });
-    }
+    const extRpc = await handleExtendedOmniRpc(this, act, rawParams);
+    if (extRpc !== undefined) return extRpc;
 
     return { ok: false, error: `Unknown Omni RPC action: ${act}` };
   }
 }
+
+attachOmniSshMethods(OmniServer, { MAX_TEXT_SLICE_BYTES, DEFAULT_HEAD_BYTES, VIEWER_CSP, SANDBOX_HTML_CSP, MIME_BY_EXT, normalizeViewerLang, isSensitiveFilePath, detectPreviewKind, lookupMimeType, parseRawPathInput, trimIncompleteUtf8Tail, resolveSafeFileRealPath, readSafeFileSlice, parseHttpByteRange, buildFallbackViewerHtml });

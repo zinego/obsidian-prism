@@ -5,32 +5,18 @@ import {Worker} from 'node:worker_threads';
 import {readFile,writeFile,mkdir,rename,readdir,unlink,open,stat,lstat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import {tokenCount,requestCacheMetrics} from './metrics.mjs';
+import {tokenCount,resolveInputTokens,requestCacheMetrics} from './metrics.mjs';
 import {platformPaths} from '../../compat/platform.mjs';
 import {discoverLocalConversations,conversationId} from './local-conversations.mjs';
 import {setImmediate as yieldToLiveRequests} from 'node:timers/promises';
 import {delegatedIds} from './delegation.mjs';
 import {collectionFailure} from './collection-state.mjs';
+import {quotaModelFamily,classifyQuotaGroupId,dateKey,weekStart} from './usage-keys.mjs';
+export {quotaModelFamily,classifyQuotaGroupId,dateKey,weekStart};
 const HASH=/^[a-f0-9]{64}$/,GUID=/^[a-f0-9-]{36}$/i;
 const hash=value=>createHash('sha256').update(value).digest('hex');
 export const LOCAL_SCOPE=hash('ag-pulse:local-unauthenticated');
 const keys=['uncached','cacheRead','cacheWrite','output'];
-export function quotaModelFamily(value){
-  const s=String(value||'');
-  if(/(?:^|[^a-z])argon(?:$|[^a-z])/i.test(s))return 'gemini-argon';
-  if(/gemini|neon|hydrogen|carbon|orchestrator/i.test(s))return 'gemini';
-  if(/claude|sonnet|opus|haiku|anthropic|gpt|openai/i.test(s)||/(?:^|[^a-z0-9])o[134](?:$|[^a-z0-9])/i.test(s)||/^3p(?:$|[-_])/i.test(s))return '3p';
-  return null;
-}
-export function classifyQuotaGroupId(groups,model){
-  const list=Array.isArray(groups)?groups.filter(g=>g&&typeof g.id==='string'):[];
-  if(!list.length)return null;
-  const kind=quotaModelFamily(model);
-  const specific=kind&&list.find(g=>quotaModelFamily(`${g.id} ${g.name||''}`)===kind);
-  if(specific)return specific.id;
-  if(kind==='gemini-argon'){const shared=list.find(g=>g.id==='gemini'&&quotaModelFamily(`${g.id} ${g.name||''}`)==='gemini');if(shared)return shared.id;}
-  return kind?null:list[0].id;
-}
 function buildQuotaWindowSpecs(groups){
   const specs=[],groupInfos=[];
   for(const g of (Array.isArray(groups)?groups:[])){
@@ -63,9 +49,7 @@ const cleanModel=value=>String(value||'Unknown').replace(/[\x00-\x1f\x7f]/g,'').
 const stamp=value=>typeof value==='string'&&/^20\d\d-\d\d-\d\dT/.test(value)&&Number.isFinite(Date.parse(value))?Date.parse(value):null;
 const sum=r=>keys.reduce((n,k)=>n+(r[k]??0),0);
 function mergeUsageRow(row,old){const record={...row,at:row.at??old?.at??null,timeBasis:row.at===null&&old?.at!==null&&old?.at!==undefined?old.timeBasis:row.timeBasis};for(const key of keys)record[key]=row[key]??old?.[key]??null;return record;}
-// Counts include an allowance for JS object and Map overhead, not just the
-// serialized projection. The original response and message text are never
-// retained by the live write queue.
+// Counts include JS object/Map overhead; response/message text is never retained.
 const projectedBytes=row=>Buffer.byteLength(JSON.stringify(row))+128;
 const LIVE_UNGUARDED=Symbol('unguarded'),LIVE_RECOVERY=Symbol('recovery');
 const guardActive=guard=>{try{return guard()===true;}catch{return false;}};
@@ -99,23 +83,12 @@ async function readBounded(file,budget){
     return Buffer.concat(chunks,bytes).toString('utf8');
   }finally{await handle.close();}
 }
-const DATE_FMT_CACHE = new Map();
-export function dateKey(time,zone='Asia/Shanghai'){
-  let fmt=DATE_FMT_CACHE.get(zone);
-  if(!fmt){
-    fmt=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});
-    if(DATE_FMT_CACHE.size>=32)DATE_FMT_CACHE.delete(DATE_FMT_CACHE.keys().next().value);
-    DATE_FMT_CACHE.set(zone,fmt);
-  }
-  const parts=fmt.formatToParts(time);
-  const get=key=>parts.find(p=>p.type===key).value;return `${get('year')}-${get('month')}-${get('day')}`;
-}
 export function usageRecords(raw,conversationId,{maxRows=Infinity,maxBytes=Infinity}={}){
   const trajectory=raw?.trajectory||{},rows=new Map(),steps=trajectory.steps||[];let bytes=0;
   for(const [index,g] of (trajectory.generatorMetadata||[]).entries()){
     const chat=g.chatModel,u=chat?.usage;if(!u)continue;
     const output=tokenCount(u.outputTokens),cache=requestCacheMetrics(u);
-    const uncached=cache?.uncachedTokens??tokenCount(u.inputTokens);
+    const uncached=cache?.uncachedTokens??resolveInputTokens(u);
     const read=tokenCount(u.cacheReadTokens)??(u.cacheReadTokens===undefined?0:null);
     const write=tokenCount(u.cacheWriteTokens)??(u.cacheWriteTokens===undefined?0:null);
     // Empty failed-attempt records have no reported consumption.
@@ -125,7 +98,7 @@ export function usageRecords(raw,conversationId,{maxRows=Infinity,maxBytes=Infin
     const at=stamp(chat.chatStartMetadata?.createdAt)??(times.length?Math.min(...times):null);
     const identity=u.responseId?`response:${u.apiProvider||''}:${u.responseId}`:u.messageId?`message:${u.apiProvider||''}:${u.messageId}`:
       `fallback:${conversationId}:${JSON.stringify(g.stepIndices||[index])}:${at??'undated'}`;
-    const row={id:hash(identity),at,model:cleanModel(chat.modelDisplayName||chat.responseModel||u.model||chat.model),
+    const row={id:hash(identity),at,model:cleanModel(chat.responseModelFull||chat.responseModel||chat.modelDisplayName||chat.selectedModel||u.model||chat.model),
       uncached,cacheRead:read,cacheWrite:write,output,partial:uncached===null||read===null||write===null||output===null||!cache&&uncached>0,
       timeBasis:stamp(chat.chatStartMetadata?.createdAt)!==null?'request-start':at!==null?'planner-created':'unknown'};
     const old=rows.get(row.id);
@@ -428,7 +401,6 @@ export class UsageLedger{
     return {...finalize(value),summaryStale:true};
   }
 }
-export function weekStart(date){const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));return d.toISOString().slice(0,10);}
 
 export class DesktopUsage{
   constructor(store,ledgerOrOpts=undefined,maybeOpts={}){

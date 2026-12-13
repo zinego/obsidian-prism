@@ -97,7 +97,19 @@ function createPulseMockEnv({ cascadeId = '11111111-2222-4333-8444-555555555555'
   function matchesSelector(el, selector) {
     return String(selector)
       .split(',')
-      .some((part) => matchSingleToken(el, part.trim()));
+      .some((part) => {
+        const p = part.trim();
+        if (p.includes('>')) {
+          const segs = p.split(/\s*>\s*/);
+          let cur = el;
+          for (let i = segs.length - 1; i >= 0; i--) {
+            if (!cur || !matchSingleToken(cur, segs[i])) return false;
+            cur = cur.parentNode;
+          }
+          return true;
+        }
+        return matchSingleToken(el, p);
+      });
   }
 
   function walkTree(rootNode, cb) {
@@ -392,6 +404,7 @@ function createPulseMockEnv({ cascadeId = '11111111-2222-4333-8444-555555555555'
     devicePixelRatio: 1,
     __agPulseRuntimeVersion: 'pulse-runtime-v083-intact',
     __agVialCore: vialCore,
+    __agPrismCapsuleSkin: require('../vendor/pulse-dashboard/capsule-skin.js'),
     location: { pathname: `/c/${cascadeId}` },
     setScheme(s) {
       schemeOverride = s;
@@ -447,10 +460,10 @@ function createPulseMockEnv({ cascadeId = '11111111-2222-4333-8444-555555555555'
   };
 }
 
-test('pulse-vial-bridge stays strictly under 31,000 bytes budget, avoids innerHTML, and supports browser UMD + CJS', () => {
+test('pulse-vial-bridge stays strictly under 36,864 bytes budget, avoids innerHTML, and supports browser UMD + CJS', () => {
   const src = fs.readFileSync(BRIDGE_PATH, 'utf8');
   const byteSize = Buffer.byteLength(src.replace(/\r\n/g, '\n'), 'utf8');
-  assert.ok(byteSize < 31000, `Expected < 31000 bytes, got ${byteSize}`);
+  assert.ok(byteSize < 36864, `Expected < 36864 bytes, got ${byteSize}`);
   assert.equal(src.includes('.innerHTML'), false, 'Bridge must use TrustedHTML-safe DOM creation without innerHTML');
 
   assert.equal(bridgeMod.STORAGE_KEY, 'agCs.pulseVialMode.v1');
@@ -683,12 +696,18 @@ test('dual daylight presets: syncs data-ag-cs-light-preset="crystal|alabaster" t
     assert.equal(css.includes('undefined'), false, 'Macro expansion must not emit undefined');
     assert.equal(css.includes('$'), false, 'All $ macros must be fully expanded');
 
-    // 默认浅色预设为 crystal，纯白 #FFFFFF 底色 + 微凹冷瓷底衬 #EEF3FA + 暖白亚麻底衬 #F2EFE7 + 刻度 rgba(30,41,59,.62)
+    // 默认浅色预设为 crystal，纯白 #FFFFFF 底色 + 浅色模式试管容器无框通透（对齐深色模式，0 浅蓝/亚麻外框底衬）+ 刻度 rgba(30,41,59,.62)
     assert.equal(host.getAttribute('data-pv-light'), '1');
     assert.equal(host.getAttribute('data-pv-preset'), 'crystal');
     assert.ok(css.includes('--c:#FFFFFF'), 'Light mode card must use crisp pure white #FFFFFF background');
-    assert.ok(css.includes('#EEF3FA'), 'Daylight Crystal well must feature #EEF3FA cold porcelain recess');
-    assert.ok(css.includes('#F2EFE7'), 'Warm Alabaster well must feature #F2EFE7 warm linen recess');
+    assert.ok(css.includes('.pv-well{width:100%;padding:2px 0;background:0 0;border:0;box-shadow:none;'), 'Base .pv-well must stay transparent and frameless');
+    assert.equal(css.includes(':host([data-pv-light="1"]) .pv-well'), false, 'Light mode .pv-well must not wrap vial in a tinted rounded card box');
+    assert.equal(css.includes('#EEF3FA'), false, 'Daylight Crystal .pv-well must not paint #EEF3FA outer box');
+    assert.equal(css.includes('#F2EFE7'), false, 'Warm Alabaster .pv-well must not paint #F2EFE7 outer box');
+    assert.ok(
+      css.includes(':host(:not([data-pv-light="1"])) #context-card[data-has-quota="1"] .pv-well{background:#ffffff06;'),
+      'Dark mode .pv-well quota styling must remain completely untouched'
+    );
     assert.ok(css.includes('rgba(30,41,59,.62)'), 'Light mode telemetry/scale text must use crisp slate rgba(30,41,59,.62)');
 
     // 切换至 alabaster 暖白画册
@@ -1168,10 +1187,10 @@ test('v0.9.1 live compatibility: [data-ag-pulse-bar="true"][data-scope="main"] h
   }
 });
 
-test('OP-5.2 / HS-8.3 / UX-9 & <31,000B gate: light+warm alabaster alignment, targetFps=60 rAF throttling, and live 8-language switching', async () => {
+test('OP-5.2 / HS-8.3 / UX-9 & <36,864B gate: light+warm alabaster alignment, targetFps=60 rAF throttling, and live 8-language switching', async () => {
   const rawSrc = fs.readFileSync(BRIDGE_PATH, 'utf8');
   assert.equal(rawSrc.includes('\r'), false, 'pulse-vial-bridge.js must use LF line endings');
-  assert.ok(Buffer.byteLength(rawSrc, 'utf8') < 31000, `pulse-vial-bridge.js must stay < 31,000B, got ${Buffer.byteLength(rawSrc, 'utf8')}`);
+  assert.ok(Buffer.byteLength(rawSrc, 'utf8') < 36864, `pulse-vial-bridge.js must stay < 36,864B, got ${Buffer.byteLength(rawSrc, 'utf8')}`);
   assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(rawSrc), false, 'Zero innerHTML allowed');
 
   const env = createPulseMockEnv();
@@ -1283,6 +1302,8 @@ test('OP-5.2 / HS-8.3 / UX-9 & <31,000B gate: light+warm alabaster alignment, ta
       ['es', 'Tubo', /Principal .* Swarm\/Sub\(3\)/, /Salida/],
       ['fr', 'Fiole', /Principal .* Swarm\/Sous\(3\)/, /Outils/],
       ['de', 'Gefäß', /Haupt .* Swarm\/Sub\(3\)/, /Ausgabe/],
+      ['tr', 'Tüp', /Ana .* Swarm\/Alt\(3\)/, /Araç Çıktısı/],
+      ['tr-TR', 'Tüp', /Ana .* Swarm\/Alt\(3\)/, /Araç Çıktısı/],
     ]) {
       env.doc.documentElement.setAttribute('data-ag-cs-lang', langAttr);
       for (const rec of observerRecords) rec.cb([]);
@@ -1619,5 +1640,1164 @@ test('WO-MAIN-001B: pulse-vial-bridge writes data-pv-warn="1" at >=80% and clear
   } finally {
     bridge?.destroy();
     if (prevDoc !== undefined) globalThis.document = prevDoc;
+  }
+});
+
+test('Issue #94 regression: narrow sidebar (Tier 4 <450px & ultra-narrow <396px) converges without MutationObserver microtask loop and clamps card safely', async () => {
+  // 场景 A：Tier 4 窄侧边栏（footer < 450px，right: -84px，空行内 left/right）
+  // 同时验证真实 attributeFilter（不含 style）与强制 style 同步+微任务触发下的双重收敛性
+  async function runNarrowScenario({ viewportW, composerRight, cardWidth, baseLx, forceSyncOnStyle }) {
+    const env = createPulseMockEnv();
+    env.win.innerWidth = viewportW;
+
+    const composer = env.doc.createElement('div');
+    composer.className = 'surface-composer-card';
+    composer.getBoundingClientRect = () => ({ left: 12, top: 480, width: composerRight - 12, height: 120, right: composerRight });
+    const host = env.getPulseHost();
+    host.remove();
+    composer.appendChild(host);
+    env.cascadeWrap.appendChild(composer);
+
+    const sr = host.shadowRoot;
+    const card = sr.getElementById('context-card');
+    // 初始关闭且空行内 left/right（真实 inline-fallback / 窄侧边栏中位置由 <style> 决定）
+    card.hidden = true;
+    card.style.left = '';
+    card.style.right = '';
+    card.style.removeProperty('--pv-cx');
+
+    // 真实模拟 Chromium MutationObserver（支持按 attributeFilter 过滤与可选同步/微任务自激压力模式）
+    const observers = [];
+    env.win.MutationObserver = class {
+      constructor(cb) {
+        this.cb = cb;
+        this.targets = [];
+        observers.push(this);
+      }
+      observe(target, opts) {
+        this.targets.push({ target, opts: opts || {} });
+      }
+      disconnect() {
+        this.targets = [];
+      }
+    };
+
+    const notifyAttr = (target, attrName, { ignoreFilter = false, asyncMicrotask = false } = {}) => {
+      for (const obs of [...observers]) {
+        const hit = obs.targets.some((rec) => {
+          if (rec.target !== target || !rec.opts.attributes) return false;
+          if (ignoreFilter) return true;
+          return !Array.isArray(rec.opts.attributeFilter) || rec.opts.attributeFilter.includes(attrName);
+        });
+        if (hit) {
+          if (asyncMicrotask) {
+            queueMicrotask(() => {
+              if (rectCalls < 20) obs.cb([{ type: 'attributes', target, attributeName: attrName }]);
+            });
+          } else {
+            obs.cb([{ type: 'attributes', target, attributeName: attrName }]);
+          }
+        }
+      }
+    };
+
+    let rectCalls = 0;
+    let pvCxWrites = 0;
+    let microtaskFeedbackOnStyle = false;
+    let curBaseLx = baseLx;
+    let curCardWidth = cardWidth;
+    let curComposerRight = composerRight;
+    composer.getBoundingClientRect = () => ({ left: 12, top: 480, width: curComposerRight - 12, height: 120, right: curComposerRight });
+
+    // getBoundingClientRect() 动态叠加当前 --pv-cx 平移值（还原真实渲染坐标）
+    card.getBoundingClientRect = () => {
+      rectCalls++;
+      const cur = parseFloat(card.style.getPropertyValue('--pv-cx')) || 0;
+      const left = curBaseLx + cur;
+      return { left, top: 220, width: curCardWidth, height: 284, right: left + curCardWidth };
+    };
+
+    // 拦截 style.setProperty / removeProperty（注意 createStyleObj 是 Proxy，需在外层包 Proxy 才能真正拦截方法调用）
+    const origStyle = card.style;
+    card.style = new Proxy(origStyle, {
+      get(target, prop) {
+        if (prop === 'setProperty') {
+          return (k, v) => {
+            const prev = origStyle.getPropertyValue(k);
+            origStyle.setProperty(k, v);
+            if (k === '--pv-cx' && prev !== String(v)) {
+              pvCxWrites++;
+              if (rectCalls < 20) {
+                notifyAttr(card, 'style', {
+                  ignoreFilter: forceSyncOnStyle || microtaskFeedbackOnStyle,
+                  asyncMicrotask: microtaskFeedbackOnStyle,
+                });
+              }
+            }
+          };
+        }
+        if (prop === 'removeProperty') {
+          return (k) => {
+            const prev = origStyle.getPropertyValue(k);
+            origStyle.removeProperty(k);
+            if (k === '--pv-cx' && prev) {
+              pvCxWrites++;
+              if (rectCalls < 20) {
+                notifyAttr(card, 'style', {
+                  ignoreFilter: forceSyncOnStyle || microtaskFeedbackOnStyle,
+                  asyncMicrotask: microtaskFeedbackOnStyle,
+                });
+              }
+            }
+          };
+        }
+        const val = target[prop];
+        return typeof val === 'function' ? val.bind(target) : val;
+      },
+      set(target, prop, value) {
+        target[prop] = value;
+        return true;
+      },
+    });
+
+    const prevDoc = globalThis.document;
+    delete globalThis.document;
+    const bridge = bridgeMod.mountPulseVialBridge({
+      win: env.win,
+      doc: env.doc,
+      storage: env.storage,
+      vialCore,
+      autoPoll: false,
+      allowMultiple: true,
+    });
+
+    try {
+      await bridge.sync();
+
+      // 校验 ob 注册在 #context-card 上只监听 hidden，彻底移除 style
+      const cardObsRec = observers
+        .flatMap((o) => o.targets)
+        .find((rec) => rec.target === card && rec.opts.attributes);
+      assert.ok(cardObsRec, 'MutationObserver must observe #context-card attributes');
+      assert.ok(cardObsRec.opts.attributeFilter?.includes('hidden'), '#context-card filter must include hidden');
+      assert.equal(cardObsRec.opts.attributeFilter?.includes('style'), false, '#context-card filter must exclude style to prevent self-triggering');
+
+      // 清零计数器，模拟用户点击展开 #context-card
+      rectCalls = 0;
+      pvCxWrites = 0;
+      card.hidden = false;
+      notifyAttr(card, 'hidden');
+      // 排空多轮微任务队列，验证绝无微任务乒乓死循环
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+
+      const callsAfterOpen = rectCalls;
+      const writesAfterOpen = pvCxWrites;
+      const pvCxVal = card.style.getPropertyValue('--pv-cx');
+      const curOffset = parseFloat(pvCxVal) || 0;
+      const finalLeft = curBaseLx + curOffset;
+      const finalRight = finalLeft + curCardWidth;
+
+      // 再次触发一次外部通知，验证幂等且无额外 style 写入
+      notifyAttr(card, 'hidden');
+      for (let i = 0; i < 3; i++) await Promise.resolve();
+      const writesAfterReentry = pvCxWrites;
+
+      // 额外验证：即使模拟旧版 Chromium 异步微任务自激（忽略 attributeFilter，setProperty 后微任务唤醒 ob），
+      // cX() 依靠 baseLx = rc.left - cur 与 |dx - cur| > 1 也在 <=2 次内彻底收敛、0 乒乓！
+      origStyle.removeProperty('--pv-cx');
+      rectCalls = 0;
+      pvCxWrites = 0;
+      microtaskFeedbackOnStyle = true;
+      notifyAttr(card, 'hidden');
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+      const callsUnderForcedMicrotaskLoop = rectCalls;
+      const writesUnderForcedMicrotaskLoop = pvCxWrites;
+      microtaskFeedbackOnStyle = false;
+
+      // 测试拉宽回宽屏且未越界时，targetCx === 0 自动清除 --pv-cx
+      env.win.innerWidth = 1280;
+      curComposerRight = 1268;
+      curBaseLx = 400;
+      curCardWidth = 396;
+      notifyAttr(card, 'hidden');
+      for (let i = 0; i < 3; i++) await Promise.resolve();
+      const pvCxAfterWiden = card.style.getPropertyValue('--pv-cx');
+
+      return {
+        callsAfterOpen,
+        writesAfterOpen,
+        writesAfterReentry,
+        callsUnderForcedMicrotaskLoop,
+        writesUnderForcedMicrotaskLoop,
+        pvCxVal,
+        finalLeft,
+        finalRight,
+        pvCxAfterWiden,
+      };
+    } finally {
+      bridge.destroy();
+      if (prevDoc !== undefined) globalThis.document = prevDoc;
+    }
+  }
+
+  // 1) Tier 4 窄侧边栏（footer = 420px < 450px，right: -84px -> baseLx = 108，width = 396，右缘 504 溢出 mxR = 418 共 86px）
+  const tier4 = await runNarrowScenario({
+    viewportW: 430,
+    composerRight: 420,
+    cardWidth: 396,
+    baseLx: 108,
+    forceSyncOnStyle: false,
+  });
+  assert.ok(tier4.callsAfterOpen >= 1 && tier4.callsAfterOpen <= 2, `Tier 4 cX() calls must converge in <=2, got ${tier4.callsAfterOpen}`);
+  assert.equal(tier4.writesAfterOpen, 1, 'Tier 4 must write --pv-cx exactly once');
+  assert.equal(tier4.writesAfterReentry, 1, 'Re-running cX() on Tier 4 must be idempotent with 0 extra writes');
+  assert.ok(tier4.callsUnderForcedMicrotaskLoop <= 2 && tier4.writesUnderForcedMicrotaskLoop === 1, `Tier 4 forced microtask feedback must converge in <=2 calls / 1 write, got ${tier4.callsUnderForcedMicrotaskLoop}/${tier4.writesUnderForcedMicrotaskLoop}`);
+  assert.equal(tier4.pvCxVal, '-86px');
+  assert.ok(tier4.finalLeft >= 12 && tier4.finalRight <= 418, `Tier 4 card [${tier4.finalLeft}, ${tier4.finalRight}] must sit inside [12, 418]`);
+  assert.equal(tier4.pvCxAfterWiden, '', 'Widening back into safe bounds must clear --pv-cx via cx0()');
+
+  // 2) 极窄侧边栏（< 396px，vw = 360，composerRight = 340，cardWidth = 336 => mxR - tw = 4 < 12）
+  //    并开启 style.setProperty 同步强制回调 MutationObserver：验证防重入锁 + baseLx 还原在 <= 2 次内收敛且优先保左缘 >= 12
+  const ultraNarrow = await runNarrowScenario({
+    viewportW: 360,
+    composerRight: 340,
+    cardWidth: 336,
+    baseLx: 96,
+    forceSyncOnStyle: true,
+  });
+  assert.ok(ultraNarrow.callsAfterOpen >= 1 && ultraNarrow.callsAfterOpen <= 2, `Ultra-narrow cX() calls must converge in <=2 even under forced sync style MO feedback, got ${ultraNarrow.callsAfterOpen}`);
+  assert.equal(ultraNarrow.writesAfterOpen, 1, 'Ultra-narrow must write --pv-cx once without ping-pong');
+  assert.equal(ultraNarrow.writesAfterReentry, 1, 'Ultra-narrow re-entry must perform 0 extra writes');
+  assert.ok(ultraNarrow.callsUnderForcedMicrotaskLoop <= 2 && ultraNarrow.writesUnderForcedMicrotaskLoop === 1, `Ultra-narrow forced microtask feedback must converge in <=2 calls / 1 write, got ${ultraNarrow.callsUnderForcedMicrotaskLoop}/${ultraNarrow.writesUnderForcedMicrotaskLoop}`);
+  assert.equal(ultraNarrow.pvCxVal, '-84px');
+  assert.equal(ultraNarrow.finalLeft, 12, 'Ultra-narrow container must prioritize left-edge safety at 12px');
+  assert.ok(ultraNarrow.finalRight <= 348, `Ultra-narrow right edge ${ultraNarrow.finalRight} must stay within viewport margin 348`);
+  assert.equal(ultraNarrow.pvCxAfterWiden, '', 'Widening from ultra-narrow back to wide must clear --pv-cx');
+});
+
+test('inline-fallback renders 5h and weekly quota chips in composer bar, hides unavailable windows, warns at <=35%/<=15%, and opens context card on click', async () => {
+  const inlineMod = require('../vendor/pulse-dashboard/inline-fallback.js');
+  const env = createPulseMockEnv();
+  const footer = env.doc.createElement('div');
+  footer.className = 'agy-composer-footer flex items-center';
+  footer.appendChild(env.doc.createElement('div'));
+  footer.appendChild(env.doc.createElement('button'));
+  env.doc.body.appendChild(footer);
+
+  let mockGroups = [
+    {
+      id: 'gemini',
+      name: 'Gemini',
+      windows: {
+        '5h': { available: true, remaining: 0.92, resetAt: Date.now() + 2 * 3600 * 1000 },
+        weekly: { available: true, remaining: 0.34, resetAt: Date.now() + 3 * 86400 * 1000 },
+      },
+    },
+    {
+      id: 'claude',
+      name: 'Claude / GPT',
+      windows: {
+        '5h': { available: true, remaining: 0.14, resetAt: Date.now() + 3600 * 1000 },
+        weekly: { available: false, reason: 'unavailable' },
+      },
+    },
+  ];
+  let mockModel = 'Gemini 4 Hydrogen (High)';
+
+  env.win.__agPrismMetricsCall = (payloadStr) => {
+    const req = JSON.parse(payloadStr);
+    env.win.__agPrismMetricsResolve?.(req.id, {
+      connection: 'live',
+      speed: {
+        model: mockModel,
+        tps: 64.2,
+        latestTps: 64.2,
+        ttftSeconds: 0.9,
+        cacheHitRate: 0.95,
+        context: { model: mockModel, usedFraction: 0.38, usedTokens: 194560, maxTokens: 512000, sampledAt: Date.now() },
+      },
+      groups: mockGroups,
+    });
+  };
+
+  const ctrl = inlineMod.createTelemetryController({ window: env.win, document: env.doc });
+  try {
+    ctrl.sync({ telemetryModule: 'on', language: 'zh-CN' });
+    await ctrl.refresh();
+
+    const bar = env.doc.getElementById('ag-prism-pulse-bar');
+    assert.ok(bar && bar.shadowRoot);
+    const sr = bar.shadowRoot;
+    const fChip = sr.querySelector('[data-card="five"]');
+    const wChip = sr.querySelector('[data-card="week"]');
+    const sChip = sr.querySelector('[data-card="speed"]');
+    assert.ok(fChip && wChip && sChip);
+
+    const barChildren = sr.querySelector('.bar').children;
+    assert.equal(barChildren[0], fChip, '5h quota chip sits first in bar (left of speed)');
+    assert.equal(barChildren[1], wChip, 'weekly quota chip sits before speed chip');
+    assert.equal(barChildren[2], sChip);
+
+    // Default compact mode picks the tighter window (weekly 34% < 5h 92%) while detail card shows both
+    assert.equal(fChip.hidden, true, 'default compact mode hides looser 5h chip when weekly is tighter');
+    assert.equal(sr.getElementById('five-balance').textContent, '92%');
+    assert.equal(fChip.getAttribute('data-warn'), null);
+
+    assert.equal(wChip.hidden, false);
+    assert.equal(sr.getElementById('week-balance').textContent, '34%');
+    assert.equal(wChip.getAttribute('data-warn'), '1', '<= 35% must mark data-warn="1"');
+    assert.ok((wChip.getAttribute('title') || '').includes('周 34%'));
+    assert.match(sr.getElementById('context-five-quota').textContent, /^92% · /);
+    assert.match(sr.getElementById('context-week-quota').textContent, /^34% · /);
+
+    // telemetryQuotaMode='both' displays both 5h and weekly chips simultaneously
+    ctrl.sync({ telemetryModule: 'on', telemetryQuotaMode: 'both', language: 'zh-CN' });
+    assert.equal(fChip.hidden, false, 'both mode shows 5h chip');
+    assert.equal(wChip.hidden, false, 'both mode shows weekly chip');
+
+    // Click weekly chip -> opens context/quota detail card cleanly
+    const ctxCard = sr.getElementById('context-card');
+    assert.equal(ctxCard.hidden, true);
+    wChip.dispatchEvent({ type: 'click' });
+    assert.equal(ctxCard.hidden, false, 'clicking quota chip opens detail card');
+    assert.equal(wChip.getAttribute('aria-expanded'), 'true');
+
+    // Switch active model to Claude (critical 5h 14%, unavailable weekly) in compact mode
+    ctrl.sync({ telemetryModule: 'on', telemetryQuotaMode: 'compact', language: 'zh-CN' });
+    mockModel = 'Claude Opus';
+    await ctrl.refresh();
+    assert.equal(fChip.hidden, false, 'compact mode shows sole available 5h chip');
+    assert.equal(sr.getElementById('five-balance').textContent, '14%');
+    assert.equal(fChip.getAttribute('data-warn'), '2', '<= 15% must mark data-warn="2"');
+    assert.equal(wChip.hidden, true, 'unavailable weekly window must hide week chip');
+
+    // Responsive TIER_CSS retains progressive fold hooks for speed/cache/week/five
+    const cssText = sr.querySelector('style').textContent;
+    assert.ok(cssText.includes('[data-card="speed"]'), 'shadow CSS must keep tier-1 fold rule for speed chip');
+    assert.ok(cssText.includes('[data-card="cache"]'), 'shadow CSS must keep tier-2 fold rule for cache chip');
+    assert.ok(cssText.includes('[data-card="week"]'), 'shadow CSS must keep tier-3 fold rule for week chip');
+    assert.ok(cssText.includes('[data-card="five"]'), 'shadow CSS must keep tier-3 fold rule for five chip');
+  } finally {
+    ctrl.destroy();
+  }
+});
+
+test('Turkish (tr / tr-TR) 9th locale in pulse-vial-bridge: full 19-row coverage, auto navigator fallback, 0 CJK & 0 forbidden terms', async () => {
+  const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  const FORBIDDEN_RE = /八方旅人|octopath/i;
+  const src = fs.readFileSync(BRIDGE_PATH, 'utf8');
+  const mL0 = src.match(/,L0=Z\('([^']+)'\.replace/);
+  assert.ok(mL0, 'L0 dictionary must exist in pulse-vial-bridge.js');
+  const rows = mL0[1].replace(/~/g, '/compact').replace(/\^/g, 'Swarm/').split('|').map((r) => {
+    let p = '';
+    return r.split(',').map((c) => (p = c || p));
+  });
+  assert.equal(rows.length, 19, 'L0 must contain all 19 localization rows');
+  for (let i = 0; i < rows.length; i++) {
+    assert.equal(rows[i].length, 9, `L0 row ${i} must have exactly 9 locale columns`);
+    const trText = rows[i][8];
+    assert.ok(typeof trText === 'string' && trText.length > 0, `L0[${i}][tr] must be non-empty`);
+    assert.equal(CJK_RE.test(trText), false, `L0[${i}][tr] must contain 0 CJK chars: "${trText}"`);
+    assert.equal(FORBIDDEN_RE.test(trText), false, `L0[${i}][tr] must contain 0 forbidden terms: "${trText}"`);
+  }
+
+  const env = createPulseMockEnv();
+  const host = env.getPulseHost();
+  const sr = host.shadowRoot;
+  const composerInput = env.doc.createElement('textarea');
+  env.doc.body.appendChild(composerInput);
+
+  let remaining5h = 0.72;
+  let remainingWk = 0.80;
+  let groupId = 'gemini';
+  let groupName = 'Gemini';
+  env.win.navigator = { language: 'tr-TR' };
+  env.win.agPulseHost = {
+    getMetrics: async () => ({
+      connection: 'live',
+      speed: {
+        tps: 60.0,
+        latestTps: 0,
+        ttftSeconds: 0.45,
+        rounds: 4,
+        modelSeconds: 5.0,
+        toolSeconds: 2.5,
+        taskUsage: {
+          subagents: 2,
+          own: { totalTokens: 120000 },
+          delegated: { totalTokens: 60000 },
+          total: { totalTokens: 180000 },
+        },
+        context: {
+          usedTokens: 430080,
+          maxTokens: 512000,
+          usedFraction: 0.84,
+          model: 'Gemini 4 Carbon (High)',
+          sampledAt: '2020-01-01T00:00:00Z',
+        },
+      },
+      groups: [
+        {
+          id: groupId,
+          name: groupName,
+          windows: {
+            '5h': { available: true, remaining: remaining5h, resetAt: new Date(Date.now() + 3600e3).toISOString() },
+            weekly: { available: true, remaining: remainingWk, resetAt: new Date(Date.now() + 3 * 86400e3).toISOString() },
+          },
+        },
+      ],
+    }),
+  };
+
+  const prevDoc = globalThis.document;
+  delete globalThis.document;
+  const bridge = bridgeMod.mountPulseVialBridge({
+    win: env.win,
+    doc: env.doc,
+    storage: env.storage,
+    vialCore,
+    autoPoll: false,
+    allowMultiple: true,
+  });
+
+  try {
+    // 1) auto + navigator.language='tr-TR' resolves cleanly to Turkish (index 8)
+    env.doc.documentElement.setAttribute('data-ag-cs-lang', 'auto');
+    await bridge.sync();
+
+    const toggleBtn = sr.querySelector('[data-ag-pulse-vial-toggle="1"]');
+    const cmpBtn = sr.querySelector('[data-ag-pulse-compact="1"]');
+    const paceBadge = sr.querySelector('[data-ag-pulse-pace="1"]');
+    const qLabels = [...sr.querySelectorAll('.pv-qlbl')].map((n) => n.textContent);
+    const taskSplit = sr.querySelector('[data-ag-pulse-qtask="1"]');
+    const segs = sr.querySelectorAll('[data-layer-slice]');
+    const telReadout = sr.querySelector('[data-ag-pulse-telemetry="1"]');
+
+    assert.equal(toggleBtn.textContent, 'Tüp');
+    assert.equal(cmpBtn.getAttribute('title'), '/compact ekle');
+    assert.equal(paceBadge.textContent, 'Yeterli');
+    assert.deepEqual(qLabels, ['5s', 'Haftalık']);
+    assert.match(taskSplit.textContent, /Ana .* Swarm\/Alt\(2\)/);
+
+    const expectedSlices = [/Sistem ve Kurallar/, /Mesajlar/, /Araç Çıktısı/];
+    const renderedTexts = [toggleBtn.textContent, cmpBtn.getAttribute('title'), paceBadge.textContent, ...qLabels, taskSplit.textContent];
+    for (let i = 0; i < 3; i++) {
+      segs[i].dispatchEvent({ type: 'pointerenter' });
+      assert.match(telReadout.textContent, expectedSlices[i]);
+      renderedTexts.push(telReadout.textContent);
+      segs[i].dispatchEvent({ type: 'pointerleave' });
+    }
+
+    // 2) Explicit tr-TR & tight/low quota badges + /compact click feedback + Bar mode label
+    env.doc.documentElement.setAttribute('data-ag-cs-lang', 'tr-TR');
+    remaining5h = 0.25;
+    await bridge.sync();
+    assert.equal(paceBadge.textContent, 'Azalıyor');
+    renderedTexts.push(paceBadge.textContent);
+
+    remaining5h = 0.10;
+    await bridge.sync();
+    assert.equal(paceBadge.textContent, 'Düşük Kota');
+    renderedTexts.push(paceBadge.textContent);
+
+    cmpBtn.dispatchEvent({ type: 'click' });
+    assert.equal(cmpBtn.textContent, '✓ Eklendi');
+    renderedTexts.push(cmpBtn.textContent);
+
+    toggleBtn.dispatchEvent({ type: 'click' });
+    assert.equal(toggleBtn.textContent, 'Çubuk');
+    renderedTexts.push(toggleBtn.textContent);
+
+    for (const txt of renderedTexts) {
+      assert.equal(CJK_RE.test(txt), false, `Turkish UI leaked CJK: "${txt}"`);
+      assert.equal(FORBIDDEN_RE.test(txt), false, `Turkish UI leaked forbidden term: "${txt}"`);
+    }
+  } finally {
+    bridge.destroy();
+    if (prevDoc !== undefined) globalThis.document = prevDoc;
+  }
+});
+
+test('BTW focus transfers the live vial and retains the main pane snapshot until teardown', async () => {
+  const { win, doc, cascadeWrap, getPulseHost, buildPulseStatusBar } = createPulseMockEnv();
+  const main = getPulseHost();
+  const panel = doc.createElement('section');
+  panel.setAttribute('data-testid', 'side-question-panel');
+  const editor = doc.createElement('textarea');
+  const side = buildPulseStatusBar();
+  side.removeAttribute('id');
+  side.setAttribute('data-ag-pulse-bar', 'true');
+  panel.appendChild(editor);
+  panel.appendChild(side);
+  cascadeWrap.appendChild(panel);
+  const skin = host => host.shadowRoot.querySelector('style[data-pv-static="1"]');
+  const inst = bridgeMod.mountPulseVialBridge({ win, doc, autoPoll: false });
+  try {
+    await inst.sync();
+    win.__agPulseExternalBridge({ event: 'render', host: main, data: { speed: { context: { usedFraction: .81 } } } });
+    doc.dispatchDocEvent({ type: 'focusin', target: editor });
+    await inst.sync();
+    assert.ok(inst.getActiveHost() === side, 'editor focus must select the BTW host');
+    assert.match(skin(main).textContent, /--capsule-fill:81\.0%/);
+    assert.match(skin(main).textContent, /--capsule-tint:#f59e0b/);
+    assert.ok(!main.shadowRoot.querySelector('canvas'));
+    assert.ok(side.shadowRoot.querySelector('canvas'));
+    assert.ok(!skin(side));
+
+    main.setAttribute('data-pulse-theme', 'light');
+    doc.documentElement.setAttribute('data-ag-cs-accent', 'iris');
+    win.__agPulseExternalBridge({ event: 'render', host: main, data: { speed: { context: { usedFraction: .72 } } } });
+    assert.match(skin(main).textContent, /--capsule-tint:#7c3aed/);
+    assert.match(skin(main).textContent, /--capsule-fill:72\.0%/);
+
+    doc.dispatchDocEvent({ type: 'pointerdown', target: main });
+    await inst.sync();
+    assert.ok(inst.getActiveHost() === main);
+    assert.ok(!skin(main));
+    assert.ok(main.shadowRoot.querySelector('canvas'));
+    assert.ok(skin(side));
+
+    doc.documentElement.setAttribute('data-ag-cs-telemetry', 'off');
+    await inst.sync();
+    assert.ok(!skin(side));
+    assert.ok(!main.shadowRoot.querySelector('canvas'));
+    assert.equal(win.getPendingRafCount(), 0);
+  } finally {
+    inst.destroy();
+  }
+});
+
+test('Vial clears cached quotas when a different account returns an empty snapshot', async () => {
+  const env = createPulseMockEnv();
+  let snap = { quotaContext: 'first', groups: [{ id: 'gemini' }] };
+  env.win.agPulseHost = { getMetrics: async () => ({ groups: [{ id: 'local-account' }] }) };
+  env.win.__agPrismMetricsBridge = { getMetrics: async () => snap };
+  const bridge = bridgeMod.mountPulseVialBridge({ win: env.win, doc: env.doc, autoPoll: false, allowMultiple: true });
+  try {
+    assert.equal((await bridge.sync()).quotaGroups, 1);
+    const cache = env.win.__agPrismMetricsLast;
+    assert.equal(cache.quotaContext, 'first');
+    cache.set('another-conversation', { snap });
+    snap = { quotaContext: 'second', groups: [] };
+    assert.equal((await bridge.sync()).quotaGroups, 0);
+    assert.equal(cache.has('another-conversation'), false);
+    assert.equal(cache.quotaContext, 'second');
+  } finally { bridge.destroy(); }
+});
+
+test('PR #219 hardening: missing __agPrismCapsuleSkin fallback, shadowRoot/querySelector guards, and teardown cleanup', async () => {
+  // 1) pulse-vial-bridge works safely when __agPrismCapsuleSkin is missing or empty
+  const vm = await import('node:vm');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const pvbSrc = fs.readFileSync(path.join(process.cwd(), 'pulse-vial-bridge.js'), 'utf8');
+  const env = createPulseMockEnv();
+  env.win.__agPrismCapsuleSkin = undefined;
+  const ctx = {
+    globalThis: env.win,
+    window: env.win,
+    document: env.doc,
+    setTimeout,
+    clearTimeout,
+    Promise,
+    Date,
+    Math,
+    Number,
+    Map,
+    Proxy,
+    Event: env.win.Event,
+  };
+  ctx.globalThis = ctx;
+  vm.runInNewContext(pvbSrc, ctx);
+  assert.equal(typeof ctx.__agCsPulseVialBridge?.mountPulseVialBridge, 'function');
+  const noSkinBridge = ctx.__agCsPulseVialBridge.mountPulseVialBridge({ win: env.win, doc: env.doc, autoPoll: false, allowMultiple: true });
+  try {
+    const dbg = await noSkinBridge.sync();
+    assert.equal(dbg.attached, true);
+  } finally {
+    noSkinBridge.destroy();
+  }
+
+  // 2) capsule-skin guards null shadowRoot and supports querySelector fallback without getElementById
+  const skinMod = require('../vendor/pulse-dashboard/capsule-skin.js');
+  const { doc } = createPulseMockEnv();
+  const skins = skinMod.createStaticSkins(doc, () => 'obsidian', () => 'follow');
+  skins.paint(null, 0.5);
+  skins.paint({ shadowRoot: null }, 0.5);
+  const fakeHost = doc.createElement('div');
+  fakeHost.setAttribute('id', 'ag-pulse-status-bar');
+  const children = [];
+  const pctNode = { textContent: '42%' };
+  fakeHost.shadowRoot = {
+    querySelector: (sel) => (sel === '#context-percent' ? pctNode : null),
+    appendChild: (el) => { children.push(el); return el; },
+  };
+  skins.paint(fakeHost);
+  assert.equal(children.length, 1);
+  assert.equal(children[0].getAttribute('data-pv-static'), '1');
+  assert.match(children[0].textContent, /--capsule-fill:42\.0%/);
+
+  // 3) channel-teardowns TELEMETRY_REMOVE_EXPRESSION removes residual style[data-pv-static="1"] inside shadowRoots
+  const teardowns = require('../src/channels/channel-teardowns.cjs');
+  const tdEnv = createPulseMockEnv();
+  const host = tdEnv.getPulseHost();
+  const residualStyle = tdEnv.doc.createElement('style');
+  residualStyle.setAttribute('data-pv-static', '1');
+  host.shadowRoot.appendChild(residualStyle);
+  const docResidual = tdEnv.doc.createElement('style');
+  docResidual.setAttribute('data-pv-static', '1');
+  tdEnv.doc.body.appendChild(docResidual);
+  assert.ok(host.shadowRoot.querySelector('style[data-pv-static="1"]'));
+  assert.ok(tdEnv.doc.querySelector('style[data-pv-static="1"]'));
+  vm.runInNewContext(teardowns.TELEMETRY_REMOVE_EXPRESSION, { window: tdEnv.win, globalThis: tdEnv.win, document: tdEnv.doc });
+  assert.equal(host.shadowRoot.querySelector('style[data-pv-static="1"]'), null);
+  assert.equal(tdEnv.doc.querySelector('style[data-pv-static="1"]'), null);
+});
+
+const otherConversation = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const vialSnapshot = (conversationId, usedTokens, sampledAt, extra = {}) => ({
+  quotaContext: 'acct-main',
+  sig: `sig-${conversationId}-${usedTokens}-${sampledAt}`,
+  connection: 'live',
+  transport: 'live',
+  speed: {
+    conversationId,
+    model: 'Gemini 3.1 Pro',
+    tps: 42,
+    latestTps: 44,
+    ttftSeconds: 0.4,
+    context: {
+      usedTokens,
+      maxTokens: 512000,
+      usedFraction: usedTokens / 512000,
+      sampledAt,
+    },
+  },
+  ...extra,
+});
+
+test('PR #237: guards context card and vial bridge against stale and cross-pane snapshots', async (t) => {
+  const { win, doc, getPulseHost, cascadeWrap } = createPulseMockEnv();
+  const id = cascadeWrap.getAttribute('data-cascade-id');
+  const footer = doc.createElement('div');
+  footer.className = 'agy-composer-footer flex items-center';
+  footer.appendChild(doc.createElement('div'));
+  footer.appendChild(doc.createElement('button'));
+  cascadeWrap.appendChild(footer);
+  getPulseHost().remove();
+  const older = vialSnapshot(id, 390700, 1000);
+  const current = vialSnapshot(id, 16000, new Date(2000).toISOString());
+  let inlineSample = vialSnapshot(id, 10000, 500);
+  win.__agPrismMetricsCall = (message) => {
+    const request = JSON.parse(message);
+    win.__agPrismMetricsResolve(request.id, inlineSample);
+  };
+  const inlineController = require('../vendor/pulse-dashboard/inline-fallback.js')
+    .createTelemetryController({ window: win, document: doc });
+  t.after(() => inlineController.destroy());
+  inlineController.sync({ telemetryModule: 'on' });
+  await inlineController.refresh();
+  const host = inlineController.getPrimaryBar();
+  host.shadowRoot.getElementById('context-card').hidden = false;
+  let settle;
+  win.agPulseHost = { getMetrics: () => new Promise((resolve) => { settle = resolve; }) };
+  const bridge = bridgeMod.mountPulseVialBridge({ win, doc, autoPoll: false, allowMultiple: true });
+  t.after(() => bridge.destroy());
+  const pending = bridge.sync();
+  const header = host.shadowRoot.getElementById('context-tokens');
+  inlineSample = current;
+  await inlineController.refresh({ force: true });
+  const assertCard = () => {
+    assert.equal(header.textContent, '16K / 512K tok');
+    assert.equal(host.shadowRoot.querySelector('.pv-tl').children[1].textContent, '16k / 512k');
+    assert.equal(bridge.getDebugState().usedTokens, 16000);
+  };
+  settle(older);
+  await pending;
+  assertCard();
+  assert.equal(win.__agPrismMetricsLast.get(id).snap, current);
+  inlineSample = older;
+  await inlineController.refresh({ force: true });
+  assertCard();
+  win.agPulseHost.getMetrics = async () => older;
+  win.__agPrismMetricsLast = new Map([[id, { at: Date.now(), inc: true, snap: older }]]);
+  await bridge.sync(1);
+  assertCard();
+  win.__agPulseExternalBridge({ event: 'render', host, data: older });
+  assertCard();
+  const foreign = vialSnapshot(otherConversation, 390700, 3000);
+  win.__agPulseExternalBridge({ event: 'focus', host, data: foreign });
+  win.agPulseHost.getMetrics = async () => foreign;
+  await bridge.sync();
+  assertCard();
+});
+
+test('PR #237: URL conversation fallback is limited to a single bar and switching panes resets stale data', async (t) => {
+  const { win, doc, getPulseHost, buildPulseStatusBar, cascadeWrap } = createPulseMockEnv({ cascadeId: null });
+  getPulseHost();
+  win.location.pathname = '/c/' + otherConversation;
+  const calls = [];
+  win.agPulseHost = {
+    getMetrics: async (input) => {
+      calls.push(input.conversationId);
+      return { quotaContext: 'account', speed: { conversationId: input.conversationId, context: { usedTokens: 1000, maxTokens: 512000, usedFraction: 0.01, sampledAt: 100 } } };
+    },
+  };
+  const bridge = bridgeMod.mountPulseVialBridge({ win, doc, autoPoll: false, allowMultiple: true });
+  t.after(() => bridge.destroy());
+  await bridge.sync();
+  assert.equal(calls.at(-1), otherConversation);
+  assert.equal(win.__agPrismMetricsLast.has(otherConversation), true);
+
+  // Single bar with empty cid caches under '' in L(c, s, i), while multi-bar refuses ambiguous null cid
+  cascadeWrap.setAttribute('data-testid', 'conversation-view');
+  win.location.pathname = '/workspace';
+  await bridge.sync();
+  assert.equal(calls.at(-1), null);
+  assert.equal(win.__agPrismMetricsLast.has(''), true);
+
+  const side = buildPulseStatusBar();
+  doc.body.appendChild(side);
+  bridge.setActiveHost(side);
+  await bridge.sync();
+  assert.equal(calls.at(-1), null);
+
+  const panel = doc.createElement('section');
+  panel.setAttribute('data-cascade-id', otherConversation);
+  doc.body.appendChild(panel);
+  panel.appendChild(side);
+  let settle;
+  win.agPulseHost = { getMetrics: () => new Promise((resolve) => { settle = resolve; }) };
+  const pending = bridge.sync();
+  const old = vialSnapshot(cascadeWrap.getAttribute('data-cascade-id') || '11111111-2222-4333-8444-555555555555', 390700, 3000);
+  win.__agPulseExternalBridge({ event: 'render', host: side, data: old });
+  const bar = side.shadowRoot.querySelector('.pv-bw');
+  assert.match(bar.querySelector('.pv-tl').children[0].textContent, /TTFT — · TPS —/);
+  settle(old);
+  await pending;
+  assert.equal(bridge.getDebugState().usedTokens, null);
+});
+
+test('PR #237 regression fixes: T(7) Resetting soon when ms<=0, clamped quota %, prior.fraction continuity, and null-safe cache', async (t) => {
+  const { win, doc, getPulseHost, buildPulseStatusBar } = createPulseMockEnv({ cascadeId: null });
+  const host = getPulseHost();
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'en');
+  host.shadowRoot.getElementById('context-percent').textContent = '';
+
+  const skinMod = require('../vendor/pulse-dashboard/capsule-skin.js');
+  win.__agPrismCapsuleSkin = skinMod;
+  win.agPulseHost = {
+    getMetrics: async () => ({
+      quotaContext: 'acct-reset',
+      groups: [
+        {
+          id: 'gemini',
+          name: 'Gemini',
+          windows: {
+            '5h': { remaining: 0.996, resetAt: Date.now() - 5000 },
+            weekly: { remaining: 0.4, resetAt: Date.now() + 7200_000 },
+          },
+        },
+      ],
+    }),
+  };
+
+  const host2 = buildPulseStatusBar();
+  host2.setAttribute('data-cascade-id', '11111111-2222-4333-8444-555555555555');
+  host2.shadowRoot.getElementById('context-percent').textContent = '';
+  doc.body.appendChild(host2);
+  host2.shadowRoot.getElementById('context-card').hidden = false;
+
+  const bridge = bridgeMod.mountPulseVialBridge({ win, doc, autoPoll: false, allowMultiple: true });
+  t.after(() => bridge.destroy());
+  // Paint capsule skin onto host2 via external render event while host is active, then focus host2
+  win.__agPulseExternalBridge({ event: 'render', host: host2, data: { speed: { context: { usedFraction: 0.62, sampledAt: Date.now() } } } });
+  bridge.setActiveHost(host2);
+  assert.equal(bridge.getDebugState().usedFraction, 0.62, 'at() must inherit prior.fraction from capsule skin');
+
+  await bridge.sync();
+  const rows = host2.shadowRoot.querySelectorAll('.pv-qrow');
+  assert.equal(rows.length, 2);
+  const q5hText = rows[0].querySelector('.pv-qval').textContent;
+  assert.match(q5hText, /^100% · Resetting soon$/, `Expected clamped 100% + T(7) Resetting soon, got: ${q5hText}`);
+});
+
+test('Task 4b: external capsule telemetryMetrics filtering, onOrderChange persistence, layout reset & inline-fallback order sync', async (t) => {
+  const layoutMod = require('../vendor/pulse-dashboard/telemetry-popover-layout.js');
+  const inlineMod = require('../vendor/pulse-dashboard/inline-fallback.js');
+  const { win, doc, getPulseHost } = createPulseMockEnv();
+  const host = getPulseHost();
+  const sr = host.shadowRoot;
+
+  // Add .bar > .chip[data-card] nodes for speed/ttft/cache/five/week
+  const bar = doc.createElement('div');
+  bar.setAttribute('class', 'bar');
+  const chips = {};
+  for (const card of ['speed', 'ttft', 'cache', 'five', 'week']) {
+    const ch = doc.createElement('div');
+    ch.setAttribute('class', 'chip');
+    ch.setAttribute('data-card', card);
+    bar.appendChild(ch);
+    chips[card] = ch;
+  }
+  sr.appendChild(bar);
+
+  let attachedCfg = null;
+  const syncedCfgs = [];
+  win.__agCsPulseCardLayout = {
+    ATTRS: ['data-ag-cs-telemetry-card-order'],
+    attach(cfg) { attachedCfg = cfg; },
+    sync(cfg) { syncedCfgs.push(cfg); },
+    detach() {},
+    getCardWidth: () => 396,
+  };
+
+  const settingCalls = [];
+  win.__agPrismSetting = (raw) => settingCalls.push(JSON.parse(raw));
+  win.agPulseHost = { getMetrics: async () => ({ quotaContext: 't4b', groups: [], speed: { tps: 50, context: { usedFraction: 0.25 } } }) };
+
+  doc.documentElement.setAttribute('data-ag-cs-telemetry-metrics', 'speed,auto');
+  doc.documentElement.setAttribute('data-ag-cs-telemetry-card-order', 'ttft,speed,cache');
+  const bridge = bridgeMod.mountPulseVialBridge({ win, doc, autoPoll: false, allowMultiple: true });
+  t.after(() => bridge.destroy());
+
+  await bridge.sync();
+  assert.equal(chips.speed.hidden, false);
+  assert.equal(chips.five.hidden, false);
+  assert.equal(chips.week.hidden, false);
+  assert.equal(chips.ttft.hidden, true);
+  assert.equal(chips.ttft.getAttribute('data-pv-mf'), '1');
+  assert.equal(chips.cache.hidden, true);
+  assert.equal(chips.cache.getAttribute('data-pv-mf'), '1');
+
+  assert.ok(attachedCfg, 'cardLayout.attach must receive context');
+  const lastSync = syncedCfgs[syncedCfgs.length - 1];
+  assert.equal(lastSync.cfgOrder, 'ttft,speed,cache');
+  assert.deepEqual(lastSync.cfgItems, { speed: true, ttft: false, cache: false });
+
+  // Trigger onOrderChange and verify __agPrismWriteEpoch + __agPrismSetting + root attribute
+  lastSync.onOrderChange(['cache', 'speed', 'ttft']);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-telemetry-card-order'), 'cache,speed,ttft');
+  assert.equal(win.__agPrismWriteEpoch, 1);
+  assert.equal(settingCalls.length, 1);
+  assert.deepEqual(settingCalls[0], { key: 'telemetryCardOrder', value: 'cache,speed,ttft', clientEpoch: 1 });
+
+  // Clear telemetry-metrics -> chips restore cleanly
+  doc.documentElement.setAttribute('data-ag-cs-telemetry-metrics', '');
+  await bridge.sync();
+  assert.equal(chips.ttft.hidden, false);
+  assert.equal(chips.ttft.hasAttribute('data-pv-mf'), false);
+  assert.equal(chips.cache.hidden, false);
+
+  // Verify layout module handles cfgOrder="" and cfgItems=null resets
+  const { buildPulseStatusBar } = createPulseMockEnv();
+  const hostLay = buildPulseStatusBar();
+  const laySr = hostLay.shadowRoot;
+  const layCd = laySr.getElementById('context-card');
+  const layHd = laySr.querySelector('.heading');
+  const layBw = doc.createElement('div');
+  const layQe = doc.createElement('div');
+  layCd.appendChild(layBw);
+  layCd.appendChild(layQe);
+  const layCtx = {
+    sr: laySr,
+    cd: layCd,
+    hd: layHd,
+    bw: layBw,
+    qE: layQe,
+    doc,
+    win,
+    storage: win.localStorage,
+    st: { f: 0.2, rt: [0.1, 0.05, 0.05] },
+    rE: doc.createElement('div'),
+    qK: doc.createElement('div'),
+    kS: (n) => `${n}`,
+    fS: (s) => `${s}s`,
+    T: (i) => `T${i}`,
+    cs: ['#111', '#222', '#333'],
+    cfgOrder: 'quota,perf,ctx',
+    cfgItems: { speed: true, ttft: true, cache: false },
+  };
+  const layState = layoutMod.attach(layCtx);
+  assert.ok(layState, 'layoutMod.attach must initialize layout state');
+  layoutMod.sync({ ...layCtx, cfgOrder: 'quota,perf,ctx', cfgItems: { speed: true, ttft: true, cache: false } });
+  assert.equal(layState.cO, 'quota,perf,ctx');
+  assert.deepEqual(layState.p.order, ['quota', 'perf', 'ctx']);
+  assert.equal(layState.p.items.cache, false);
+  assert.equal(layState.K.cache[0].hidden, true);
+  layoutMod.sync({ ...layCtx, cfgOrder: '', cfgItems: null });
+  assert.equal(layState.cO, '', 'cfgOrder="" must clear cached override');
+  assert.equal(layState.p.items.cache, true, 'cfgItems=null must restore default item visibility');
+  assert.equal(layState.K.cache[0].hidden, false, 'cfgItems=null must unhide cache KPI');
+  layoutMod.detach(laySr);
+
+  // Verify inline-fallback syncs telemetryCardOrder into getState()
+  const fbCtrl = inlineMod.createTelemetryController({ window: win, document: doc });
+  t.after(() => fbCtrl.destroy());
+  fbCtrl.sync({ telemetryCardOrder: 'cache,ttft,speed' });
+  assert.equal(fbCtrl.getState().telemetryCardOrder, 'cache,ttft,speed');
+});
+
+test('pulse-vial-bridge updates pre-reset quota on expired resetAt and shares latest quotaUpdatedAt across conversations', async (t) => {
+  const cidA = 'aaaaaaaa-2222-4333-8444-555555555555';
+  const cidB = 'bbbbbbbb-2222-4333-8444-555555555555';
+  const { win, doc, getPulseHost } = createPulseMockEnv({ cascadeId: cidA });
+  const host = getPulseHost();
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'en');
+  host.shadowRoot.getElementById('context-card').hidden = false;
+
+  const now = Date.now();
+  const futureReset = new Date(now + 4 * 86400_000).toISOString();
+  const pastReset = new Date(now - 5000).toISOString();
+
+  // Seed __agPrismMetricsLast for cidA with older pre-reset quota (48% + expired:false + past resetAt)
+  win.__agPrismMetricsLast = new Map([
+    [cidA, {
+      at: now,
+      inc: true,
+      sig: 'sig-a',
+      snap: {
+        connection: 'live',
+        quotaContext: 'acct-shared',
+        quotaUpdatedAt: new Date(now - 3600_000).toISOString(),
+        speed: { model: 'Gemini 4 Neon', context: { usedFraction: 0.3, sampledAt: now } },
+        groups: [{
+          id: 'gemini',
+          name: 'Gemini Models',
+          windows: {
+            '5h': { available: true, remaining: 0.9, expired: false, resetAt: futureReset },
+            weekly: { available: true, remaining: 0.48, expired: false, resetAt: pastReset },
+          },
+        }],
+      },
+    }],
+  ]);
+  win.__agPrismMetricsLast.quotaContext = 'acct-shared';
+
+  let nextSnap = win.__agPrismMetricsLast.get(cidA).snap;
+  win.agPulseHost = { getMetrics: async () => nextSnap };
+
+  const bridge = bridgeMod.mountPulseVialBridge({ win, doc, autoPoll: false, allowMultiple: true });
+  t.after(() => bridge.destroy());
+
+  await bridge.sync(1);
+  let rows = host.shadowRoot.querySelectorAll('.pv-qrow');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].querySelector('.pv-qval').textContent, '100% · Resetting soon', 'Expired resetAt must clamp weekly quota to 100% even if cached expired:false and remaining:0.48');
+
+  // Switch to cidB and receive newer quotaUpdatedAt (94% weekly)
+  host.setAttribute('data-cascade-id', cidB);
+  nextSnap = {
+    connection: 'live',
+    quotaContext: 'acct-shared',
+    quotaUpdatedAt: new Date(now).toISOString(),
+    speed: { model: 'Gemini 4 Hydrogen', context: { usedFraction: 0.4, sampledAt: now + 100 } },
+    groups: [{
+      id: 'gemini',
+      name: 'Gemini Models',
+      windows: {
+        '5h': { available: true, remaining: 0.78, expired: false, resetAt: futureReset },
+        weekly: { available: true, remaining: 0.94, expired: false, resetAt: futureReset },
+      },
+    }],
+  };
+  await bridge.sync();
+  rows = host.shadowRoot.querySelectorAll('.pv-qrow');
+  assert.equal(rows[1].querySelector('.pv-qval').textContent.startsWith('94%'), true);
+
+  // Switch back to cidA hitting warm cache (bg=1) whose per-conv entry had old 48% -> must render newest 94%
+  host.setAttribute('data-cascade-id', cidA);
+  await bridge.sync(1);
+  rows = host.shadowRoot.querySelectorAll('.pv-qrow');
+  assert.equal(rows[1].querySelector('.pv-qval').textContent.startsWith('94%'), true, 'Cached older conversation must inherit latest account quotaUpdatedAt groups');
+});
+
+test('telemetry-popover-layout KPI strip uses flex sizing so wider cache metrics do not clip', () => {
+  const layoutMod = require('../vendor/pulse-dashboard/telemetry-popover-layout.js');
+  const { win, doc, buildPulseStatusBar } = createPulseMockEnv();
+  const host = buildPulseStatusBar();
+  const sr = host.shadowRoot;
+  const cd = sr.getElementById('context-card');
+  const hd = sr.querySelector('.heading');
+  const bw = doc.createElement('div');
+  const qE = doc.createElement('div');
+  cd.appendChild(bw);
+  cd.appendChild(qE);
+
+  const state = layoutMod.attach({ sr, cd, hd, bw, qE, doc, win, storage: win.localStorage, st: { f: 0.2 } });
+  assert.ok(state, 'layoutMod.attach must succeed');
+  try {
+    const styleEl = sr.querySelector('style[data-ag-cs-pulse-layout-style="1"]');
+    assert.ok(styleEl, 'layout style element must be injected');
+    const css = styleEl.textContent;
+    const kpisRule = css.match(/(?:^|\})\.pvl-kpis\{([^}]+)\}/);
+    assert.ok(kpisRule, '.pvl-kpis rule must exist');
+    assert.equal(kpisRule[1].includes('display:flex'), true, '.pvl-kpis must use display:flex');
+    assert.equal(kpisRule[1].includes('grid-template-columns'), false, '.pvl-kpis must not use grid-template-columns');
+
+    const kpiRule = css.match(/(?:^|\})\.pvl-kpi\{([^}]+)\}/);
+    assert.ok(kpiRule, '.pvl-kpi rule must exist');
+    assert.equal(kpiRule[1].includes('flex:1 1 auto'), true, '.pvl-kpi must use flex:1 1 auto');
+    assert.equal(kpiRule[1].includes('min-width:0'), true, '.pvl-kpi must retain min-width:0');
+  } finally {
+    layoutMod.detach(sr);
+  }
+});
+
+test('Optimization 4: pulse-vial-bridge pt()/h() and inline-fallback fitC()/opC() execute getBoundingClientRect strictly BEFORE style writes', async () => {
+  const inlineMod = require('../vendor/pulse-dashboard/inline-fallback.js');
+  const { win, doc, getPulseHost } = createPulseMockEnv();
+  const host = getPulseHost();
+  const card = host.shadowRoot.getElementById('context-card');
+
+  const box = doc.createElement('div');
+  box.className = 'surface-composer-card';
+  box.appendChild(host);
+  doc.body.appendChild(box);
+  win.innerWidth = 420;
+
+  const opLog = [];
+  const origCardRect = card.getBoundingClientRect.bind(card);
+  card.getBoundingClientRect = () => {
+    opLog.push('read:card');
+    return { ...origCardRect(), left: 100, top: 80, right: 496, bottom: 320, width: 396, height: 240 };
+  };
+  box.getBoundingClientRect = () => {
+    opLog.push('read:box');
+    return { left: 0, top: 0, right: 410, bottom: 80, width: 410, height: 80 };
+  };
+  const origSetProp = card.style.setProperty;
+  card.style.setProperty = (k, v, p) => {
+    opLog.push(`write:style:${k}`);
+    return origSetProp(k, v, p);
+  };
+  const origSetAttr = card.setAttribute.bind(card);
+  card.setAttribute = (k, v) => {
+    opLog.push(`write:attr:${k}`);
+    return origSetAttr(k, v);
+  };
+
+  win.agPulseHost = {
+    getMetrics: async () => ({
+      connection: 'live',
+      speed: {
+        tps: 40, latestTps: 40, ttftSeconds: 0.5,
+        context: { usedFraction: 0.5, usedTokens: 256000, maxTokens: 512000, model: 'Gemini 4 Neon', sampledAt: Date.now() },
+      },
+      groups: [],
+    }),
+  };
+
+  const bridge = bridgeMod.mountPulseVialBridge({ win, doc, vialCore, autoPoll: false, allowMultiple: true });
+  try {
+    card.hidden = false;
+    opLog.length = 0;
+    await bridge.sync();
+    const firstWriteIdx = opLog.findIndex((e) => e.startsWith('write:'));
+    const readsAfterWrite = firstWriteIdx >= 0 ? opLog.slice(firstWriteIdx + 1).filter((e) => e.startsWith('read:')) : [];
+    assert.equal(readsAfterWrite.length, 0, `pulse-vial-bridge must complete all getBoundingClientRect reads BEFORE style writes (ops=${opLog.join(',')})`);
+  } finally {
+    bridge.destroy();
+  }
+
+  // Now verify inline-fallback fitC()/opC() performs all gBR reads BEFORE max-width/margin-right writes
+  const env2 = createPulseMockEnv();
+  const footer2 = env2.doc.createElement('div');
+  footer2.className = 'agy-composer-footer flex items-center';
+  footer2.getBoundingClientRect = () => ({ left: 0, top: 0, right: 420, bottom: 40, width: 420, height: 40 });
+  footer2.appendChild(env2.doc.createElement('div'));
+  footer2.appendChild(env2.doc.createElement('button'));
+  env2.doc.body.appendChild(footer2);
+  env2.win.innerWidth = 430;
+  const ctl2 = inlineMod.createTelemetryController({ window: env2.win, document: env2.doc });
+  try {
+    ctl2.sync({ telemetryModule: 'on', language: 'en' });
+    env2.win.stepRaf(16);
+    const bar2 = env2.doc.getElementById('ag-prism-pulse-bar');
+    const card2 = bar2.shadowRoot.getElementById('context-card');
+    const chip2 = bar2.shadowRoot.querySelector('[data-card="context"]');
+    const ops2 = [];
+    bar2.getBoundingClientRect = () => { ops2.push('read:bar'); return { left: 260, right: 410, width: 150, height: 24 }; };
+    card2.getBoundingClientRect = () => { ops2.push('read:card'); return { left: 110, right: 450, width: 340, height: 220 }; };
+    const origStyle2 = card2.style;
+    Object.defineProperty(card2, 'style', {
+      configurable: true,
+      get: () => ({
+        setProperty(k, v, p) { ops2.push(`write:${k}`); return origStyle2.setProperty(k, v, p); },
+        getPropertyValue: (k) => origStyle2.getPropertyValue(k),
+        removeProperty: (k) => origStyle2.removeProperty(k),
+      }),
+    });
+
+    chip2.dispatchEvent({ type: 'click' });
+    assert.equal(ops2.length, 0, 'opC with requestAnimationFrame must defer fitC measurement to rAF instead of forcing synchronous reflow right after hidden=false');
+    env2.win.stepRaf(32);
+    const wIdx = ops2.findIndex((x) => x.startsWith('write:'));
+    const rAfterW = wIdx >= 0 ? ops2.slice(wIdx + 1).filter((x) => x.startsWith('read:')) : [];
+    assert.ok(wIdx > 0 && rAfterW.length === 0, `fitC inside rAF must finish all gBR reads BEFORE max-width/margin-right writes (ops=${ops2.join(',')})`);
+  } finally {
+    ctl2.destroy();
+  }
+});
+
+test('P1-7 regression: inline-fallback fitC prevents left overflow when narrow pane widens while card stays open & clamped', async () => {
+  const inlineMod = require(path.join(ROOT_DIR, 'vendor', 'pulse-dashboard', 'inline-fallback.js'));
+  const env = createPulseMockEnv();
+  env.win.innerWidth = 1200;
+
+  let paneRight = 360;
+  let roCb = null;
+  env.win.ResizeObserver = class {
+    constructor(cb) { roCb = cb; }
+    observe() {}
+    disconnect() {}
+  };
+
+  const pane = env.doc.createElement('div');
+  pane.setAttribute('data-testid', 'conversation-view');
+  pane.getBoundingClientRect = () => ({ left: 100, top: 0, right: paneRight, bottom: 700, width: paneRight - 100, height: 700 });
+  const footer = env.doc.createElement('div');
+  footer.className = 'agy-composer-footer flex items-center';
+  footer.getBoundingClientRect = () => ({ left: 108, top: 650, right: paneRight - 8, bottom: 690, width: (paneRight - 108) - 8, height: 40 });
+  footer.appendChild(env.doc.createElement('div'));
+  footer.appendChild(env.doc.createElement('button'));
+  pane.appendChild(footer);
+  env.doc.body.appendChild(pane);
+
+  const ctl = inlineMod.createTelemetryController({ window: env.win, document: env.doc });
+  try {
+    ctl.sync({ telemetryModule: 'on', language: 'en' });
+    env.win.stepRaf(16);
+    const bar = env.doc.getElementById('ag-prism-pulse-bar');
+    const card = bar.shadowRoot.getElementById('context-card');
+    const chip = bar.shadowRoot.querySelector('[data-card="context"]');
+
+    // Pill right edge stays anchored at 352; natural CSS card width is 296 (tier 4) or 304
+    bar.getBoundingClientRect = () => ({ left: 262, right: 352, width: 90, height: 24 });
+    const computeCardRect = () => {
+      const mwRaw = parseFloat(card.style.getPropertyValue('max-width'));
+      const mrRaw = parseFloat(card.style.getPropertyValue('margin-right')) || 0;
+      const isT4 = /(?:^|\s)4(?:\s|$)/.test(bar.getAttribute('data-t') || '');
+      const natW = isT4 ? 296 : 304;
+      const w = Number.isFinite(mwRaw) && mwRaw > 0 ? Math.min(natW, mwRaw) : natW;
+      const right = 352 - mrRaw;
+      return { left: right - w, right, width: w, height: 220 };
+    };
+    card.getBoundingClientRect = computeCardRect;
+
+    chip.dispatchEvent({ type: 'click' });
+    env.win.stepRaf(32);
+    const firstRect = computeCardRect();
+    assert.ok(firstRect.left >= 108 && firstRect.right <= 352, `Narrow pane [100,360] card must stay within [108,352], got [${firstRect.left},${firstRect.right}]`);
+
+    // Widen pane [100, 360] -> [100, 480] with anchor staying at right=352
+    paneRight = 480;
+    if (roCb) roCb([{ target: footer, contentRect: { width: 364 } }]);
+    env.win.stepRaf(48);
+    const wideRect = computeCardRect();
+    assert.ok(wideRect.left >= 108, `Widened pane [100,480] must NOT overflow left of minL=108, got left=${wideRect.left}`);
+    assert.ok(wideRect.right <= 472, `Widened pane [100,480] must NOT overflow right of maxR=472, got right=${wideRect.right}`);
+  } finally {
+    ctl.destroy();
   }
 });

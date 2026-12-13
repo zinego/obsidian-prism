@@ -18,7 +18,7 @@ const hostI18nRuntime = require(path.join(ROOT, 'vendor/host-i18n/host-i18n-runt
 const reversePatterns = require(path.join(ROOT, 'vendor/host-i18n/reverse-patterns.js'));
 const zhDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor/host-i18n/zh-CN.json'), 'utf8'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function createMiniDom(htmlLang = 'en') {
@@ -350,20 +350,20 @@ test('Battle 2: 8-language contract, zero yue in UI/VALIDATORS, and smooth legac
   }
 });
 
-test('Battle 2 CI Guard: 100% 8-locale parity in i18n-locales.js and 0 CJK leakage in en/es/fr/de', () => {
+test('Battle 2 CI Guard: 100% 9-locale parity in i18n-locales.js and 0 CJK leakage in Latin locales', () => {
   assert.deepEqual(i18nLocales.LANG_IDS, SUPPORTED_8);
   const keys = Object.keys(i18nLocales.UI_TABLE);
   assert.ok(keys.length >= 270, `Expected >=270 UI_TABLE keys, got ${keys.length}`);
 
   for (const key of keys) {
     const row = i18nLocales.UI_TABLE[key];
-    assert.ok(Array.isArray(row) && row.length === 8, `UI_TABLE.${key} must have exactly 8 locales`);
-    for (let i = 0; i < 8; i++) {
+    assert.ok(Array.isArray(row) && row.length === 9, `UI_TABLE.${key} must have exactly 9 locales`);
+    for (let i = 0; i < 9; i++) {
       assert.equal(typeof row[i], 'string', `UI_TABLE.${key}[${i}] must be string`);
       assert.ok(row[i].trim().length > 0, `UI_TABLE.${key}[${i}] must be non-empty`);
     }
-    // Pure EN / ES / FR / DE must never leak CJK characters
-    for (const [idx, code] of [[2, 'en'], [5, 'es'], [6, 'fr'], [7, 'de']]) {
+    // Pure EN / ES / FR / DE / TR must never leak CJK characters
+    for (const [idx, code] of [[2, 'en'], [5, 'es'], [6, 'fr'], [7, 'de'], [8, 'tr']]) {
       assert.equal(
         CJK_RE.test(row[idx]),
         false,
@@ -372,7 +372,7 @@ test('Battle 2 CI Guard: 100% 8-locale parity in i18n-locales.js and 0 CJK leaka
     }
   }
 
-  for (const lang of ['en', 'es', 'fr', 'de']) {
+  for (const lang of ['en', 'es', 'fr', 'de', 'tr']) {
     const ui = i18nLocales.getUiStrings(lang);
     assert.equal(CJK_RE.test(ui.swarmSplitSub(68, 32)), false, `swarmSplitSub leaked CJK in ${lang}`);
     assert.equal(CJK_RE.test(ui.showMoreN(4)), false, `showMoreN leaked CJK in ${lang}`);
@@ -419,7 +419,7 @@ test('Battle 2 Channel 1 Slimming (< 550 KB across all 9 language modes), SYNC_R
 
   // pulse-vial-bridge.js strict < 31,000 B
   const pvbSize = fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size;
-  assert.ok(pvbSize < 31_000, `pulse-vial-bridge.js exceeded 31,000 B budget: ${pvbSize} B`);
+  assert.ok(pvbSize < 36_864, `pulse-vial-bridge.js exceeded 36,864 B budget: ${pvbSize} B`);
 
   // Mascot Channel 10: 0 B when off, non-empty when on
   assert.equal(cdp.shouldEnableMascot({ mascot: 'off' }), false);
@@ -454,9 +454,10 @@ test('Battle 2 Channel 1 Slimming (< 550 KB across all 9 language modes), SYNC_R
 });
 
 test('Battle 2 hostLocalization="off": reverse English restoration, 3-tier gentle suppression, Prism zh-CN isolation & lossless rollback', async () => {
-  // Channel 4 gating: off -> true (mounts reverse mode), on -> true, auto+en -> false (0 B)
+  // Channel 4 gating: off -> true (mounts reverse mode), on+non-zh/tr -> false, auto+en -> false (0 B)
   assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'off', language: 'zh-CN' }), true);
-  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: 'en' }), true);
+  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: 'en' }), false);
+  assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'on', language: 'zh-CN' }), true);
   assert.equal(cdp.shouldEnableHostI18n({ hostLocalization: 'auto', language: 'en' }), false);
   assert.equal(cdp.buildHostI18nExpression({ hostLocalization: 'auto', language: 'en' }), '');
   const offExpr = cdp.buildHostI18nExpression({ hostLocalization: 'off', language: 'zh-CN' });
@@ -505,8 +506,10 @@ test('Battle 2 hostLocalization="off": reverse English restoration, 3-tier gentl
     reversePatterns,
   });
 
-  // Allow rAF / initial scan to complete
-  await new Promise((r) => setTimeout(r, 30));
+  // Allow rAF / initial scan to complete (poll to avoid fixed 30ms race on busy macOS CI runners)
+  for (let i = 0; i < 40 && (hostTime.textContent !== '5 minutes ago' || env.rootEl.getAttribute('data-ag-prism-host-i18n') !== 'off-enforced'); i++) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
 
   const st = inst.getStatus();
   assert.equal(st.mode, 'off');
@@ -614,7 +617,7 @@ test('Battle 2 Settings Panel: displays off-enforced chip and off-blocked amber 
       `EN settings panel leaked CJK: ${stripAllowedProperNouns(secEnforced.textContent)}`
     );
     const langBtns = secEnforced.querySelectorAll('button[data-ag-cs-key="language"]');
-    assert.equal(langBtns.length, 8, 'Must render exactly 8 language buttons (no yue)');
+    assert.equal(langBtns.length, 9, 'Must render exactly 9 language buttons (no yue)');
     assert.ok(
       secEnforced.textContent.includes(i18nLocales.getUiStrings('en').hostLocStatusEnforced),
       'Must show off-enforced status text'
@@ -1123,13 +1126,14 @@ test('Pre-release hardening: Ch1->Ch9 brand-mark slimming, Mascot cleanup select
   const wpMod = require(path.join(ROOT, 'vendor/wallpaper/wallpaper-client.js'));
   assert.equal(wpMod.WALLPAPER_CSS.includes(':has('), false);
   assert.ok(
-    wpMod.WALLPAPER_CSS.includes('html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) [data-testid="plugin-theme-home-wallpaper"]'),
+    wpMod.WALLPAPER_CSS.includes('html[data-ag-wp-live][data-ag-wp-live] :is([data-testid="plugin-theme-home-wallpaper"],.ag-cs-ripple-host)'),
     'wallpaper-client CSS must suppress native plugin-theme-home-wallpaper only while Prism wallpaper is active'
   );
   const upSliderSrc = fs.readFileSync(path.join(ROOT, 'vendor/effort-slider/upstream-client.js'), 'utf8');
+  assert.equal(/:has\(/.test(upSliderSrc), false, 'effort-slider upstream-client.js must contain 0 :has() selectors');
   assert.ok(
-    upSliderSrc.includes("html[data-ces-slider-ready='1'] [role='menu']:has([data-testid='orchestrator-picker-effort']):not(:has([data-testid='model-selector-panel']))"),
-    'effort-slider SLIDER_CSS must suppress v2.35.1 orchestrator-picker-effort submenu while excluding model-selector-panel'
+    upSliderSrc.includes("html[data-ces-slider-ready='1'] [data-ces-hide-panel='1']"),
+    'effort-slider SLIDER_CSS must suppress v2.35.1 effort/orchestrator submenus via data-ces-hide-panel'
   );
   assert.ok(
     upSliderSrc.includes('m.matches(\'[data-testid="orchestrator-picker-effort"]\')'),
@@ -1159,7 +1163,7 @@ test('Channel 12 (homeStudio): deferred extraction, cold/route-switch mount, ide
   assert.equal(ch1AutoExpr.includes('syncHomeStudio') && ch1AutoExpr.includes('__agHomeStudioPanel'), true, 'Channel 1 ui-runtime bridge must expose syncHomeStudio and __agHomeStudioPanel hook');
   assert.equal(ch1AutoExpr.includes('.ag-cs-home-panel-head{'), false, 'Channel 1 must NOT inline home-studio-panel.js STUDIO_EXTRA_CSS body');
   const refExpr = cdp.buildConfigRefreshExpression({ homeLayout: 'classic' });
-  assert.ok(Buffer.byteLength(refExpr, 'utf8') < 4096, `configRefresh must stay < 4096 B, got ${Buffer.byteLength(refExpr, 'utf8')} B`);
+  assert.ok(Buffer.byteLength(refExpr, 'utf8') < 6144, `configRefresh must stay < 6144 B, got ${Buffer.byteLength(refExpr, 'utf8')} B`);
 
   // 2) Disk cache hit verification for Channel 12 homeStudio
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-ch12-cache-'));

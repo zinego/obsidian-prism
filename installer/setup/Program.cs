@@ -698,90 +698,60 @@ namespace AgyClaudeStyle.Installer
         {
             // 绝对红线：严禁触碰 conversations_archive、Antigravity-Spark、prism-knowledge-space
             string hostCfgDir = CdpHelper.ResolveHostGeminiConfigDir(pluginDir);
+            string geminiRoot = !string.IsNullOrEmpty(hostCfgDir) ? Path.GetDirectoryName(hostCfgDir) : null;
+            Action<string, string> delProtectedDir = (dir, stopRoot) =>
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir) || IsDangerousRootPath(dir)) return;
+                try { AssertNoReparsePointChain(dir, stopRoot); SafeDeleteDirectory(dir); } catch { }
+            };
             if (!string.IsNullOrEmpty(hostCfgDir) && Directory.Exists(hostCfgDir) && !IsReparsePoint(hostCfgDir))
             {
-                string[] exactFiles = new string[]
-                {
-                    "obsidian-prism-config.backup.json",
-                    "obsidian-prism-thought.json",
-                    "obsidian-prism-thought-cache.json",
-                    "obsidian-prism-usage-rollup-cache.json",
-                    "obsidian-prism-storage-guard-state.json",
-                    "obsidian-prism-sidebar.json",
-                    "obsidian-prism-sidebar.json.lock",
-                    "obsidian-prism-wallpaper.json",
-                    "obsidian-prism-suggester.json",
+                string[] exactFiles = new string[] {
+                    "obsidian-prism-config.backup.json", "obsidian-prism-thought.json", "obsidian-prism-thought-cache.json",
+                    "obsidian-prism-usage-rollup-cache.json", "obsidian-prism-storage-guard-state.json",
+                    "obsidian-prism-sidebar.json", "obsidian-prism-sidebar.json.lock", "obsidian-prism-wallpaper.json",
+                    "obsidian-prism-suggester.json", "llm-profiles.json", "project-partitions.json",
+                    "obsidian-prism-proxy.json", "obsidian-prism-network-proxy.json", "obsidian-prism-we-props.json",
                 };
-                for (int i = 0; i < exactFiles.Length; i++)
-                {
-                    SafeDeleteFileNoReparsePoint(Path.Combine(hostCfgDir, exactFiles[i]));
-                }
-                try
-                {
-                    string[] bakFiles = Directory.GetFiles(hostCfgDir, "obsidian-prism-sidebar.json.v1*.bak");
-                    for (int i = 0; i < bakFiles.Length; i++)
-                    {
-                        SafeDeleteFileNoReparsePoint(bakFiles[i]);
-                    }
-                }
-                catch { }
+                foreach (string f in exactFiles) SafeDeleteFileNoReparsePoint(Path.Combine(hostCfgDir, f));
+                try { foreach (string f in Directory.GetFiles(hostCfgDir, "obsidian-prism-sidebar.json.v1*.bak")) SafeDeleteFileNoReparsePoint(f); } catch { }
 
+                string sidecarPluginDir = !string.IsNullOrEmpty(geminiRoot) ? Path.Combine(geminiRoot, "antigravity", "sidecar_data", "obsidian-prism") : null;
                 string envTel = Environment.GetEnvironmentVariable("AG_PRISM_TELEMETRY_DIR");
-                string geminiRoot = Path.GetDirectoryName(hostCfgDir);
                 string telemetryDir = null;
                 if (!string.IsNullOrEmpty(envTel) && !string.IsNullOrEmpty(envTel.Trim()))
                 {
-                    if (IsAllowedTelemetryOverrideDir(envTel, geminiRoot))
-                    {
-                        telemetryDir = NormalizeDirPath(envTel.Trim());
-                    }
+                    if (IsAllowedTelemetryOverrideDir(envTel, geminiRoot)) telemetryDir = NormalizeDirPath(envTel.Trim());
                 }
-                else if (!string.IsNullOrEmpty(geminiRoot))
-                {
-                    telemetryDir = Path.Combine(geminiRoot, "antigravity", "sidecar_data", "obsidian-prism", "telemetry");
-                }
-                if (!string.IsNullOrEmpty(telemetryDir) && Directory.Exists(telemetryDir) && !IsDangerousRootPath(telemetryDir))
-                {
-                    try
-                    {
-                        string stopRoot = Path.GetDirectoryName(hostCfgDir);
-                        AssertNoReparsePointChain(telemetryDir, stopRoot);
-                        SafeDeleteDirectory(telemetryDir);
-                    }
-                    catch { }
-                }
+                else if (!string.IsNullOrEmpty(sidecarPluginDir)) telemetryDir = Path.Combine(sidecarPluginDir, "telemetry");
+                delProtectedDir(telemetryDir, geminiRoot);
 
                 string envAddons = Environment.GetEnvironmentVariable("AG_PRISM_ADDONS_DIR");
-                string addonsDir = null;
-                string addonsStopRoot = geminiRoot;
+                string addonsDir = null, addonsStopRoot = geminiRoot;
                 if (!string.IsNullOrEmpty(envAddons) && !string.IsNullOrEmpty(envAddons.Trim()))
                 {
                     string matchedAddonsRoot;
-                    if (IsAllowedAddonsOverrideDir(envAddons, geminiRoot, out matchedAddonsRoot))
-                    {
-                        addonsDir = NormalizeDirPath(envAddons.Trim());
-                        addonsStopRoot = matchedAddonsRoot;
-                    }
+                    if (IsAllowedAddonsOverrideDir(envAddons, geminiRoot, out matchedAddonsRoot)) { addonsDir = NormalizeDirPath(envAddons.Trim()); addonsStopRoot = matchedAddonsRoot; }
                 }
-                else if (!string.IsNullOrEmpty(geminiRoot))
-                {
-                    addonsDir = Path.Combine(geminiRoot, "antigravity", "sidecar_data", "obsidian-prism", "addons");
-                }
-                if (!string.IsNullOrEmpty(addonsDir) && Directory.Exists(addonsDir) && !IsDangerousRootPath(addonsDir))
+                else if (!string.IsNullOrEmpty(sidecarPluginDir)) addonsDir = Path.Combine(sidecarPluginDir, "addons");
+                delProtectedDir(addonsDir, addonsStopRoot);
+
+                if (!string.IsNullOrEmpty(sidecarPluginDir) && Directory.Exists(sidecarPluginDir) && !IsDangerousRootPath(sidecarPluginDir) && !IsReparsePoint(sidecarPluginDir))
                 {
                     try
                     {
-                        AssertNoReparsePointChain(addonsDir, addonsStopRoot);
-                        SafeDeleteDirectory(addonsDir);
+                        AssertNoReparsePointChain(sidecarPluginDir, geminiRoot);
+                        foreach (string f in new string[] { "obsidian-prism-wallpaper.json", "obsidian-prism-we-props.json", ".bundle-cache.json" }) SafeDeleteFileNoReparsePoint(Path.Combine(sidecarPluginDir, f));
+                        foreach (string cf in Directory.GetFiles(sidecarPluginDir, "*-cache.json")) SafeDeleteFileNoReparsePoint(cf);
+                        foreach (string d in new string[] { "dlc", "we-scene-props", ".bundle-cache" }) delProtectedDir(Path.Combine(sidecarPluginDir, d), sidecarPluginDir);
                     }
                     catch { }
                 }
             }
 
             string envUsageCache = Environment.GetEnvironmentVariable("PRISM_USAGE_CACHE_PATH");
-            string geminiRootForUsage = !string.IsNullOrEmpty(hostCfgDir) ? Path.GetDirectoryName(hostCfgDir) : null;
             string usageCacheStopRoot;
-            if (IsAllowedUsageCacheOverrideFile(envUsageCache, hostCfgDir, geminiRootForUsage, out usageCacheStopRoot))
+            if (IsAllowedUsageCacheOverrideFile(envUsageCache, hostCfgDir, geminiRoot, out usageCacheStopRoot))
             {
                 try
                 {
@@ -1422,7 +1392,7 @@ namespace AgyClaudeStyle.Installer
                     ),
                     RegistryValueKind.String
                 );
-                key.SetValue("DisplayVersion", version ?? "1.0.8-beta.3", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", version ?? "1.0.9", RegistryValueKind.String);
                 key.SetValue("Publisher", "Obsidian Prism Contributors", RegistryValueKind.String);
                 key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", exePath + ",0", RegistryValueKind.String);
@@ -1994,57 +1964,35 @@ namespace AgyClaudeStyle.Installer
                 currentStepLabel = InstallerI18n.Tr("解压部署插件与守护文件", "Extract plugin & watcher files");
                 bool preservedConfig = false;
                 const string nativePrefix = "native-plugin/";
+                InstallManifestInfo installM = null, pluginM = null;
                 using (Stream resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AGY_PAYLOAD.zip"))
                 {
-                    if (resStream == null)
-                    {
-                        throw new InvalidOperationException(InstallerI18n.Tr(
-                            "安装包内嵌资源 AGY_PAYLOAD.zip 缺失",
-                            "Embedded installer resource AGY_PAYLOAD.zip is missing"
-                        ));
-                    }
+                    if (resStream == null) throw new InvalidOperationException(InstallerI18n.Tr("安装包内嵌资源 AGY_PAYLOAD.zip 缺失", "Embedded installer resource AGY_PAYLOAD.zip is missing"));
                     using (ZipArchive archive = new ZipArchive(resStream, ZipArchiveMode.Read))
                     {
+                        InstallManifestHelper.LoadArchiveManifests(archive, out installM, out pluginM);
                         foreach (ZipArchiveEntry entry in archive.Entries)
                         {
                             if (string.IsNullOrEmpty(entry.Name)) continue;
                             string normFull = entry.FullName.Replace('\\', '/');
-                            bool isNativeEntry = normFull.StartsWith(nativePrefix, StringComparison.OrdinalIgnoreCase);
-                            string relPath = isNativeEntry ? normFull.Substring(nativePrefix.Length) : normFull;
-                            if (string.IsNullOrEmpty(relPath)) continue;
+                            bool isNative = normFull.StartsWith(nativePrefix, StringComparison.OrdinalIgnoreCase);
+                            string relPath = isNative ? normFull.Substring(nativePrefix.Length) : normFull;
+                            string targetRoot = isNative ? pluginDir : installDir;
+                            if (string.IsNullOrEmpty(relPath) || string.IsNullOrEmpty(targetRoot)) continue;
 
-                            string targetRoot = isNativeEntry ? pluginDir : installDir;
-                            if (string.IsNullOrEmpty(targetRoot)) continue;
-
-                            currentTargetPath = Path.Combine(targetRoot, relPath.Replace('/', '\\'));
                             string destPath = ResolveSafeZipEntryDestPath(targetRoot, relPath);
                             currentTargetPath = destPath;
                             string parent = Path.GetDirectoryName(destPath);
-                            if (!string.IsNullOrEmpty(parent))
-                            {
-                                Directory.CreateDirectory(parent);
-                                AssertNoReparsePointChain(parent, targetRoot);
-                            }
+                            if (!string.IsNullOrEmpty(parent)) { Directory.CreateDirectory(parent); AssertNoReparsePointChain(parent, targetRoot); }
                             uint destTag;
                             if (IsReparsePoint(destPath, out destTag))
-                            {
-                                throw new InvalidOperationException(InstallerI18n.TrFormat(
-                                    "检测到目标文件为符号链接或重解析点 [{0}]，已拒绝覆盖: {1}",
-                                    "Target file is a symbolic link or reparse point [{0}]; overwrite refused: {1}",
-                                    CdpHelper.DescribeReparseTag(destTag),
-                                    destPath
-                                ));
-                            }
-
-                            if (string.Equals(entry.Name, "config.json", StringComparison.OrdinalIgnoreCase) && File.Exists(destPath))
-                            {
-                                if (!isNativeEntry) preservedConfig = true;
-                                continue;
-                            }
+                                throw new InvalidOperationException(InstallerI18n.TrFormat("检测到目标文件为符号链接或重解析点 [{0}]，已拒绝覆盖: {1}", "Target file is a symbolic link or reparse point [{0}]; overwrite refused: {1}", CdpHelper.DescribeReparseTag(destTag), destPath));
+                            if (InstallManifestHelper.ShouldSkipProtectedExtract(relPath, isNative, destPath, installM, pluginM, ref preservedConfig)) continue;
                             WriteZipEntryWithRetry(entry, destPath);
                         }
                     }
                 }
+                InstallManifestHelper.CleanupBothDirs(installDir, pluginDir, installM, pluginM, IsReparsePoint, AssertNoReparsePointChain);
                 CleanupStaleOldFiles(installDir);
                 CleanupStaleOldFiles(pluginDir);
                 CleanupStaleRemovedSelfTempFiles();
@@ -2702,7 +2650,7 @@ namespace AgyClaudeStyle.Installer
             if (!string.IsNullOrEmpty(pluginDir) && Directory.Exists(pluginDir))
             {
                 report(80, InstallerI18n.TrFormat("正在清理本地插件目录: {0}", "Removing local plugin directory: {0}", pluginDir));
-                try { SafeDeleteDirectory(pluginDir); } catch { }
+                try { InstallManifestHelper.UninstallDirPreservingUserAssets(pluginDir, opts.PurgeData, IsReparsePoint, SafeDeleteDirectory); } catch { }
             }
 
             report(85, InstallerI18n.TrFormat("正在清理安装目录: {0}", "Removing install directory: {0}", installDir));

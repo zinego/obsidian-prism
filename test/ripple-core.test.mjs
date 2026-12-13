@@ -460,7 +460,7 @@ test('mountBrandHorizonGlow 2D supports conversation 4-state optics (idle / star
   }
 
   assert.deepEqual(rippleCore.DEFAULT_HORIZON_AURA, { reach: 0.47, prism: 0, surge: 0, speed: 1 });
-  assert.equal(rippleCore.HORIZON_PRISM_STOPS.length, 5);
+  assert.equal(rippleCore.HORIZON_PRISM_STOPS.length, 6);
   const c0 = rippleCore.horizonPrismRgb(0, [0, 0, 0]);
   const c1 = rippleCore.horizonPrismRgb(1, [0, 0, 0]);
   assert.deepEqual(c0, c1, 'horizonPrismRgb loop must close seamlessly at t=0 and t=1');
@@ -1234,7 +1234,7 @@ test('Wave 1 Optics: HORIZON_FRAGMENT_SHADER & mountBrandHorizonGlow support War
   glow.dispose();
 });
 
-test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle sleep) & 3-State 0fps Semantic Afterglow Engine', () => {
+test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~60fps paced running, 1200ms idle sleep) & 3-State 0fps Semantic Afterglow Engine', () => {
   require('../conv-aura.js');
   const convAuraMod = globalThis.__agPrismConvAura;
   assert.ok(convAuraMod);
@@ -1417,7 +1417,7 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle s
       runGuardedMut(fn) { return fn(); },
     });
 
-    // 1) Mounts in idle -> settles to true 0fps after 1200ms (and ignores redundant sync() calls while settled!)
+    // 1) Mounts in idle -> balanced + ultra stays gently breathing at low Hz (zero 300Hz rAF spin), while performance mode settles to true 0fps after 1200ms!
     ctl.sync();
     const inst = ctl.getInstance();
     assert.ok(inst);
@@ -1425,7 +1425,20 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle s
     assert.equal(inst.sleeping, false);
 
     advanceSimulated300Hz(1300);
-    assert.equal(inst.sleeping, true, 'Idle aura must enter 0fps sleep after 1200ms');
+    assert.equal(inst.sleeping, false, 'Balanced + ultra focused idle aura must stay gently breathing (#213)');
+    assert.equal(rafQueue.size, 0, 'Low-Hz idle micro-motion must pace via timer, not spin rAF at 300Hz');
+    assert.equal(timerQueue.size, 1);
+
+    const drawsBefore1sIdle = gpuDraws;
+    advanceSimulated300Hz(1000);
+    const idleDrawsIn1s = gpuDraws - drawsBefore1sIdle;
+    assert.ok(idleDrawsIn1s >= 14 && idleDrawsIn1s <= 21, `Balanced idle micro-motion must stay low-Hz (~15-19fps on 300Hz), got ${idleDrawsIn1s}`);
+
+    // Switching to performance mode immediately settles idle to true 0fps sleep (and redundant sync() draws 0 frames)
+    globalThis.document.documentElement.setAttribute('data-ag-cs-perf-mode', 'performance');
+    ctl.sync();
+    advanceSimulated300Hz(1300);
+    assert.equal(inst.sleeping, true, 'Performance mode idle aura must enter 0fps sleep after 1200ms');
     assert.equal(inst.host.getAttribute('data-aura-sleep'), '1');
     assert.equal(rafQueue.size, 0);
     assert.equal(timerQueue.size, 0);
@@ -1435,9 +1448,13 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle s
       nowMs += 50;
       ctl.sync();
     }
-    assert.equal(gpuDraws, drawsAtIdleSleep, 'Redundant sync() must NOT wake settled 0fps idle aura');
+    assert.equal(gpuDraws, drawsAtIdleSleep, 'Redundant sync() must NOT wake settled 0fps idle aura in performance mode');
 
-    // 2) Split-Rate 300Hz running throttle: during 1000ms steady running on a 300Hz monitor, draws <= 36 frames (~30fps instead of 300fps!)
+    // Restore balanced mode for subsequent lifecycle tests
+    globalThis.document.documentElement.setAttribute('data-ag-cs-perf-mode', 'balanced');
+    ctl.sync();
+
+    // 2) Split-Rate 300Hz running throttle: 'native' (minGap 0) is VSync-paced at the same ~60fps as explicit targetFps (instead of 300fps, and no longer a jittery ~30fps setTimeout path)
     runningDomActive = true;
     ctl.sync();
     assert.equal(inst.phase, 'start');
@@ -1448,8 +1465,8 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle s
     advanceSimulated300Hz(1000); // 300 VSync ticks on 300Hz screen!
     const runDrawsIn1s = gpuDraws - drawsBefore1sRun;
     assert.ok(
-      runDrawsIn1s >= 24 && runDrawsIn1s <= 36,
-      `Split-Rate VSync must cap steady running aura around ~30fps (24..36 draws/s on 300Hz), got ${runDrawsIn1s}`
+      runDrawsIn1s >= 54 && runDrawsIn1s <= 67,
+      `Split-Rate VSync must pace steady running aura around ~60fps (54..67 draws/s on 300Hz), got ${runDrawsIn1s}`
     );
 
     // 3) Long-task-complete (>= 15s running) while window is unfocused -> 1.2s jade chime then freezes at 0fps snapshot until user pointer returns!
@@ -1469,14 +1486,14 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle s
     advanceSimulated300Hz(3000);
     assert.equal(gpuDraws, drawsDuringUnfocusedHold, '0 extra frames while holding unfocused completion afterglow');
 
-    // User moves pointer back into window -> fades out over 600ms and sleeps at 0fps
+    // User moves pointer back into window -> fades out over 600ms and resumes gentle breathing in balanced mode
     windowFocused = true;
     const returnFn = winListeners.get('pointermove') || winListeners.get('focus');
     assert.ok(returnFn, 'Expected one-shot focus/pointermove wake listener');
     returnFn();
     advanceSimulated300Hz(700);
     assert.equal(inst.phase, 'idle');
-    assert.equal(inst.sleeping, true);
+    assert.equal(inst.sleeping, false);
 
     // 4) awaiting-decision (ask_question takeover card) -> 1.6s warm amber breath then freezes at 0fps static snapshot!
     decisionDomActive = true;
@@ -1497,13 +1514,13 @@ test('Wave 1 ConvAura: Split-Rate 300Hz VSync (~30fps running cap, 1200ms idle s
     ctl.sync();
     assert.equal(gpuDraws, drawsWhileWaitingUser, 'Must draw 0 extra frames while user deliberates on ask_question');
 
-    // User answers ask_question -> clears cleanly back to 0fps
+    // User answers ask_question -> clears cleanly back to gentle idle breathing in balanced mode
     decisionDomActive = false;
     nowMs += 250;
     ctl.sync();
     advanceSimulated300Hz(1700);
     assert.equal(inst.phase, 'idle');
-    assert.equal(inst.sleeping, true);
+    assert.equal(inst.sleeping, false);
 
     // 5) error-halted -> 900ms muted coral inward convergence then clears to 0fps!
     const clearsBeforeErr = clearCount;
@@ -2526,11 +2543,747 @@ test('conv-aura darkAura tiers (subtle / balanced / vivid) scale dark chat optic
   assert.equal(lSubtle.prism, lVivid.prism, 'light mode prism must be unaffected by darkAura');
 });
 
-test('HORIZON_FRAGMENT_SHADER eliminates direct AMBER->SKY_BLUE mixing, decouples blueLoop/prismLoop cross-mix, and supports neonLoop', () => {
+test('HORIZON_FRAGMENT_SHADER decouples home vs conv via uPre1.x, uses 6-color Google x Gemini linear prismLoop + neonLoop/warmLoop, and supports dual-wing expansion', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'ripple-core.js'), 'utf8');
-  assert.equal(src.includes('mix(PRISM_AMBER, SKY_BLUE'), false, 'prismLoop must fold through coral/iris instead of mixing amber directly into sky blue');
-  assert.ok(src.includes('vec3 neonLoop('), 'shader must define neonLoop for Abyssal Glow style');
-  assert.ok(src.includes('base = mix(base, pCol, clamp(effPrism * 1.45'), 'shader must decouple hue purity from caustic luminance');
+  const frag = rippleCore.HORIZON_FRAGMENT_SHADER;
+  assert.equal(src.includes('mix(PRISM_AMBER, SKY_BLUE'), false, 'prismLoop must never mix amber directly into sky blue');
+  assert.equal(frag.includes('PRISM_AMBER') || /prismLoop[\s\S]*?\bam\s*=/.test(frag), false, '0a0b353: prismLoop must stay yellow-free without amber stop');
+  assert.equal(rippleCore.HORIZON_PRISM_STOPS.length, 6, '0a0b353: HORIZON_PRISM_STOPS must keep 6 jewel stops');
+  assert.equal(
+    rippleCore.HORIZON_PRISM_STOPS.some(([r, g, b]) => r === 204 && g === 154 && b === 72),
+    false,
+    '0a0b353: HORIZON_PRISM_STOPS must exclude darkroom yellow [204,154,72]'
+  );
+  assert.ok(frag.includes('vec3 neonLoop(') && frag.includes('vec3 warmLoop(') && frag.includes('highp vec3 q4('), 'shader must define linear-light prismLoop, neonLoop, and warmLoop');
+  assert.ok(frag.includes('cv=dk&&uPre1.x>4.'), 'shader must decouple home vs conv via uPre1.x without adding new uniforms');
+  assert.ok(
+    frag.includes('wM = cl((pL.r - max(pL.b, isP ? pL.g * .82 : 0.)) * 1.65)'),
+    '0a0b353: conv WebGL2 shader must preserve crimson lobe isolation mask wM'
+  );
+  assert.ok(
+    frag.includes('bL * vec3(1.14, .94, .66), wM * ss(.04, .52, pm)'),
+    '0a0b353: conv WebGL2 shader must preserve anti-gray crimson bridge matching 2D fallback'
+  );
+  assert.ok(src.includes('wT = [1.14, .94, .66]'), '2D fallback path must match WebGL2 crimson bridge vector [1.14, .94, .66]');
+  assert.ok(frag.includes('halftone(px,res,uv.y,t,cv?10.5:7.,dotMsk)'), '0a0b353: conv halftone must preserve 10.5px dot-matrix cell');
+  assert.ok(frag.includes('xQ=uv.x+.055*sin(uv.x*PI2)'), 'shader must apply dual-wing non-linear phase expansion around centered composer');
   assert.equal(rippleCore.resolveHorizonSpectrumCode(6), 6);
   assert.equal(rippleCore.resolveHorizonSpectrumCode('neon'), 6);
+});
+
+test('wave field separable drive matches 2D Gaussian, caps substeps per frame, and uniforms stay isolated without shared mutable return buffers', () => {
+  const wf = rippleCore.createWaveField(60, 40, () => 0.5);
+  wf.disturb(30, 20, { amplitudeScale: 1, radiusScale: 1 });
+  // Step 1 starts at source.time=0 (sin=0); advancing 2/600s runs step 2 with non-zero drive
+  wf.advance(2 / 600);
+  const center = wf.height[20 * 60 + 30];
+  assert.ok(center !== 0, 'center height should move after 2 steps');
+  assert.ok(Math.abs(wf.height[20 * 60 + 29] - wf.height[20 * 60 + 31]) < 1e-6, 'horizontal Gaussian symmetry');
+  assert.ok(Math.abs(wf.height[19 * 60 + 30] - wf.height[21 * 60 + 30]) < 1e-6, 'vertical Gaussian symmetry');
+
+  // Verify optional substep cap: advance(0.05, 12) runs at most 12 substeps, while uncapped advance(0.05) runs all 30
+  const wfCap = rippleCore.createWaveField(40, 30, () => 0.5);
+  wfCap.disturb(20, 15, { amplitudeScale: 1, radiusScale: 1 });
+  wfCap.advance(0.05, 12);
+  const hAfterOne = wfCap.height[15 * 40 + 20];
+  const wfRef = rippleCore.createWaveField(40, 30, () => 0.5);
+  wfRef.disturb(20, 15, { amplitudeScale: 1, radiusScale: 1 });
+  for (let i = 0; i < 12; i++) wfRef.advance(1 / 600);
+  assert.ok(Math.abs(hAfterOne - wfRef.height[15 * 40 + 20]) < 1e-6, 'optional maxSteps=12 must run at most 12 substeps');
+
+  // Calls stay isolated (no shared global mutable return buffer that could clobber dual-instance warmup)
+  const pal = {
+    dark: true,
+    ink: [100, 110, 120],
+    wave: [200, 210, 220],
+    prismStrength: 0.7,
+    aura: { active: true, x: 10, y: 20, radius: 180, strength: 0.8 },
+    nebula: [{ x: 1, y: 2, radius: 50, strength: 0.5, hue: 0.2 }],
+  };
+  const p1 = rippleCore.packFieldDrawParams(pal, 1.5);
+  const p2 = rippleCore.packFieldDrawParams(pal, 2.0);
+  assert.notEqual(p1, p2, 'packFieldDrawParams must not alias a shared global buffer');
+  assert.notEqual(p1.ink, p2.ink);
+  assert.notEqual(p1.n0, p2.n0);
+  assert.equal(p1.dpr, 1.5);
+  assert.equal(p2.dpr, 2.0);
+
+  const u1 = rippleCore.computeHorizonUniforms(true, 1, 0.5, 0.2, 1, 0, 0);
+  const u2 = rippleCore.computeHorizonUniforms(false, 0.8, 0.4, -0.3, 1.2, 1, 1);
+  assert.notEqual(u1, u2, 'computeHorizonUniforms must not alias a shared global buffer');
+  assert.notEqual(u1.pre0, u2.pre0);
+  assert.notEqual(u1.pre1, u2.pre1);
+  assert.notEqual(u1.modes, u2.modes);
+  assert.ok(u1.pre0[3] > u2.pre0[3], 'First warmup snapshot must remain uncorrupted by subsequent calls');
+
+  // ch1-templates destroyMods disposes __agPrismRippleWorker to avoid orphan threads on reinject
+  const ch1TplSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'compiler', 'ch1-templates.cjs'), 'utf8');
+  assert.ok(ch1TplSrc.includes('__agPrismRippleWorker?.disposeAll?.()') || ch1TplSrc.includes('__agPrismRippleWorker)?.disposeAll?.()'));
+});
+
+test('ripple-worker reports probe-ready/probe-ack timeout phase diagnostics and avoids double-counting fallbacks', async () => {
+  const vm = require('node:vm');
+  const workerSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'runtime', 'ripple-worker.js'), 'utf8');
+  const runProbeCase = async (phase) => {
+    class MockOffscreenCanvas { constructor(w, h) { this.width = w; this.height = h; } }
+    class MockWorker {
+      constructor() { this.terminated = false; this.onmessage = null; this.onerror = null; }
+      postMessage(msg) {
+        if (msg.type === 'probe') {
+          if (phase === 'no-ack' || phase === 'gpu-hang') {
+            queueMicrotask(() => { if (!this.terminated) this.onmessage?.({ data: { type: 'probe-ready' } }); });
+          }
+          if (phase === 'gpu-hang') {
+            queueMicrotask(() => { if (!this.terminated) this.onmessage?.({ data: { type: 'probe-ack' } }); });
+          }
+          if (phase === 'webgl-null') {
+            queueMicrotask(() => { if (!this.terminated) this.onmessage?.({ data: { type: 'probe', ok: false, reason: 'webgl2-null' } }); });
+          }
+        }
+      }
+      terminate() { this.terminated = true; }
+    }
+    const sb = {
+      document: { hidden: false, documentElement: { dataset: {}, getAttribute: () => null } },
+      OffscreenCanvas: MockOffscreenCanvas,
+      Worker: MockWorker,
+      Blob: class { constructor(parts) { this.parts = parts; } },
+      URL: { createObjectURL: () => 'blob:diag', revokeObjectURL() {} },
+      setTimeout, clearTimeout, queueMicrotask, Promise, Math, Number, String, Boolean, Array, Object, Date, Set, Map, Error,
+    };
+    sb.window = sb; sb.globalThis = sb;
+    vm.runInNewContext(workerSrc, sb);
+    const api = sb.__agPrismRippleWorker;
+    const res = await api.probeWorkerWebGL2({ timeoutMs: 25, retryDelayMs: 10 });
+    return { api, res };
+  };
+
+  const c1 = await runProbeCase('no-ready');
+  assert.equal(c1.api.PROBE_TIMEOUT_MS, 1500);
+  assert.equal(c1.api.PROBE_RETRY_DELAY_MS, 2500);
+  assert.equal(c1.res.detail, 'no-ready');
+  assert.equal(c1.api.getProbeStatus().detail, 'no-ready');
+
+  const c2 = await runProbeCase('no-ack');
+  assert.equal(c2.res.detail, 'no-ack');
+
+  const c3 = await runProbeCase('gpu-hang');
+  assert.equal(c3.res.detail, 'gpu-hang');
+
+  // Permanent non-timeout probe failure increments totalFallbacks exactly once across mountGlowWorkerWithProbe
+  const c4 = await runProbeCase('webgl-null');
+  assert.equal(c4.res.ok, false);
+  assert.equal(c4.res.retryable, false);
+  assert.equal(c4.api.getStats().totalFallbacks, 1);
+  const mounted = await c4.api.mountGlowWorkerWithProbe({}, { rippleCore });
+  assert.equal(mounted, null);
+  assert.equal(c4.api.getStats().totalFallbacks, 1, 'Permanent probe failure must not double-count fallbacks');
+});
+
+test('PR #167 A-only shader anti-banding: HORIZON_FRAGMENT_SHADER uses linear-light lmix(), highp gradient precision, and 3-channel decorrelated TPDF d3 dither with balanced GLSL', () => {
+  const frag = rippleCore.HORIZON_FRAGMENT_SHADER;
+  assert.equal(typeof frag, 'string');
+  assert.ok(frag.startsWith('#version 300 es\nprecision mediump float;'), 'must preserve WebGL2 GLSL 300 es header & default mediump');
+
+  // 1) Linear-light lmix() helper & highp dark palette loops
+  assert.ok(
+    frag.includes('highp vec3 lmix(highp vec3 a,highp vec3 b,highp float f){return sqrt(max(mix(a*a,b*b,clamp(f,0.,1.)),vec3(0.)));}'),
+    'must define linear-light lmix() with NaN-safe max(..., vec3(0.)) clamp'
+  );
+  for (const fnSig of [
+    'highp vec3 blueLoop(highp float x)',
+    'highp vec3 prismLoop(highp float x)',
+    'highp vec3 neonLoop(highp float x)',
+    'highp vec3 evalBaseDark(highp float ph)',
+    'highp vec3 evalPrismDark(highp float ph)',
+  ]) {
+    assert.ok(frag.includes(fnSig), `must upgrade ${fnSig} to highp`);
+  }
+  assert.ok(frag.includes('lmix(ZENITH_BLUE,i,f)') && frag.includes('lmix(PRISM_COBALT,PRISM_IRIS,f)') && frag.includes('highp vec3 q4('), 'palette loops must interpolate in linear light via lmix()');
+
+  // 2) highp gradient chain & preserved PR #103 early-out / halftone guards
+  assert.ok(frag.includes('highp float y=uv.y/reach,yCut=y-.25*stretch;'), 'vertical gradient coords must use highp');
+  assert.ok(frag.includes('highp float glow='), 'glow attenuation must use highp');
+  assert.ok(frag.includes('basePhase=') && frag.includes('highp vec3 base=sm(evalBaseDark(basePhase),basePhase);'), 'base color phase & sample must use highp');
+  assert.ok(frag.includes('glow * topFeather < 0.0008') && frag.includes('dotMsk > 0.001 ? halftone('), 'PR #103 early-out and halftone guard must remain intact');
+
+  // 3) 3-channel decorrelated TPDF d3 dither with smooth low-alpha feather & premultiplied alpha invariant
+  assert.ok(frag.includes('highp float outAlpha=clamp(a+da*(1.-a),0.,1.);'), 'outAlpha must use highp');
+  assert.ok(frag.includes('highp vec3 premulRgb=clamp(c,0.,1.)*a*(1.-da)+clamp(dc,0.,1.)*da;'), 'premulRgb must use highp');
+  assert.ok(frag.includes('if(outAlpha>.0006){') && frag.includes('highp float dF=smoothstep(.0006,.008,outAlpha);'), 'dither must smoothly ramp above 0.0006 alpha');
+  assert.ok(
+    frag.includes('highp vec3 d3=vec3(ign(dp)-ign(dp.yx+vec2(11.3,27.1)),ign(dp+vec2(17.1,31.7))-ign(dp.yx+vec2(43.9,7.3)),ign(dp+vec2(53.3,13.9))-ign(dp.yx+vec2(29.7,61.1)));'),
+    'must compute 3-channel decorrelated TPDF noise via 6 IGN taps'
+  );
+  assert.ok(
+    frag.includes('premulRgb=clamp(premulRgb+d3*(1.15/255.)*dF,vec3(0.),vec3(outAlpha));'),
+    'dithered premulRgb must clamp within [0, outAlpha] to preserve premultiplied alpha invariant'
+  );
+
+  // 4) Balanced GLSL delimiters & verified shader source upload via mock WebGL2 context
+  let braceDepth = 0;
+  let parenDepth = 0;
+  for (const ch of frag) {
+    if (ch === '{') braceDepth++;
+    else if (ch === '}') braceDepth--;
+    else if (ch === '(') parenDepth++;
+    else if (ch === ')') parenDepth--;
+    assert.ok(braceDepth >= 0 && parenDepth >= 0, 'HORIZON_FRAGMENT_SHADER delimiters must never underflow');
+  }
+  assert.equal(braceDepth, 0, 'HORIZON_FRAGMENT_SHADER curly braces must be balanced');
+  assert.equal(parenDepth, 0, 'HORIZON_FRAGMENT_SHADER parentheses must be balanced');
+
+  const capturedShaders = [];
+  const gl = {
+    VERTEX_SHADER: 35633,
+    FRAGMENT_SHADER: 35632,
+    COMPILE_STATUS: 35713,
+    LINK_STATUS: 35714,
+    TRIANGLES: 4,
+    COLOR_BUFFER_BIT: 16384,
+    createShader: (type) => ({ type }),
+    shaderSource: (sh, src) => capturedShaders.push({ type: sh.type, src }),
+    compileShader() {},
+    getShaderParameter: () => true,
+    createProgram: () => ({}),
+    attachShader() {},
+    linkProgram() {},
+    getProgramParameter: () => true,
+    deleteShader() {},
+    deleteProgram() {},
+    getUniformLocation: (_p, name) => ({ name }),
+    useProgram() {},
+    viewport() {},
+    clearColor() {},
+    clear() {},
+    uniform1f() {},
+    uniform2f() {},
+    uniform3f() {},
+    uniform4f() {},
+    drawArrays() {},
+    getExtension: () => ({ loseContext() {} }),
+  };
+  const glow = rippleCore.mountBrandHorizonGlow({ width: 320, height: 120, getContext: (t) => (t === 'webgl2' ? gl : null) });
+  assert.equal(glow.mode, 'webgl2');
+  const uploadedFrag = capturedShaders.find((s) => s.type === gl.FRAGMENT_SHADER);
+  assert.ok(uploadedFrag && uploadedFrag.src.includes('highp vec3 lmix(') && uploadedFrag.src.includes('highp vec3 d3=vec3('));
+  glow.dispose();
+});
+
+test('Module 1 v9.1: Home 95d2562 decoupling via uPre1.x, zero-yellow 6-stop aurora prismLoop, crisp cv dot-matrix wave, and Worker uniform compatibility', () => {
+  const out = [0, 0, 0];
+  // v9.1 Zero-Yellow Darkroom Aurora 6-stop velvet loop:
+  // Deep Cobalt (0/6) -> Starlight Iris (1/6) -> Smoked Coral Rose (2/6) -> Starlight Orchid Bridge (3/6) -> Glacial Sky (4/6) -> Deep Sea Jade (5/6)
+  const cobalt = [...rippleCore.horizonPrismRgb(0 / 6, out, true)];
+  const violet = [...rippleCore.horizonPrismRgb(1 / 6, out, true)];
+  const coral = [...rippleCore.horizonPrismRgb(2 / 6, out, true)];
+  const starIris = [...rippleCore.horizonPrismRgb(3 / 6, out, true)];
+  const sky = [...rippleCore.horizonPrismRgb(4 / 6, out, true)];
+  const jade = [...rippleCore.horizonPrismRgb(5 / 6, out, true)];
+  assert.deepEqual(cobalt.map(Math.round), [63, 125, 224], `0/6 must be Deep Cobalt #3F7DE0, got ${cobalt}`);
+  assert.deepEqual(violet.map(Math.round), [135, 100, 200], `1/6 must be Starlight Iris #8764C8, got ${violet}`);
+  assert.deepEqual(coral.map(Math.round), [206, 88, 108], `2/6 must be Smoked Coral Rose #CE586C, got ${coral}`);
+  assert.deepEqual(starIris.map(Math.round), [126, 104, 212], `3/6 must be Starlight Orchid Bridge #7E68D4, got ${starIris}`);
+  assert.deepEqual(sky.map(Math.round), [74, 164, 216], `4/6 must be Glacial Sky #4AA4D8, got ${sky}`);
+  assert.deepEqual(jade.map(Math.round), [45, 154, 130], `5/6 must be Deep Sea Jade #2D9A82, got ${jade}`);
+
+  // Sweep full 360-degree loop (72 samples): strictly 0 yellow/brown and 0 complementary red-green muddy gray
+  for (let i = 0; i < 72; i++) {
+    const c = [...rippleCore.horizonPrismRgb(i / 72, out, true)];
+    const chroma = Math.max(...c) - Math.min(...c);
+    assert.ok(!(c[0] > 155 && c[1] > 125 && c[2] < 105), `sample ${i}/72 must contain 0 yellow/brown, got ${c}`);
+    assert.ok(chroma >= 70 && c[2] >= 105, `sample ${i}/72 must stay clean aurora chroma without red-green muddy gray, got ${c}`);
+  }
+  assert.ok(!rippleCore.HORIZON_FRAGMENT_SHADER.includes('sin(f*3.14159)'), 'v9.1 prismLoop must remove obsolete amber->emerald bridge hack');
+  assert.ok(rippleCore.HORIZON_FRAGMENT_SHADER.includes('halftone(px,res,uv.y,t,cv?10.5:7.,dotMsk)'), 'v9.1 must preserve home cell=7 and use crisp 0.5x DPR cell=10.5 dot-matrix wave for cv');
+
+  // Neon velvet abyssal nebula stays within cool cyan/sapphire/indigo/orchid gamut
+  for (let i = 0; i < 8; i++) {
+    const n = [...rippleCore.horizonPrismRgb(i / 8, out, 2)];
+    assert.ok(n[2] > 175, `neon sample ${i}/8 must preserve high blue/violet luminous anchor, got ${n}`);
+  }
+  // Warm basalt caramel dusk stays warm throughout full cycle
+  for (let i = 0; i < 8; i++) {
+    const w = [...rippleCore.horizonPrismRgb(i / 8, out, 3)];
+    assert.ok(w[0] > w[2] + 90, `warm sample ${i}/8 must remain warm terracotta/caramel, got ${w}`);
+  }
+  // Light daylight loop remains pristine Royal Cobalt at t=0
+  const light0 = [...rippleCore.horizonPrismRgb(0, out, false)];
+  assert.deepEqual(light0, [37, 99, 235]);
+
+  // Home vs Conv decoupling in uPre1.x (semId + (conv ? 8 : 0)) & OffscreenCanvas Worker uniform contract
+  assert.equal(rippleCore.computeHorizonUniforms(true, 1, 0, 0, 1, 0, 0).pre1[0], 0, 'Home default must keep pre1[0] < 4 (cv=false)');
+  assert.equal(rippleCore.computeHorizonUniforms(true, 0.7, 0.9, 0, 1, 0, 0, true).pre1[0], 8, 'Conv mode must set pre1[0] >= 8 (cv=true)');
+  assert.equal(rippleCore.computeHorizonUniforms(true, 0.7, 0.9, 0, 1, 0, 2, true).pre1[0], 10, 'Conv semantic mode preserves semId + 8');
+  assert.equal(rippleCore.computeHorizonUniforms(true, 0.7, 0.9, 0, 1, 0, 0).modes[1], 0);
+  assert.equal(rippleCore.computeHorizonUniforms(true, 0.7, 0.9, 0, 1, 6, 0).modes[1], 2);
+  assert.equal(rippleCore.computeHorizonUniforms(true, 0.7, 0.9, 0, 1, 1, 0).modes[1], 3);
+
+  // Verify mountBrandHorizonGlow propagates conv=true synchronously into externalRenderer (Worker path) while keeping Home conv=false
+  const seenPre1x = [];
+  const makeExt = () => ({
+    mode: 'worker-webgl2',
+    canDraw: () => true,
+    resize: () => true,
+    clear() {},
+    dispose() {},
+    draw(_w, _h, _d, _t, dark, _i, pres, _r, prism, surge, speed, spec, sem) {
+      seenPre1x.push(rippleCore.computeHorizonUniforms(dark, pres, prism, surge, speed, spec, sem).pre1[0]);
+    },
+  });
+  const homeGlow = rippleCore.mountBrandHorizonGlow({ width: 320, height: 180, className: 'ag-cs-home-glow' }, { externalRenderer: makeExt() });
+  homeGlow.draw(1000, { dark: true, strength: 1, still: true });
+  homeGlow.dispose();
+  const convGlow = rippleCore.mountBrandHorizonGlow({ width: 320, height: 120, className: 'ag-cs-conv-glow' }, { externalRenderer: makeExt() });
+  convGlow.draw(1000, true, 0.7, { reach: 0.8, prism: 0.9, conv: true, still: true });
+  convGlow.dispose();
+  assert.deepEqual(seenPre1x, [0, 8], 'Worker externalRenderer path must see pre1[0]=0 for Home and pre1[0]=8 for Conv');
+
+  const workerSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'runtime', 'ripple-worker.js'), 'utf8');
+  const shaderUniforms = [];
+  for (const m of rippleCore.HORIZON_FRAGMENT_SHADER.matchAll(/uniform\s+(?:(?:highp|mediump|lowp)\s+)?(?:float|vec[234])\s+([^;]+);/g)) {
+    for (const name of m[1].split(',').map((s) => s.trim()).filter(Boolean)) shaderUniforms.push(name);
+  }
+  assert.ok(shaderUniforms.length >= 20, 'should parse all HORIZON_FRAGMENT_SHADER uniforms');
+  for (const uName of shaderUniforms) {
+    assert.ok(
+      workerSrc.includes(uName) || workerSrc.includes(uName.slice(1, 2).toLowerCase() + uName.slice(2)),
+      `Worker path must already support shader uniform ${uName} with zero ripple-worker.js changes`
+    );
+  }
+});
+
+test('Module 1 conv-aura 720ms lens-focus lift eliminates t=0ms flash jump and applies warm dark micro-restraint', () => {
+  require('../conv-aura.js');
+  const CA = globalThis.__agPrismConvAura;
+  assert.equal(CA.CONV_AURA_LIFT_MS, 720, 'CONV_AURA_LIFT_MS must be 720ms');
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  const prevST = globalThis.setTimeout;
+  const prevCT = globalThis.clearTimeout;
+  const prevPerf = globalThis.performance;
+
+  let fakeNow = 10000;
+  const htmlAttrs = { 'data-ag-cs-dark-aura': 'balanced', 'data-ag-cs-palette': 'default' };
+  const convView = {
+    isConnected: true,
+    clientWidth: 1200,
+    clientHeight: 800,
+    firstChild: null,
+    style: { setProperty() {} },
+    closest: () => null,
+    matches: (s) => s === '[data-testid="conversation-view"]',
+    querySelector: () => null,
+    querySelectorAll: (s) => (s.includes('stop-button') ? [stopBtn] : []),
+    contains: (el) => el === stopBtn,
+    insertBefore() {},
+    removeChild() {},
+  };
+  const stopBtn = {
+    isConnected: true,
+    nodeType: 1,
+    hidden: false,
+    style: {},
+    getAttribute: () => null,
+    closest: (s) => (s === '[data-testid="conversation-view"]' ? convView : null),
+    matches: (s) => s.includes('stop-button'),
+  };
+  const mkEl = (tag) => ({
+    tagName: tag.toUpperCase(),
+    className: '',
+    isConnected: true,
+    width: 0,
+    height: 0,
+    attrs: {},
+    style: { setProperty() {} },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    hasAttribute(k) { return k in this.attrs; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    appendChild() {},
+    addEventListener() {},
+    removeEventListener() {},
+    remove() { this.isConnected = false; },
+  });
+  const docStub = {
+    hidden: false,
+    activeElement: null,
+    documentElement: { dataset: {}, getAttribute: (k) => htmlAttrs[k] ?? null },
+    createElement: mkEl,
+    querySelector: () => null,
+    querySelectorAll: (s) => (s === '[data-testid="conversation-view"]' ? [convView] : s.includes('stop-button') ? [stopBtn] : []),
+    addEventListener() {},
+    removeEventListener() {},
+    hasFocus: () => true,
+  };
+  const calls = [];
+  const mockRippleCore = {
+    mountBrandHorizonGlow: (cv) => ({
+      mode: 'webgl2',
+      resize(w, h) { cv.width = w; cv.height = h; },
+      clear() {},
+      dispose() {},
+      invalidate() {},
+      setPaused() {},
+      draw(now, dark, strength, extra) {
+        calls.push({ now, dark, strength, reach: extra.reach, prism: extra.prism, surge: extra.surge, speed: extra.speed, semantic: extra.semantic, spectrum: extra.spectrum });
+      },
+      drawStaticSnapshot(now, dark, strength, extra) {
+        calls.push({ now, dark, strength, reach: extra.reach, prism: extra.prism, surge: extra.surge, speed: extra.speed, semantic: extra.semantic, spectrum: extra.spectrum });
+      },
+    }),
+  };
+
+  try {
+    globalThis.document = docStub;
+    globalThis.window = globalThis;
+    globalThis.performance = { now: () => fakeNow };
+    globalThis.requestAnimationFrame = () => 1;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.setTimeout = () => 1;
+    globalThis.clearTimeout = () => {};
+
+    const ctrl = CA.createConvAuraController({
+      isDestroyed: () => false,
+      isHomeRippleEnabled: () => true,
+      isMotionStandardOrUltra: () => true,
+      isDarkTheme: () => true,
+      getMinFrameGapMs: () => 0,
+      getAmbientIntensity: () => 1,
+      getSpectrumMode: () => 'follow',
+      isWindowFocused: () => true,
+      rippleCore: mockRippleCore,
+      setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
+      runGuardedMut: (fn) => fn(),
+    });
+
+    const sampleAt = (dt) => {
+      calls.length = 0;
+      fakeNow = 10000 + dt;
+      ctrl.wake(true);
+      return calls[calls.length - 1];
+    };
+
+    ctrl.triggerLiftoffEbb(10000, convView);
+    const s0 = sampleAt(0);
+    const s180 = sampleAt(180);
+    const s360 = sampleAt(360);
+    const s540 = sampleAt(540);
+    const s720 = sampleAt(720);
+
+    assert.ok(s0.strength <= 0.14 && s0.prism <= 0.04 && s0.surge === 0, `t=0ms must start as whisper-low cool mist without flash jump, got ${JSON.stringify(s0)}`);
+    assert.ok(s0.strength < s180.strength && s180.strength < s360.strength && s360.strength < s540.strength, 'lens-focus strength must rise monotonically 0->180->360->540ms');
+    assert.ok(s0.reach < s180.reach && s180.reach < s360.reach && s360.reach < s540.reach, 'lens-focus reach must expand smoothly 0->180->360->540ms');
+    assert.ok(s0.prism < s180.prism && s180.prism < s360.prism && s360.prism < s540.prism && s540.prism < s720.prism, 'spectral purity/prism must bloom smoothly 0->720ms');
+    assert.ok(Math.max(s0.surge, s180.surge, s360.surge, s540.surge) <= 0.14, 'lens-focus surge must remain gentle (<= 0.14)');
+    assert.equal(ctrl.getInstance().liftoffAt, 0, 'liftoffAt must clear cleanly once t >= 720ms');
+    assert.ok(s720.prism >= 0.9, `t=720ms must settle into balanced running prism (>=0.9), got ${s720.prism}`);
+
+    // Warm dark micro-restraint (palette=warm with spectrum=follow) vs prism dark
+    const prismSteady = sampleAt(1000);
+    htmlAttrs['data-ag-cs-palette'] = 'warm';
+    const warmSteady = sampleAt(1200);
+    assert.ok(warmSteady.strength < prismSteady.strength * 0.92, `warm dark must apply ~0.90x strength restraint (${warmSteady.strength} vs ${prismSteady.strength})`);
+    assert.ok(warmSteady.reach < prismSteady.reach, `warm dark must apply ~0.93x reach restraint (${warmSteady.reach} vs ${prismSteady.reach})`);
+
+    ctrl.unmount();
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = prevRaf;
+    if (prevCaf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = prevCaf;
+    if (prevST === undefined) delete globalThis.setTimeout; else globalThis.setTimeout = prevST;
+    if (prevCT === undefined) delete globalThis.clearTimeout; else globalThis.clearTimeout = prevCT;
+    if (prevPerf === undefined) delete globalThis.performance; else globalThis.performance = prevPerf;
+  }
+});
+
+test('Module 1 2D fallback dark parity: subtle < balanced < vivid progression and warm/neon palette gamut separation', () => {
+  require('../conv-aura.js');
+  const { computeConvAuraOptics } = globalThis.__agPrismConvAura;
+  const renderStats = (tier, spectrum) => {
+    let lastImg = null;
+    const ctx = {
+      clearRect() {},
+      createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData: (img) => { lastImg = img; },
+    };
+    const cv = { width: 120, height: 60, getContext: (t) => (t === '2d' ? ctx : null) };
+    const glow = rippleCore.mountBrandHorizonGlow(cv, { prefer2D: true, width: 120, height: 60 });
+    assert.equal(glow.mode, '2d');
+    const opt = computeConvAuraOptics('running', 0, 300, true, true, {}, tier);
+    glow.draw(1500, true, opt.strength, { reach: opt.reach, prism: opt.prism, surge: 0, speed: 1, spectrum, still: true });
+    glow.dispose();
+    let sumA = 0, sumR = 0, sumG = 0, sumB = 0, lit = 0;
+    for (let i = 0; i < lastImg.data.length; i += 4) {
+      const a = lastImg.data[i + 3];
+      if (a > 6) { sumA += a; sumR += lastImg.data[i]; sumG += lastImg.data[i + 1]; sumB += lastImg.data[i + 2]; lit++; }
+    }
+    return { meanA: sumA / (120 * 60), avgR: sumR / Math.max(1, lit), avgG: sumG / Math.max(1, lit), avgB: sumB / Math.max(1, lit), lit };
+  };
+  const sSub = renderStats('subtle', 'default');
+  const sBal = renderStats('balanced', 'default');
+  const sViv = renderStats('vivid', 'default');
+  assert.ok(sSub.meanA < sBal.meanA && sBal.meanA < sViv.meanA, `2D dark alpha must progress subtle < balanced < vivid (${sSub.meanA.toFixed(2)} < ${sBal.meanA.toFixed(2)} < ${sViv.meanA.toFixed(2)})`);
+
+  const sWarm = renderStats('balanced', 'warm');
+  const sNeon = renderStats('balanced', 'neon');
+  assert.ok(sWarm.avgR > sWarm.avgB + 40, `2D warm dark fallback must render warm terracotta/caramel (R=${sWarm.avgR.toFixed(1)}, B=${sWarm.avgB.toFixed(1)})`);
+  assert.ok(sNeon.avgB > sNeon.avgR + 25, `2D neon dark fallback must render cool cyan/sapphire/indigo (R=${sNeon.avgR.toFixed(1)}, B=${sNeon.avgB.toFixed(1)})`);
+});
+
+test('Module 1 v10 idle 0fps sleep (including quality + ultra): strict 0fps settled sleep after 1200ms idle, 1-frame theme refresh, frame-1 wakeup on start, and instant blur/hidden/ambient=0 sleep', () => {
+  require('../conv-aura.js');
+  const CA = globalThis.__agPrismConvAura;
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  const prevST = globalThis.setTimeout;
+  const prevCT = globalThis.clearTimeout;
+  const prevPerf = globalThis.performance;
+
+  let fakeNow = 20000;
+  let ambientVal = 1;
+  const htmlAttrs = {
+    'data-ag-cs-dark-aura': 'balanced',
+    'data-ag-cs-palette': 'default',
+    'data-ag-cs-perf-mode': 'balanced',
+    'data-ag-cs-motion': 'ultra',
+  };
+  const winListeners = {};
+  const docListeners = {};
+  const addL = (bag, ev, fn) => { (bag[ev] ||= []).push(fn); };
+  const remL = (bag, ev, fn) => { if (bag[ev]) bag[ev] = bag[ev].filter((f) => f !== fn); };
+  const emitL = (bag, ev) => { for (const fn of [...(bag[ev] || [])]) fn(); };
+
+  const convView = {
+    isConnected: true,
+    clientWidth: 1200,
+    clientHeight: 800,
+    firstChild: null,
+    style: { setProperty() {} },
+    closest: () => null,
+    matches: (s) => s === '[data-testid="conversation-view"]',
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    contains: () => false,
+    insertBefore() {},
+    removeChild() {},
+  };
+  const mkEl = (tag) => ({
+    tagName: tag.toUpperCase(),
+    className: '',
+    isConnected: true,
+    width: 0,
+    height: 0,
+    attrs: {},
+    style: { setProperty() {} },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    hasAttribute(k) { return k in this.attrs; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    appendChild() {},
+    addEventListener() {},
+    removeEventListener() {},
+    remove() { this.isConnected = false; },
+  });
+  const docStub = {
+    hidden: false,
+    activeElement: null,
+    documentElement: { dataset: {}, getAttribute: (k) => htmlAttrs[k] ?? null },
+    createElement: mkEl,
+    querySelector: () => null,
+    querySelectorAll: (s) => (s === '[data-testid="conversation-view"]' ? [convView] : []),
+    addEventListener: (ev, fn) => addL(docListeners, ev, fn),
+    removeEventListener: (ev, fn) => remL(docListeners, ev, fn),
+    hasFocus: () => true,
+  };
+  const calls = [];
+  const timers = [];
+  let rafCount = 0;
+  let nextTid = 1;
+  const mockRippleCore = {
+    mountBrandHorizonGlow: (cv) => ({
+      mode: 'webgl2',
+      resize(w, h) { cv.width = w; cv.height = h; },
+      clear() {},
+      dispose() {},
+      invalidate() {},
+      setPaused() {},
+      releaseBackingStore() { cv.width = 0; cv.height = 0; },
+      draw(now, dark, strength, extra) {
+        calls.push({ kind: 'draw', now, strength, reach: extra.reach, speed: extra.speed, still: extra.still });
+      },
+      drawStaticSnapshot(now, dark, strength, extra) {
+        calls.push({ kind: 'static', now, strength, reach: extra.reach, speed: extra.speed, still: extra.still });
+      },
+    }),
+  };
+
+  try {
+    globalThis.document = docStub;
+    globalThis.window = {
+      addEventListener: (ev, fn) => addL(winListeners, ev, fn),
+      removeEventListener: (ev, fn) => remL(winListeners, ev, fn),
+    };
+    globalThis.performance = { now: () => fakeNow };
+    globalThis.requestAnimationFrame = () => { rafCount += 1; return rafCount; };
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.setTimeout = (fn, ms) => { const id = nextTid++; timers.push({ id, fn, ms }); return id; };
+    globalThis.clearTimeout = () => {};
+
+    const ctrl = CA.createConvAuraController({
+      isDestroyed: () => false,
+      isHomeRippleEnabled: () => true,
+      isMotionStandardOrUltra: () => true,
+      isDarkTheme: () => true,
+      getMinFrameGapMs: () => 0,
+      getAmbientIntensity: () => ambientVal,
+      getSpectrumMode: () => 'follow',
+      isWindowFocused: () => true,
+      rippleCore: mockRippleCore,
+      setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
+      runGuardedMut: (fn) => fn(),
+    });
+
+    // 1. Default balanced + ultra: stays gently breathing past IDLE_MS via low-Hz timer (0 rAF spin)
+    ctrl.sync();
+    const inst = ctrl.getInstance();
+    assert.equal(inst.phase, 'idle');
+    assert.equal(inst.sleeping, false);
+    fakeNow += 1300;
+    timers.length = 0;
+    rafCount = 0;
+    ctrl.wake(true);
+    assert.equal(inst.sleeping, false, 'balanced + ultra focused idle must stay gently breathing (#213)');
+    assert.equal(rafCount, 0, 'idle balanced + ultra must pace via timer (0 rAF spin)');
+    assert.equal(timers.length, 1, 'idle balanced + ultra must arm 1 low-Hz timer');
+
+    // 2. quality + standard / quality + ultra: stays gently breathing via low-Hz timer (0 rAF spin)
+    htmlAttrs['data-ag-cs-perf-mode'] = 'quality';
+    htmlAttrs['data-ag-cs-motion'] = 'standard';
+    timers.length = 0;
+    rafCount = 0;
+    fakeNow += 100;
+    ctrl.wake(true);
+    assert.equal(inst.sleeping, false, 'quality + standard focused idle must stay gently breathing');
+    assert.equal(rafCount, 0, 'idle quality + standard must schedule 0 rAF');
+    assert.equal(timers.length, 1, 'idle quality + standard must arm 1 low-Hz timer');
+
+    // 3. performance + ultra: strict 0fps settled sleep after 1200ms idle (0 timers, 0 rAF)
+    htmlAttrs['data-ag-cs-perf-mode'] = 'performance';
+    htmlAttrs['data-ag-cs-motion'] = 'ultra';
+    timers.length = 0;
+    calls.length = 0;
+    rafCount = 0;
+    fakeNow += 100;
+    ctrl.wake(true);
+    assert.equal(inst.sleeping, true, 'performance + ultra must enter strict 0fps settled sleep when idle');
+    assert.equal(inst.sleepReason, 'settled');
+    assert.equal(inst.host.getAttribute('data-aura-sleep'), '1');
+    assert.equal(rafCount, 0, 'idle performance + ultra must schedule 0 rAF');
+    assert.equal(timers.length, 0, 'idle performance + ultra must schedule 0 timers');
+
+    // Theme refresh while settled paints 1 static horizon snapshot and stays 0fps settled
+    calls.length = 0;
+    timers.length = 0;
+    rafCount = 0;
+    fakeNow += 100;
+    ctrl.refreshTheme();
+    assert.equal(calls.length, 1, 'refreshTheme while settled must paint exactly 1 updated static frame');
+    assert.equal(calls[0].still, true, 'settled refreshTheme must preserve static horizon base snapshot');
+    assert.equal(inst.sleeping, true, 'refreshTheme while idle in performance mode must return directly to 0fps settled sleep');
+    assert.equal(timers.length, 0);
+    assert.equal(rafCount, 0);
+
+    // 4. triggerStart() in performance + ultra wakes immediately on frame 1, then settles cleanly to 0fps once back to idle
+    calls.length = 0;
+    timers.length = 0;
+    rafCount = 0;
+    fakeNow += 100;
+    ctrl.triggerStart();
+    assert.equal(inst.phase, 'start');
+    assert.equal(inst.sleeping, false, 'triggerStart in performance + ultra must wake immediately on frame 1');
+    assert.equal(inst.host.hasAttribute('data-aura-sleep'), false);
+    assert.ok(calls.length >= 1 && calls[calls.length - 1].still === false, 'start phase must render active flow frame');
+
+    // Window blur -> immediate 0fps sleep even while active
+    emitL(winListeners, 'blur');
+    assert.equal(inst.sleeping, true, 'window blur must immediately trigger 0fps sleep');
+    assert.equal(inst.sleepReason, 'hidden');
+    assert.equal(inst.host.getAttribute('data-aura-sleep'), '1');
+
+    // Focus back after start elapsed -> transitions to idle, then settles cleanly at 0fps after IDLE_MS (1200ms) in performance mode
+    fakeNow += 4000;
+    emitL(winListeners, 'focus');
+    assert.equal(inst.phase, 'idle');
+    fakeNow += 1300;
+    timers.length = 0;
+    rafCount = 0;
+    ctrl.wake(true);
+    assert.equal(inst.sleeping, true, 'idle performance + ultra must settle directly at 0fps after IDLE_MS');
+    assert.equal(inst.sleepReason, 'settled');
+    assert.equal(timers.length, 0);
+    assert.equal(rafCount, 0);
+
+    // 5. document.hidden -> immediate 0fps sleep + VRAM backing release; visible -> restores static snapshot & stays 0fps settled in performance mode
+    docStub.hidden = true;
+    emitL(docListeners, 'visibilitychange');
+    assert.equal(inst.sleeping, true, 'document.hidden must immediately sleep');
+    assert.equal(inst.backingReleased, true, 'document.hidden must release backing store');
+    docStub.hidden = false;
+    fakeNow += 500;
+    timers.length = 0;
+    rafCount = 0;
+    calls.length = 0;
+    emitL(docListeners, 'visibilitychange');
+    assert.equal(inst.backingReleased, false, 'returning visible must restore backing store');
+    assert.ok(calls.length >= 1, 'returning visible must repaint static horizon glow');
+    assert.equal(inst.sleeping, true, 'returning visible while idle in performance mode must settle at 0fps');
+    assert.equal(inst.sleepReason, 'settled');
+    assert.equal(timers.length, 0);
+
+    // 6. ambientIntensity = 0 -> immediate 0fps ambient-zero sleep
+    ambientVal = 0;
+    fakeNow += 100;
+    ctrl.wake(true);
+    assert.equal(inst.sleeping, true);
+    assert.equal(inst.sleepReason, 'ambient-zero');
+    ambientVal = 1;
+    fakeNow += 100;
+    ctrl.setAmbientIntensity(1);
+    assert.equal(inst.sleeping, true, 'restoring ambient while already idle > 1200ms in performance mode repaints and returns to 0fps settled sleep');
+    assert.equal(inst.sleepReason, 'settled');
+
+    ctrl.unmount();
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+    if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+    if (prevRaf === undefined) delete globalThis.requestAnimationFrame; else globalThis.requestAnimationFrame = prevRaf;
+    if (prevCaf === undefined) delete globalThis.cancelAnimationFrame; else globalThis.cancelAnimationFrame = prevCaf;
+    if (prevST === undefined) delete globalThis.setTimeout; else globalThis.setTimeout = prevST;
+    if (prevCT === undefined) delete globalThis.clearTimeout; else globalThis.clearTimeout = prevCT;
+    if (prevPerf === undefined) delete globalThis.performance; else globalThis.performance = prevPerf;
+  }
+});
+
+test('Phase 2 GLSL fix: HORIZON_FRAGMENT_SHADER eliminates negative-base pow() UB while preserving exact twin-shoulder Gaussian curve', () => {
+  const frag = rippleCore.HORIZON_FRAGMENT_SHADER;
+  assert.equal(/\bpow\s*\(/.test(frag), false, 'GLSL fragment shader must not call pow() on potentially negative bases');
+  assert.ok(frag.includes('highp float xD=(abs(uv.x-.5)-.33)/.14;'), 'Shader must compute signed xD before squaring');
+  assert.ok(frag.includes('exp(-xD*xD)'), 'Shader must square xD directly via xD*xD with zero GLSL UB');
+
+  // Verify 100% curve parity against original formula across center (0.17, 0.83) and shoulders
+  for (const x of [0.0, 0.05, 0.17, 0.33, 0.5, 0.67, 0.83, 0.95, 1.0]) {
+    const xD = (Math.abs(x - 0.5) - 0.33) / 0.14;
+    const expected = 1 + 0.16 * Math.exp(-Math.pow(xD, 2));
+    const actual = 1 + 0.16 * Math.exp(-(xD * xD));
+    assert.ok(Number.isFinite(actual), `x=${x} must be finite`);
+    assert.ok(Math.abs(actual - expected) <= 1e-12, `x=${x} curve mismatch: ${actual} vs ${expected}`);
+  }
 });

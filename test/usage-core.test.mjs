@@ -697,24 +697,24 @@ test('UX-4 & UX-9 Effort Slider off-mode trigger tint cleanup and 5-language tit
   ctl.destroy();
 });
 
-test('#209 Windows zero-WMI discoverProcesses fast-path & multi-instance cdpPort lineage disambiguation', async () => {
-  const { discoverProcesses } = await import('../vendor/pulse-dashboard/sidecars/panel/discovery.mjs');
+test('#209 Windows zero-PowerShell/zero-WMI discoverProcesses via native tasklist + netstat + loopback probe recovery', async () => {
+  const { discoverProcesses, discoverWindowsPorts, parseTasklistCsv } = await import('../vendor/pulse-dashboard/sidecars/panel/discovery.mjs');
 
-  // 1. Single instance with cdpPort=3014: must run ONLY 1 PowerShell fast scan + 1 netstat (zero full-tree second PS call!)
+  const csvRows = parseTasklistCsv('"language_server_windows_x64.exe","113040","Console","1","120,000 K"\r\n"notepad.exe","999","Console","1","10,000 K"\r\n');
+  assert.equal(csvRows.length, 2);
+  assert.equal(csvRows[0].ProcessId, 113040);
+  assert.equal(csvRows[0].Name, 'language_server_windows_x64.exe');
+
+  // 1. Single instance with cdpPort=3014: runs ONLY native tasklist.exe + netstat.exe (strictly 0 PowerShell / 0 WMI!)
   const singleCalls = [];
   const singleRes = await discoverProcesses({
     platform: 'win32',
     cdpPort: 3014,
     run: async (bin, args) => {
       singleCalls.push({ bin, args });
-      if (/powershell/i.test(bin)) {
+      if (/tasklist/i.test(bin)) {
         return {
-          stdout: JSON.stringify({
-            ProcessId: 113040,
-            ParentProcessId: 58892,
-            Name: 'language_server.exe',
-            CommandLine: 'language_server.exe --standalone --csrf_token tok123',
-          }),
+          stdout: '"language_server_windows_x64.exe","113040","Console","1","120,000 K"\r\n',
         };
       }
       if (/netstat/i.test(bin)) {
@@ -728,45 +728,27 @@ test('#209 Windows zero-WMI discoverProcesses fast-path & multi-instance cdpPort
   assert.equal(singleRes.length, 1);
   assert.equal(singleRes[0].ProcessId, 113040);
   assert.deepEqual(singleRes[0].Ports, [5506]);
-  assert.equal(singleCalls.filter((c) => /powershell/i.test(c.bin)).length, 1, 'Single candidate must skip full process tree scan');
-  assert.ok(singleCalls[0].args.join(' ').includes('AgFastProc'), 'Must use zero-WMI AgFastProc kernel fast-path');
+  assert.equal(singleCalls.some((c) => /powershell|pwsh/i.test(c.bin)), false, 'Must NEVER invoke PowerShell');
+  assert.ok(singleCalls.some((c) => /tasklist/i.test(c.bin)), 'Must use native tasklist.exe');
+  assert.ok(singleCalls.some((c) => /netstat/i.test(c.bin)), 'Must use native netstat.exe');
 
-  // 2. Multi-instance disambiguation: picks the language_server descended from the Antigravity PID owning cdpPort=3018
-  let psCount = 0;
-  const multiRes = await discoverProcesses({
-    platform: 'win32',
-    cdpPort: 3018,
-    run: async (bin) => {
-      if (/powershell/i.test(bin)) {
-        psCount += 1;
-        if (psCount === 1) {
-          return {
-            stdout: JSON.stringify([
-              { ProcessId: 2001, ParentProcessId: 1000, Name: 'language_server.exe', CommandLine: 'language_server.exe --standalone --csrf_token a' },
-              { ProcessId: 3001, ParentProcessId: 2000, Name: 'language_server.exe', CommandLine: 'language_server.exe --standalone --csrf_token b' },
-            ]),
-          };
-        }
-        return {
-          stdout: JSON.stringify([
-            { ProcessId: 1000, ParentProcessId: 4, Name: 'Antigravity.exe' },
-            { ProcessId: 2000, ParentProcessId: 4, Name: 'Antigravity.exe' },
-          ]),
-        };
-      }
-      return {
-        stdout: [
-          '  TCP    127.0.0.1:3014         0.0.0.0:0              LISTENING       1000',
-          '  TCP    127.0.0.1:3018         0.0.0.0:0              LISTENING       2000',
-          '  TCP    127.0.0.1:6101         0.0.0.0:0              LISTENING       2001',
-          '  TCP    127.0.0.1:6202         0.0.0.0:0              LISTENING       3001',
-        ].join('\r\n'),
-      };
+  // 2. TUN / State-0 fallback: discoverWindowsPorts recovers expected port via bounded loopback probe (0 PowerShell / 0 Get-NetTCPConnection)
+  const probedPorts = [];
+  const portCalls = [];
+  const recovered = await discoverWindowsPorts([2001], {
+    expectedPorts: new Map([[2001, [6123]]]),
+    run: async (bin, args) => {
+      portCalls.push({ bin, args });
+      return { stdout: '' };
+    },
+    probe: async (port) => {
+      probedPorts.push(port);
+      return port === 6123;
     },
   });
-  assert.equal(multiRes.length, 1);
-  assert.equal(multiRes[0].ProcessId, 3001);
-  assert.deepEqual(multiRes[0].Ports, [6202]);
+  assert.deepEqual(probedPorts, [6123]);
+  assert.deepEqual(recovered.get(2001), [6123]);
+  assert.equal(portCalls.some((c) => /powershell|pwsh/i.test(c.bin)), false, 'discoverWindowsPorts must NEVER invoke PowerShell');
 });
 
 test('#209 inline-fallback.js: telemetryModule="on" overrides external Pulse & "auto" rescues blocked/parked external bar immediately', async () => {
@@ -1160,9 +1142,9 @@ test('PR #19: isMainEntry handles Windows Junction / symlinked CLI entrypoints i
     });
     assert.deepEqual(JSON.parse(cliOut), [], 'CLI invoked via junction/symlink must enter CLI main branch and output JSON batches');
 
-    // Security redline preserved in daemon/main.mjs
-    const mainSrc = fs.readFileSync(mainFile, 'utf8');
-    assert.ok(mainSrc.includes('assertNotSymlinkSync'), 'assertNotSymlinkSync security boundary must remain intact in sidecars/daemon/main.mjs');
+    // Security redline preserved in src/utils/fs-atomic.cjs
+    const fsAtomicSrc = fs.readFileSync(path.resolve(daemonDir, '..', '..', 'src', 'utils', 'fs-atomic.cjs'), 'utf8');
+    assert.ok(fsAtomicSrc.includes('assertNotSymlinkSync'), 'assertNotSymlinkSync security boundary must remain intact in src/utils/fs-atomic.cjs');
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
@@ -1253,8 +1235,8 @@ test('PR #22: usage rollup disk cache uses ~/.gemini/config, enforces non-symlin
     if (process.platform !== 'win32') {
       assert.equal(st.mode & 0o777, 0o600, 'POSIX cache file mode must be 0o600');
     }
-    const mainSrc = fs.readFileSync(new URL('../sidecars/daemon/main.mjs', import.meta.url), 'utf8');
-    assert.match(mainSrc, /writeFileAtomicSync\(cacheFile,\s*serialized,\s*\{\s*mode:\s*0o600\s*\}\)/, 'Must write cache via writeFileAtomicSync with mode 0o600');
+    const cacheSrc = fs.readFileSync(new URL('../src/daemon/telemetry-cache.mjs', import.meta.url), 'utf8');
+    assert.match(cacheSrc, /writeFileAtomicSync\(cacheFile,\s*serialized,\s*\{\s*mode:\s*0o600\s*\}\)/, 'Must write cache via writeFileAtomicSync with mode 0o600');
 
     // 3. Cold restart: Daemon #2 serves list-summaries & fetch-batch with 0 trajectory RPCs
     const daemon2 = new PrismDaemon({ rootDir: repoRoot, usageCachePath: explicitPath, silent: true });
@@ -2217,7 +2199,7 @@ test('Redteam #192 [P0-1 & P2-4]: unverified SSH window bypasses local HTTP LS, 
     try {
       await assert.rejects(
         () => sshOnlyDaemon._lazyStore.client.rendererRpc('Probe', {}),
-        /等待 Antigravity 主窗口连接/,
+        /等待 Antigravity 主窗口连接|Waiting for Antigravity main window connection/,
         'MetricsStore local-pinned rendererRpc must reject when only SSH window is open'
       );
       assert.equal(explicitSshScrapes, 0, 'MetricsStore must make 0 RPCs to SSH window');
@@ -2941,10 +2923,14 @@ test('PR #33 hardening: home-studio-panel BigInt safety in >1200 cache trim, JSO
     });
     await assert.doesNotReject(() => ctlTrim.refreshUsageRollup(true));
     ctlTrim.flushUsageCacheNow();
-    const trimmed = JSON.parse(storeMem.get('test:bigint:trim') || '{}');
-    assert.equal(Object.keys(trimmed).length, 1200, 'Cache flush must trim >1200 entries (including BigInt lastModifiedSec) down to 1200');
+    const rawTrimmed = storeMem.get('test:bigint:trim') || '{}';
+    const trimmed = JSON.parse(rawTrimmed);
+    assert.equal(ctlTrim.getUsageRecordsCount(), 1200, 'Cache flush must trim >1200 entries (including BigInt lastModifiedSec) down to 1200');
+    assert.ok(rawTrimmed.length < 80 * 1024, `Tiered localStorage payload must stay < 80 KB (got ${rawTrimmed.length} chars)`);
     assert.equal(trimmed['old-0'], undefined, 'Oldest entry must be evicted');
     assert.equal(trimmed['big-sort-top'].lastModifiedSec, baseSec + 9999, 'BigInt lastModifiedSec entry must sort to top and serialize cleanly');
+    const aggTrim = usageCore.aggregateUsageRollup(Object.values(trimmed), 'all', 0.07, true);
+    assert.equal(aggTrim.tokens, 1200 * 150, 'Hot + cold folded records must preserve 100% of historical tokens');
     globalThis.window.__agPrismUsageBridge = savedBridge;
 
     // Now test online delta merge with BigInt gmCount + liveQuotaSnap BigInt steps + BigInt JSON replacer
@@ -4214,7 +4200,7 @@ test('Smoked Obsidian Wave 1: home-studio-panel renders pure createElementNS SVG
   }
 });
 
-test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 8-language toolbar toggle, SVG icon, focus preservation, and localStorage persistence', async () => {
+test('Home Studio labels retained session usage as history across all 9 locales with explanatory tooltip and preserves active-only filter', async () => {
   const fs = require('node:fs');
   const homeStudioPanel = require('../home-studio-panel.js');
   const i18nLocales = require('../i18n-locales.js');
@@ -4264,25 +4250,26 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
   assert.equal(actAgg.tokens, 1600, 'Active-only mode must exclude both archived main and its inherited subagent');
   assert.equal(actAgg.calls, 3);
 
-  const EXPECTED_8 = {
-    'zh-CN': { all: '含归档', active: '仅当前', kA: '当前', kH: '归档' },
-    'zh-TW': { all: '含歸檔', active: '僅當前', kA: '當前', kH: '歸檔' },
-    en: { all: 'All', active: 'Current', kA: 'Active', kH: 'Archived' },
-    ja: { all: '履歴含む', active: '現在のみ', kA: '現在', kH: 'アーカイブ' },
-    ko: { all: '보관 포함', active: '현재만', kA: '현재', kH: '보관' },
-    es: { all: 'Todo', active: 'Actuales', kA: 'Activas', kH: 'Archiv.' },
-    fr: { all: 'Tout', active: 'Actuelles', kA: 'Actives', kH: 'Archiv.' },
-    de: { all: 'Alle', active: 'Aktuell', kA: 'Aktiv', kH: 'Archiv.' },
+  const expectedLabels = {
+    'zh-CN': { all: '含历史', active: '仅当前', kA: '当前', kH: '历史', hint: '包含已删除及离线归档会话的历史用量，用于保持总统计连续' },
+    'zh-TW': { all: '含歷史', active: '僅當前', kA: '當前', kH: '歷史', hint: '包含已刪除及離線封存工作階段的歷史用量，用於維持總統計連續' },
+    en: { all: 'All', active: 'Current', kA: 'Active', kH: 'History', hint: 'Includes usage from deleted and archived sessions to keep totals continuous' },
+    ja: { all: '履歴含む', active: '現在のみ', kA: '現在', kH: '履歴', hint: '削除済み・アーカイブ済みセッションの履歴使用量を含め、累計を連続して集計します' },
+    ko: { all: '이력 포함', active: '현재만', kA: '현재', kH: '이력', hint: '삭제되거나 보관된 세션의 이력 사용량을 포함해 누적 통계를 연속으로 유지합니다' },
+    es: { all: 'Todo', active: 'Actuales', kA: 'Activas', kH: 'Hist.', hint: 'Incluye el uso de sesiones eliminadas y archivadas para mantener el total continuo' },
+    fr: { all: 'Tout', active: 'Actuelles', kA: 'Actives', kH: 'Hist.', hint: 'Inclut l’utilisation des sessions supprimées et archivées pour garder un total continu' },
+    de: { all: 'Alle', active: 'Aktuell', kA: 'Aktiv', kH: 'Verlauf', hint: 'Umfasst die Nutzung gelöschter und archivierter Sitzungen für eine fortlaufende Gesamtstatistik' },
+    tr: { all: 'Tümü', active: 'Geçerli', kA: 'Etkin', kH: 'Geçmiş', hint: 'Toplamların sürekliliğini korumak için silinen ve arşivlenen oturumların kullanımını içerir' },
   };
-  const NON_CJK = new Set(['en', 'es', 'fr', 'de']);
+  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
   const HAN_RE = /[\u4E00-\u9FFF]/;
 
   const prevWin = globalThis.window;
   const prevDoc = globalThis.document;
   const prevLs = globalThis.localStorage;
   try {
-    // 2) Panel stamping/clearing of archived flag, SVG toggle, focus restoration, persistence, and 8-language verification
-    for (const [lang, exp] of Object.entries(EXPECTED_8)) {
+    // 2) Panel stamping/clearing of archived flag, SVG toggle, focus restoration, persistence, and 9-language verification
+    for (const [lang, exp] of Object.entries(expectedLabels)) {
       const storeMem = new Map();
       const key = `test:scope-toggle:rollup:${lang}`;
       storeMem.set(key, JSON.stringify({
@@ -4319,8 +4306,8 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
         isDestroyed: () => false,
         getHomeLayout: () => 'studio',
         getLang: () => lang,
-        // Verify STUDIO_FB fallback directly for zh-CN/en/de and i18nLocales uiText for all others
-        uiText: (l) => (lang === 'en' ? {} : i18nLocales.getUiStrings(l)),
+        // Exercise built-in STUDIO_FB fallback directly for zh-CN/en/tr and i18nLocales uiText for all others
+        uiText: (l) => (lang === 'zh-CN' || lang === 'en' || lang === 'tr' ? {} : i18nLocales.getUiStrings(l)),
         getDisplayName: () => 'Dev',
         ensureHooks: () => ({ store: { getState: () => ({ trajectorySummaries: { summaries: { [liveMain.cascadeId]: { stepCount: 10, lastModifiedTime: { seconds: nowSec } } } } }) }, svc: {} }),
         canMountRealCanvas: () => false,
@@ -4338,6 +4325,7 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
       assert.ok(tg1, `Scope toggle must render inside .ag-cs-home-head-right (${lang})`);
       assert.equal(tg1.getAttribute('aria-pressed'), 'false');
       assert.equal(tg1.textContent, exp.all, `Cumulative toggle label mismatch for ${lang}`);
+      assert.equal(tg1.title, `${exp.all} / ${exp.active} · ${exp.hint}`, `Toggle tooltip must include localized history explanation (${lang})`);
       assert.equal(uiFromLocales.homeScopeAll, exp.all, `i18n homeScopeAll mismatch for ${lang}`);
       assert.equal(uiFromLocales.homeScopeActive, exp.active, `i18n homeScopeActive mismatch for ${lang}`);
       assert.equal(uiFromLocales.homeScopeActiveCount, exp.kA, `i18n homeScopeActiveCount mismatch for ${lang}`);
@@ -4349,13 +4337,19 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
       assert.equal(svgEl?.getAttribute('focusable'), 'false');
       assert.equal(pathEl?.getAttribute('d'), 'M7 10h14l-4-4m0 8H3l4 4');
 
+      const val1 = dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-value');
       const sub1 = dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-sub');
+      assert.equal(val1?.textContent, '2');
       assert.equal(sub1?.tagName, 'SPAN', 'Sessions KPI subtitle must be a static <span>');
       assert.equal(sub1?.textContent, `${exp.kA} 1 · ${exp.kH} 1`, `Sessions breakdown subtitle mismatch for ${lang}`);
+      assert.ok(sub1.title.includes(sub1.textContent) && sub1.title.includes(exp.hint), `Sessions subtitle tooltip must include history label and explanation (${lang})`);
+      assert.equal(val1.title, sub1.title, `Sessions KPI value tooltip must match subtitle tooltip (${lang})`);
       if (NON_CJK.has(lang)) {
         assert.equal(HAN_RE.test(tg1.textContent), false, `Toggle text must have zero Han chars in ${lang}`);
+        assert.equal(HAN_RE.test(tg1.title), false, `Toggle title must have zero Han chars in ${lang}`);
         assert.equal(HAN_RE.test(tg1.getAttribute('aria-label') || ''), false, `Toggle aria-label must have zero Han chars in ${lang}`);
         assert.equal(HAN_RE.test(sub1.textContent), false, `Sessions subtitle must have zero Han chars in ${lang}`);
+        assert.equal(HAN_RE.test(sub1.title), false, `Sessions title must have zero Han chars in ${lang}`);
       }
 
       tg1.focus();
@@ -4363,6 +4357,7 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
       const tg2 = dom.doc.querySelector('.ag-cs-home-head-right [data-ag-scope-toggle]');
       assert.equal(tg2?.getAttribute('aria-pressed'), 'true');
       assert.equal(tg2?.textContent, exp.active, `Active-only toggle label mismatch for ${lang}`);
+      assert.equal(dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-value')?.textContent, '1');
       assert.equal(storeMem.get('ag-prism:homeSessionScope.v1'), 'active');
       assert.equal(dom.doc.activeElement, tg2, `Focus must be restored across re-render (${lang})`);
       if (NON_CJK.has(lang)) assert.equal(HAN_RE.test(tg2.textContent), false, `Active toggle text must have zero Han chars in ${lang}`);
@@ -4610,3 +4605,52 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
   }
 });
 
+test('Entry metrics isolate SSH, remote and unverified documents from the desktop store', async () => {
+  const { TelemetrySubsystem } = await import('../src/daemon/telemetry-subsystem.mjs');
+  const tel = new TelemetrySubsystem({});
+  const entries = ['ssh:host', 'remote:wsl-debian', ''].map(detectedScopeKey => ({
+    detectedScopeKey, sidebarDocument: 1, session: { closed: false },
+  }));
+  let dispatches = 0;
+  tel.invokeRendererLsRpc = async (method, body, route) => {
+    assert.equal(route.strictEntry, true);
+    assert.ok(entries.includes(route.preferredEntry));
+    dispatches++;
+    if (method === 'GetUserStatus') return { userStatus: { email: 'same@example.test' } };
+    assert.equal(method, 'RetrieveUserQuotaSummary');
+    return { response: { groups: [{ displayName: route.scopeKey, buckets: [] }] } };
+  };
+  const contexts = new Set();
+  for (const entry of entries) {
+    const [a, b] = await Promise.all([tel.ensureMetricsCollector(entry), tel.ensureMetricsCollector(entry)]);
+    const [first, second] = await Promise.all([a({ selectLatest: false, includeUsage: true }), b({ selectLatest: false })]);
+    assert.equal(first.transport, 'renderer-proxy');
+    assert.equal(first.groups[0].name, entry.detectedScopeKey || 'local');
+    assert.equal(first.quotaContext, second.quotaContext);
+    assert.equal(first.usage, null);
+    contexts.add(first.quotaContext);
+  }
+  assert.equal(contexts.size, 3);
+  assert.equal(tel._lazyStore, null);
+  assert.equal(dispatches, 6);
+  const old = await tel._entryStores.get(entries[0]).storePromise;
+  assert.equal(old.background, null);
+  assert.equal(old.transcripts, null);
+  const other = await tel._entryStores.get(entries[1]).storePromise;
+  const record = old.history.save('account-a', 'conversation', { rounds: 3 }, { isCurrent: () => true });
+  assert.equal(old.history.load('account-a', 'conversation'), record);
+  assert.equal(other.history.load('account-a', 'conversation'), undefined);
+  assert.equal(old.history.load('account-b', 'conversation'), undefined);
+  entries[0].sidebarDocument++;
+  await tel.ensureMetricsCollector(entries[0]);
+  assert.equal(old.disposed, true);
+  assert.equal(old.history.load('account-a', 'conversation'), undefined);
+  const stores = await Promise.all([...tel._entryStores.values()].map(slot => slot.storePromise));
+  assert.equal(tel.releaseIdle(true), true);
+  await Promise.resolve();
+  assert.ok(stores.every(s => s.disposed));
+  await tel.ensureMetricsCollector(entries[1]);
+  const last = await tel._entryStores.get(entries[1]).storePromise;
+  await tel.disposeAll();
+  assert.equal(last.disposed, true);
+});

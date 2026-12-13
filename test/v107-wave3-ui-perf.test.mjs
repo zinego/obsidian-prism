@@ -106,6 +106,13 @@ function makeDomNode(tag, attrs = {}, rect = { left: 0, top: 0, width: 200, heig
         _text = '';
       }
     },
+    replaceChildren(...nodes) {
+      this._innerHtmlSets += 1;
+      this.children = [];
+      this.childNodes = [];
+      _text = '';
+      for (const n of nodes) if (n) this.appendChild(n);
+    },
     get firstChild() { return this.childNodes[0] || null; },
     get firstElementChild() { return this.children[0] || null; },
     get lastElementChild() { return this.children[this.children.length - 1] || null; },
@@ -1135,7 +1142,6 @@ test('Wave 3 home-studio-panel P2-3: quota telemetry refreshes perform 0 panel r
   const usageCore = {
     HOME_RANGES: [{ id: 'all', labelEn: 'All' }],
     HOME_MODEL_ROWS: 5,
-    createHomeModelColours: () => () => ({ 'gemini-4': 0 }),
     aggregateUsageRollup: () => ({
       workspaces: [],
       sessions: 3,
@@ -1176,38 +1182,43 @@ test('Wave 3 home-studio-panel P2-3: quota telemetry refreshes perform 0 panel r
   ctl.renderHomePanel();
   const seat = home.querySelector('.ag-cs-home-panel-seat');
   const panel = home.querySelector('.ag-cs-home-panel');
-  assert.ok(seat && panel);
+  const panelBody = panel?.querySelector('.ag-cs-home-panel-body');
+  assert.ok(seat && panel && panelBody);
   assert.equal(seat.getAttribute('data-ag-owned'), '1', 'P1-2b: panelSeat must carry data-ag-owned="1"');
+  assert.equal(panel._innerHtmlSets, 0, 'Outer .ag-cs-home-panel shell must never be cleared on render');
 
-  // 1) Overview tab: quota refreshes must perform 0 panel re-renders (panel._innerHtmlSets unchanged)
-  const setsOnOverview = panel._innerHtmlSets;
-  const firstChildOverview = panel.firstElementChild;
+  // 1) Overview tab: quota refreshes must perform 0 panelBody re-renders (panelBody._innerHtmlSets unchanged)
+  const setsOnOverview = panelBody._innerHtmlSets;
+  const firstChildOverview = panelBody.firstElementChild;
   await ctl.refreshLiveTelemetrySnapshot(true);
   await ctl.refreshLiveTelemetrySnapshot(true);
   ctl.renderHomePanel();
-  assert.equal(panel._innerHtmlSets, setsOnOverview, 'P2-3: quota refresh on overview tab must trigger 0 panel innerHTML rebuilds');
-  assert.equal(panel.firstElementChild, firstChildOverview, 'Overview DOM nodes must remain intact');
+  assert.equal(panelBody._innerHtmlSets, setsOnOverview, 'P2-3: quota refresh on overview tab must trigger 0 panel innerHTML rebuilds');
+  assert.equal(panelBody.firstElementChild, firstChildOverview, 'Overview DOM nodes must remain intact');
+  assert.equal(panel._innerHtmlSets, 0, 'Outer .ag-cs-home-panel shell must remain untouched');
 
-  // 2) Models tab: quota refreshes must ALSO perform 0 panel re-renders
-  const modelsTabBtn = panel.querySelector('button[data-tab="models"]');
+  // 2) Models tab: quota refreshes must ALSO perform 0 panelBody re-renders
+  const modelsTabBtn = panelBody.querySelector('button[data-tab="models"]');
   modelsTabBtn.click();
-  const setsOnModels = panel._innerHtmlSets;
+  const setsOnModels = panelBody._innerHtmlSets;
   await ctl.refreshLiveTelemetrySnapshot(true);
   ctl.renderHomePanel();
-  assert.equal(panel._innerHtmlSets, setsOnModels, 'P2-3: quota refresh on models tab must trigger 0 panel innerHTML rebuilds');
+  assert.equal(panelBody._innerHtmlSets, setsOnModels, 'P2-3: quota refresh on models tab must trigger 0 panel innerHTML rebuilds');
 
   // 3) Quotas tab: quota refresh DOES trigger re-render with updated quota cards
-  const quotasTabBtn = panel.querySelector('button[data-tab="quotas"]');
+  const quotasTabBtn = panelBody.querySelector('button[data-tab="quotas"]');
   quotasTabBtn.click();
-  const setsBeforeQuotaRefresh = panel._innerHtmlSets;
+  const setsBeforeQuotaRefresh = panelBody._innerHtmlSets;
   await ctl.refreshLiveTelemetrySnapshot(true);
-  assert.ok(panel._innerHtmlSets > setsBeforeQuotaRefresh, 'P2-3: quotas tab must re-render when quota snapshot updates');
-  assert.ok(panel.querySelector('.ag-cs-quota-card'), 'Quotas tab must render quota cards');
+  assert.ok(panelBody._innerHtmlSets > setsBeforeQuotaRefresh, 'P2-3: quotas tab must re-render when quota snapshot updates');
+  assert.equal(panel._innerHtmlSets, 0, 'Outer .ag-cs-home-panel shell must never be cleared across tab/quota refreshes');
+  assert.ok(panelBody.querySelector('.ag-cs-quota-card'), 'Quotas tab must render quota cards');
 });
 
 // ── 6. model-glyph-crystal: P2-4 stepCrystalLoop 先读后写 + 缓存 knob/宽度 ─
 test('Wave 3 model-glyph-crystal P2-4: stepCrystalLoop reads fillRatio before writing --knob-px/--knob-py and caches knob ref & track width', () => {
   const src = fs.readFileSync(path.join(ROOT, 'model-glyph-crystal.js'), 'utf8');
+  const ocpSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'orch-crystal-panel.js'), 'utf8');
   const html = makeDomNode('html', { 'data-ag-cs-ambient': '1' });
   const body = makeDomNode('body');
   html.appendChild(body);
@@ -1278,6 +1289,7 @@ test('Wave 3 model-glyph-crystal P2-4: stepCrystalLoop reads fillRatio before wr
   };
   sb.window = sb;
   sb.globalThis = sb;
+  vm.runInNewContext(ocpSrc, sb);
   vm.runInNewContext(src, sb);
 
   let stepFillRatios = [];
@@ -1409,6 +1421,7 @@ test('Wave 3 pulse inline-fallback P2-5: seatObs merges duplicate isConv() and f
   };
   sb.window = sb;
   sb.globalThis = sb;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'pulse-dashboard', 'capsule-skin.js'), 'utf8'), sb);
   vm.runInNewContext(src, sb);
 
   // 1) Start in auto mode on conversation page (fbEl mounted + data-ag-owned="1")

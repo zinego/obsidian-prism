@@ -383,10 +383,10 @@ test('swarm-board-i18n 2: Ch1 zero byte delta, zh-CN.json intact, dictionary & r
     'RUNTIME_PARTS must not contain swarm-i18n files'
   );
 
-  // Layer A zh-CN.json (v3.3.63: exact=4763, patterns=405)
+  // Layer A zh-CN.json (exact=4830, patterns=469)
   const hostDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', 'zh-CN.json'), 'utf8'));
-  assert.equal(Object.keys(hostDict.exact).length, 4763);
-  assert.equal(hostDict.patterns.length, 405);
+  assert.equal(Object.keys(hostDict.exact).length, 4830);
+  assert.equal(hostDict.patterns.length, 469);
 
   // UTF-8 no BOM, pure LF, no new Map() in swarm-i18n-runtime.js
   for (const rel of ['vendor/host-i18n/swarm-zh-CN.json', 'vendor/host-i18n/swarm-i18n-runtime.js']) {
@@ -416,7 +416,11 @@ test('swarm-board-i18n 2: Ch1 zero byte delta, zh-CN.json intact, dictionary & r
 
   // Gate matrix for shouldEnableSwarmI18n
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'off', language: 'zh-CN' }), false);
-  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'en' }), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'en' }), false);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'ja' }), false);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'zh-TW' }), false);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'zh-CN' }), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'tr' }), true);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'zh-CN' }), true);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'en' }), false);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'auto' }, 'en-US'), false);
@@ -954,6 +958,8 @@ test('swarm-board-i18n 4: CdpSession flattened child session multiplexing and Da
       },
     });
     await new Promise((r) => setTimeout(r, 30));
+    assert.equal(daemon.swarmSessions.size, 1, 'New Swarm OOPIF target must be debounced for 250ms before attaching');
+    await new Promise((r) => setTimeout(r, 270));
     assert.equal(daemon.swarmSessions.size, 2);
     const sid2 = daemon.swarmSessions.get('swarm-tid-2').sessionId;
     mockBrowserSession.emit('Target.targetDestroyed', { targetId: 'swarm-tid-2' });
@@ -1142,4 +1148,338 @@ test('Battle 5: detectExternalSwarmI18n yields to Antigravity-Hans, 3169657175, 
   const envLangEn = mkReadyEnv();
   envLangEn.doc.documentElement.setAttribute('lang', 'en');
   assert.equal(swarmRuntime.detectExternalSwarmI18n(envLangEn.win, envLangEn.doc), null);
+});
+
+test('Turkish (tr) Swarm localization: locale gating, single-dictionary isolation, VM translation & restore', () => {
+  const trSwarmDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor/host-i18n/swarm-tr.json'), 'utf8'));
+  assert.ok(trSwarmDict.exact && trSwarmDict.exact.Board, 'swarm-tr.json must contain Board translation');
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'tr' }), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'auto' }, 'tr-TR'), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'off', language: 'tr' }), false);
+  assert.equal(path.basename(cdp.getSwarmI18nDictionaryPath({ language: 'tr' })), 'swarm-tr.json');
+  assert.equal(path.basename(cdp.getSwarmI18nDictionaryPath({ language: 'zh-CN' })), 'swarm-zh-CN.json');
+  assert.equal(path.basename(cdp.getSwarmI18nDictionaryPath({ language: 'auto' }, 'tr-TR')), 'swarm-tr.json');
+
+  const trExpr = cdp.buildSwarmI18nExpression({ hostLocalization: 'auto', language: 'tr' }, { noDiskCache: true });
+  assert.ok(Buffer.byteLength(trExpr, 'utf8') > 5000 && Buffer.byteLength(trExpr, 'utf8') <= 49152);
+  // Single-dictionary isolation: tr bundle must not embed zh-CN dictionary entries
+  assert.equal(trExpr.includes('留言板'), false, 'Turkish Swarm payload must not bundle zh-CN dictionary');
+
+  const vmEnv = createSwarmTestDom();
+  const vmTabs = vmEnv.makeEl('nav', { attrs: { 'data-testid': 'swarm-tabs' } });
+  const vmBtn = vmEnv.makeEl('button', { id: 'tabbtn-feed', text: 'Board' });
+  vmTabs.append(vmBtn);
+  vmEnv.doc.body.append(vmTabs);
+  const ctx = vm.createContext({
+    window: vmEnv.win,
+    document: vmEnv.doc,
+    globalThis: vmEnv.win,
+    MutationObserver: vmEnv.win.MutationObserver,
+    requestAnimationFrame: vmEnv.win.requestAnimationFrame,
+    cancelAnimationFrame: vmEnv.win.cancelAnimationFrame,
+  });
+  vmEnv.win.window = vmEnv.win;
+  vmEnv.win.globalThis = vmEnv.win;
+  const res = vm.runInContext(trExpr, ctx);
+  assert.equal(res.ok, true);
+  assert.equal(res.status, 'active');
+  assert.equal(vmBtn.textContent, trSwarmDict.exact.Board);
+  vm.runInContext(cdp.SWARM_I18N_REMOVE_EXPRESSION, ctx);
+  assert.equal(vmBtn.textContent, 'Board');
+});
+
+test('swarm-board-i18n dirtyNodes incremental queue (PR #120): scans targeted mutations without full-DOM walk, respects skipped ancestors, and falls back at >=128 nodes', () => {
+  const env = createSwarmTestDom();
+  const { win, doc, makeEl, observers } = env;
+
+  const tabs = makeEl('nav', { attrs: { 'data-testid': 'swarm-tabs' } });
+  const tabOverview = makeEl('button', { id: 'tabbtn-overview', text: 'Overview' });
+  const untouchedLate = makeEl('button', { id: 'untouched-late', text: 'Board' });
+  const codeBox = makeEl('code');
+  const dynBox = makeEl('div', { id: 'dyn-box' });
+  tabs.append(tabOverview);
+  doc.body.append(tabs, untouchedLate, codeBox, dynBox);
+
+  const inst = swarmRuntime.mountSwarmI18n({ root: win, doc, dict: swarmDict });
+  assert.equal(inst.status, 'active');
+  assert.equal(tabOverview.textContent, '概览');
+  assert.equal(untouchedLate.textContent, '消息板');
+
+  // Quietly reset untouchedLate without firing MO so any unexpected full-DOM scan would re-translate it
+  untouchedLate.childNodes[0]._val = 'Board';
+
+  // 1) Targeted childList & attribute mutations only walk dirtyNodes (untouchedLate stays 'Board')
+  const addedBtn = makeEl('button', { text: 'Members', attrs: { title: 'Export graph replay as an animated GIF' } });
+  dynBox.append(addedBtn);
+  const codeChild = makeEl('span', { text: 'Board', attrs: { title: 'Export graph replay as an animated GIF' } });
+  codeBox.append(codeChild);
+  observers[0].cb([
+    { type: 'childList', target: dynBox, addedNodes: [addedBtn] },
+    { type: 'childList', target: codeBox, addedNodes: [codeChild] },
+  ]);
+  win.flushRaf();
+
+  assert.equal(addedBtn.textContent, '成员', 'Incremental dirty node must translate');
+  assert.equal(addedBtn.getAttribute('title'), '将图谱回放导出为动态 GIF');
+  assert.equal(untouchedLate.textContent, 'Board', 'Incremental batch must not redundantly full-scan unrelated subtrees');
+  assert.equal(codeChild.textContent, 'Board', 'Node added inside skipped <code> ancestor must stay untouched');
+  assert.equal(codeChild.getAttribute('title'), 'Export graph replay as an animated GIF', 'Attrs inside skipped <code> ancestor must stay untouched');
+
+  // 2) Targeted characterData mutation translates cleanly
+  addedBtn.childNodes[0]._val = 'Graph';
+  observers[0].cb([{ type: 'characterData', target: addedBtn.childNodes[0] }]);
+  win.flushRaf();
+  assert.equal(addedBtn.textContent, '关系图');
+  assert.equal(untouchedLate.textContent, 'Board');
+
+  // 3) >= 128 dirty nodes escalates to full scan so untouchedLate gets caught up
+  const burst = [];
+  for (let i = 0; i < 130; i++) {
+    const sp = makeEl('span', { text: 'Live' });
+    dynBox.append(sp);
+    burst.push(sp);
+  }
+  observers[0].cb([{ type: 'childList', target: dynBox, addedNodes: burst }]);
+  win.flushRaf();
+  assert.equal(untouchedLate.textContent, '消息板', '>=128 dirty nodes must escalate to full scan');
+  assert.equal(burst[129].textContent, '实时');
+
+  inst.destroy();
+  assert.equal(addedBtn.textContent, 'Graph');
+  assert.equal(tabOverview.textContent, 'Overview');
+});
+
+test('Wave P3-D: Swarm OOPIF skips 34KB re-injection when presence probe confirms mounted or target URL+codeHash unchanged, and heals on true reload', async () => {
+  const { SwarmSessionManager } = await import('../src/daemon/swarm-session-manager.mjs');
+  const { handleBrowserTargetEvent } = await import('../src/daemon/browser-discovery.mjs');
+
+  const evals = [];
+  let mounted = false;
+  let currentHash = 'hash-v1';
+  let seq = 1;
+  const sessionEventMap = new Map();
+  const fakeBrowser = {
+    closed: false,
+    async send(method, params = {}, _timeout = 5000, sessionId = null) {
+      if (method === 'Target.attachToTarget') return { sessionId: `sid-${seq++}` };
+      if (method === 'Page.enable') return {};
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: `scr-${seq++}` };
+      if (method === 'Page.removeScriptToEvaluateOnNewDocument') return {};
+      if (method === 'Runtime.evaluate') {
+        const expr = String(params.expression || '');
+        const isProbe = expr.length < 1000 && expr.includes('__agPrismSwarmI18n');
+        evals.push({ sessionId, isProbe, len: expr.length, contextId: params.contextId || null });
+        if (isProbe) return { result: { value: { mounted, lang: 'zh-CN', hash: currentHash } } };
+        mounted = true;
+        return { result: { value: { ok: true, status: 'active' } } };
+      }
+      return {};
+    },
+    onSessionEvent(sid, method, cb) {
+      if (!sessionEventMap.has(sid)) sessionEventMap.set(sid, new Map());
+      const m = sessionEventMap.get(sid);
+      if (!m.has(method)) m.set(method, []);
+      m.get(method).push(cb);
+    },
+    offSession(sid) {
+      sessionEventMap.delete(sid);
+    },
+  };
+
+  let codeHash = 'hash-v1';
+  const makeBigExpr = (h) => `(() => { const targetHash = "${h}"; ${'/* pad */'.repeat(4000)} return { ok: true, status: 'active' }; })()`;
+  const mgr = new SwarmSessionManager({
+    getBrowserSession: () => fakeBrowser,
+    isRunning: () => true,
+    getCdp: () => ({
+      isSwarmSidecarUrl: cdp.isSwarmSidecarUrl,
+      shouldEnableSwarmI18n: () => true,
+      buildSwarmI18nExpression: () => makeBigExpr(codeHash),
+      readConfig: () => ({ hostLocalization: 'on', language: 'zh-CN' }),
+      redactSensitiveUrl: (u) => u,
+    }),
+    log() {},
+  });
+
+  const target = { targetId: 'sw-1', type: 'iframe', url: 'plugin://swarm--swarm_board-4808/?token=t1&conversationId=c1' };
+  const bigCount = () => evals.filter((e) => !e.isProbe && e.len > 10000).length;
+
+  // 1) Initial attach injects 35KB script once
+  await mgr.attachSwarmTarget(target);
+  assert.equal(bigCount(), 1, 'Initial attach must inject full Swarm script once');
+
+  // 2) Repeat attachSwarmTarget with same URL & hash skips 35KB re-injection
+  await mgr.attachSwarmTarget(target);
+  assert.equal(bigCount(), 1, 'Same targetId+frameUrl+codeHash attach must skip 35KB re-injection');
+
+  // 3) Spurious Page.loadEventFired / domContentLoadedEventFired while mounted=true skips 35KB re-injection
+  const sid = mgr.swarmSessions.get('sw-1').sessionId;
+  for (const cb of sessionEventMap.get(sid)?.get('Page.loadEventFired') || []) await cb();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(bigCount(), 1, 'Reload event while presence probe reports mounted=true must skip 35KB re-injection');
+
+  // 4) syncSwarmSessionsForConfig with unchanged codeHash skips 35KB re-injection
+  await mgr.syncSwarmSessionsForConfig();
+  assert.equal(bigCount(), 1, 'Config sync with unchanged codeHash must skip 35KB re-injection');
+
+  // 5) Sub-frame injection injects once on fresh sub-frame and skips repeat 35KB payload when contextId+codeHash unchanged
+  const subEntry = {
+    mainFrameId: 'main-f0',
+    swarmSubFrames: new Map([['sub-f1', { contextId: 99, mounted: false, codeHash: '' }]]),
+    session: {
+      closed: false,
+      async send(method, params = {}) {
+        if (method === 'Runtime.evaluate') {
+          const expr = String(params.expression || '');
+          const isProbe = expr.length < 1000 && expr.includes('__agPrismSwarmI18n');
+          evals.push({ sessionId: 'sub', isProbe, len: expr.length, contextId: params.contextId || null });
+          return { result: { value: { ok: true } } };
+        }
+        return {};
+      },
+    },
+  };
+  await mgr.injectSwarmIntoSubFrame(subEntry, 'sub-f1', 99);
+  assert.equal(bigCount(), 2, 'First sub-frame inject must inject 35KB payload once');
+  await mgr.injectSwarmIntoSubFrame(subEntry, 'sub-f1', 99);
+  assert.equal(bigCount(), 2, 'Repeat sub-frame inject with same contextId+codeHash must skip 35KB payload');
+
+  // 6) True document reload (mounted=false) immediately heals via Page.loadEventFired
+  mounted = false;
+  for (const cb of sessionEventMap.get(sid)?.get('Page.loadEventFired') || []) await cb();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(bigCount(), 3, 'True reload (mounted=false) must re-inject Swarm script to heal');
+
+  // 7) browser-discovery deduplicates repeat unchanged Swarm Target.targetInfoChanged events
+  let discoveredCalls = 0;
+  let hasSession = false;
+  const reg = {
+    sessions: new Map(),
+    _swarmTargetUrls: new Map(),
+    _deps: {
+      isSwarmTargetInfo: (info) => cdp.isSwarmSidecarUrl(info?.url),
+      hasSwarmSession: () => hasSession,
+      onSwarmTargetEvent: async () => { discoveredCalls += 1; hasSession = true; },
+    },
+  };
+  handleBrowserTargetEvent(reg, { targetInfo: target });
+  const dupRes = handleBrowserTargetEvent(reg, { targetInfo: { ...target, title: 'Noisy title update' } });
+  assert.equal(dupRes.skipped, true, 'Duplicate Swarm targetInfoChanged with identical URL must short-circuit');
+  assert.equal(discoveredCalls, 1, 'Unchanged Swarm iframe URL must not re-trigger onSwarmTargetEvent on title churn');
+  const convChurnRes = handleBrowserTargetEvent(reg, { targetInfo: { ...target, url: 'plugin://swarm--swarm_board-4808/?token=t1&conversationId=c2' } });
+  assert.equal(convChurnRes.skipped, true, 'conversationId-only query churn on same Swarm target must short-circuit');
+  assert.equal(discoveredCalls, 1, 'conversationId-only URL change must not re-trigger onSwarmTargetEvent');
+  handleBrowserTargetEvent(reg, { targetInfo: { ...target, url: 'plugin://swarm--swarm_board-4808/?token=t2&conversationId=c2' } });
+  assert.equal(discoveredCalls, 2, 'Real Swarm iframe token/path change must still trigger onSwarmTargetEvent');
+});
+
+test('Security regression (CodeQL #44): SwarmSessionManager._buildPresenceProbeExpr escapes script/line-separator chars via serializeJsonForEval', async () => {
+  const { SwarmSessionManager } = await import('../src/daemon/swarm-session-manager.mjs');
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'daemon', 'swarm-session-manager.mjs'), 'utf8');
+
+  assert.equal(/serializeJsonForEval/.test(src), true, 'swarm-session-manager.mjs must sanitize eval literals via serializeJsonForEval');
+  assert.equal(/JSON\.stringify\(/.test(src), false, 'swarm-session-manager.mjs must not interpolate raw JSON.stringify into eval expressions');
+
+  const mgr = new SwarmSessionManager();
+  const hostile = '</script><img/src=x onerror=1>\u2028\u2029"\\;window.__pwn=1;//';
+  const expr = mgr._buildPresenceProbeExpr(hostile);
+
+  assert.equal(expr.includes('</script>'), false, 'Probe expression must escape </script>');
+  assert.equal(expr.includes('<'), false, 'Probe expression must escape < characters');
+  assert.equal(expr.includes('\u2028'), false, 'Probe expression must escape U+2028 line separator');
+  assert.equal(expr.includes('\u2029'), false, 'Probe expression must escape U+2029 paragraph separator');
+  assert.ok(expr.includes('\\u003c\\u002fscript\\u003e'), 'Probe expression must unicode-escape </script>');
+  assert.ok(expr.includes('\\u2028\\u2029'), 'Probe expression must unicode-escape U+2028/U+2029');
+
+  const sandboxHit = {
+    window: {
+      __agPrismSwarmI18n: {
+        __prismCodeHash: hostile,
+        getStatus: () => ({ status: 'active' }),
+      },
+    },
+  };
+  const hitRes = vm.runInNewContext(expr, sandboxHit);
+  assert.equal(hitRes?.mounted, true, 'Escaped hostile hash literal must still evaluate and match exact hash');
+  assert.equal(sandboxHit.window.__pwn, undefined, 'Hostile hash must not break out of string literal');
+
+  const sandboxMiss = {
+    window: {
+      __agPrismSwarmI18n: {
+        __prismCodeHash: 'other-hash',
+        getStatus: () => ({ status: 'active' }),
+      },
+    },
+  };
+  assert.equal(vm.runInNewContext(expr, sandboxMiss)?.mounted, false);
+  assert.equal(vm.runInNewContext(mgr._buildPresenceProbeExpr(null), { window: {} })?.mounted, false);
+});
+
+test('#1801 P1-1: SwarmSessionManager debounces handleSwarmTargetEvent by 250ms and cancels transient OOPIF targets with 0 CDP attaches', async () => {
+  const { SwarmSessionManager } = await import('../src/daemon/swarm-session-manager.mjs');
+
+  // Verify default 250ms debounce contract
+  const defaultMgr = new SwarmSessionManager();
+  assert.equal(defaultMgr._attachDebounceMs, 250, 'SwarmSessionManager must default attachDebounceMs to 250ms');
+
+  const cdpCalls = [];
+  let seq = 1;
+  const managedTimers = new Set();
+  const fakeBrowser = {
+    closed: false,
+    async send(method, params = {}) {
+      cdpCalls.push({ method, params });
+      if (method === 'Target.attachToTarget') return { sessionId: `sid-${seq++}` };
+      if (method === 'Page.enable') return {};
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: `scr-${seq++}` };
+      if (method === 'Runtime.evaluate') return { result: { value: { ok: true, status: 'active' } } };
+      return {};
+    },
+    onSessionEvent() {},
+    offSession() {},
+  };
+
+  const mgr = new SwarmSessionManager({
+    attachDebounceMs: 45,
+    getBrowserSession: () => fakeBrowser,
+    isRunning: () => true,
+    getManagedTimers: () => managedTimers,
+    getCdp: () => ({
+      isSwarmSidecarUrl: cdp.isSwarmSidecarUrl,
+      shouldEnableSwarmI18n: () => true,
+      buildSwarmI18nExpression: () => '(() => ({ ok: true, status: "active" }))()',
+      readConfig: () => ({ hostLocalization: 'on', language: 'zh-CN' }),
+      redactSensitiveUrl: (u) => u,
+    }),
+    log() {},
+  });
+
+  // 1) Transient OOPIF destroyed before debounce expires -> strictly 0 CDP calls
+  const transientTarget = { targetId: 'sw-transient', type: 'iframe', url: 'plugin://swarm--swarm_board-4808/?conversationId=c-fast' };
+  const pTransient = mgr.handleSwarmTargetEvent(transientTarget);
+  assert.equal(cdpCalls.length, 0, 'Must NOT attach synchronously on targetCreated');
+  assert.equal(managedTimers.size, 1, 'Pending debounce timer must be tracked in managedTimers');
+  await new Promise((r) => setTimeout(r, 15));
+  mgr.cleanupSwarmSessionLocal('sw-transient');
+  const transientResult = await pTransient;
+  assert.equal(transientResult, false, 'Cancelled transient target event must resolve false');
+  assert.equal(managedTimers.size, 0, 'Cancelled debounce timer must be removed from managedTimers');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(cdpCalls.length, 0, 'Transient Swarm OOPIF destroyed within debounce window must issue 0 CDP attach calls');
+
+  // 2) Rapid URL churn on same targetId coalesces into a single attach after settle
+  const settledTarget1 = { targetId: 'sw-settled', type: 'iframe', url: 'plugin://swarm--swarm_board-4808/?conversationId=c-1' };
+  const settledTarget2 = { targetId: 'sw-settled', type: 'iframe', url: 'plugin://swarm--swarm_board-4808/?conversationId=c-2' };
+  const p1 = mgr.handleSwarmTargetEvent(settledTarget1);
+  await new Promise((r) => setTimeout(r, 15));
+  const p2 = mgr.handleSwarmTargetEvent(settledTarget2);
+  assert.equal(cdpCalls.length, 0, 'Coalesced target updates within debounce window must still have 0 CDP calls');
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1, true);
+  assert.equal(r2, true);
+  const attachCalls = cdpCalls.filter((c) => c.method === 'Target.attachToTarget');
+  assert.equal(attachCalls.length, 1, 'Settled Swarm OOPIF must attach exactly once after debounce');
+  assert.equal(mgr.swarmSessions.get('sw-settled')?.url, settledTarget2.url, 'Settled attach must use latest target URL');
+
+  mgr.cleanupAllSwarmSessionsLocal();
 });

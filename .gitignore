@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+i18n-work/
 .antigravity/
 installer.exe
 *.exe
@@ -27,6 +28,8 @@ Thumbs.db
 # IDE / C# build artifacts
 bin/
 obj/
+tools/wgc-scene-bridge/bin/
+tools/wgc-scene-bridge/obj/
 *.pdb
 .vs/
 *.user

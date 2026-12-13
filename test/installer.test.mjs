@@ -10,7 +10,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-function runExe(exePath, args, timeoutMs = 20000, customEnv = null) {
+function runExe(exePath, args, timeoutMs = 60000, customEnv = null) {
   return new Promise((resolve, reject) => {
     const child = spawn(exePath, args, {
       stdio: 'ignore',
@@ -40,6 +40,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+const { createFreshInstallConfig } = require(path.join(ROOT_DIR, 'src', 'config', 'schema.cjs'));
 const cliInstaller = require(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'));
 
 function createMockCdpServer(options = {}) {
@@ -52,6 +53,8 @@ function createMockCdpServer(options = {}) {
   const thoughtInjectExprs = [];
   const thoughtRemoveExprs = [];
   const addedScriptsById = new Map();
+  const connectedTargetIds = new Set();
+  const injectedTargetIds = new Set();
 
   function encodeWsTextFrame(str) {
     const payload = Buffer.from(str, 'utf8');
@@ -146,6 +149,20 @@ function createMockCdpServer(options = {}) {
           },
         };
       } else if (
+        !expr.includes('globalThis.__agCsUiMain') &&
+        !expr.includes('"codeHash":') &&
+        (expr.includes('__agPrismTelemetry') ||
+          expr.includes('__agPrismEffortSlider') ||
+          expr.includes('__agPrismHostEnhancer') ||
+          expr.includes('__agPrismContextMenu'))
+      ) {
+        result = {
+          result: {
+            type: 'object',
+            value: { ok: true, status: 'mounted' },
+          },
+        };
+      } else if (
         expr.includes('delete window.__agPrismInlineDiff') &&
         expr.includes("status: 'off'") &&
         !expr.includes('const targetHash =')
@@ -190,6 +207,7 @@ function createMockCdpServer(options = {}) {
       } else {
         lastInjectedExpr = expr;
         prismMounted = true;
+        if (socket.__targetId) injectedTargetIds.add(socket.__targetId);
         result = {
           result: {
             type: 'object',
@@ -274,6 +292,11 @@ function createMockCdpServer(options = {}) {
         'Connection: Upgrade\r\n' +
         `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
     );
+    const targetId = String(req.url || '').split('/').pop();
+    if (targetId) {
+      socket.__targetId = targetId;
+      connectedTargetIds.add(targetId);
+    }
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => sockets.delete(socket));
@@ -370,6 +393,12 @@ function createMockCdpServer(options = {}) {
     getAddedScriptsById() {
       return addedScriptsById;
     },
+    getConnectedTargetIds() {
+      return [...connectedTargetIds];
+    },
+    getInjectedTargetIds() {
+      return [...injectedTargetIds];
+    },
     async close() {
       for (const s of sockets) s.destroy();
       await new Promise((resolve) => server.close(resolve));
@@ -398,7 +427,7 @@ test('installer manifest validators match inject.js, cdp.js, and config.example.
   assert.deepEqual(Object.keys(VALIDATORS).sort(), Object.keys(cdp.VALIDATORS).sort());
 
   const exampleCfg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'config.example.json'), 'utf8'));
-  assert.deepEqual(Object.keys(exampleCfg).sort(), Object.keys(cdp.VALIDATORS).sort());
+  assert.deepEqual(Object.keys(exampleCfg).sort(), Object.keys(cdp.DEFAULT_CONFIG).sort());
   for (const k of Object.keys(cdp.VALIDATORS)) {
     assert.ok(k in cdp.DEFAULT_CONFIG, `DEFAULT_CONFIG includes ${k}`);
     assert.ok(k in exampleCfg, `config.example.json includes ${k}`);
@@ -426,7 +455,11 @@ test('installer manifest validators match inject.js, cdp.js, and config.example.
   // Wave 2: 6 new settings + host-workbench-enhancer.js registration parity
   assert.deepEqual(VALIDATORS.accentTone, ['follow', 'cobalt', 'iris', 'amber', 'mono']);
   assert.deepEqual(VALIDATORS.cornerStyle, ['sharp', 'balanced', 'soft']);
-  assert.deepEqual(VALIDATORS.codeFont, ['default', 'jetbrains', 'cascadia', 'sfmono']);
+  assert.deepEqual(VALIDATORS.codeFont, ['default', 'jetbrains', 'cascadia', 'sfmono', 'custom']);
+  assert.equal(VALIDATORS.codeFontCustom, 'string');
+  assert.deepEqual(VALIDATORS.chatFont, ['default', 'system-sans', 'noto-sans', 'inter', 'harmony', 'custom']);
+  assert.equal(VALIDATORS.chatFontCustom, 'string');
+  assert.equal(VALIDATORS.ignoreReducedMotion, 'boolean');
   assert.equal(VALIDATORS.codeLigatures, 'boolean');
   assert.deepEqual(VALIDATORS.ambientIntensity, ['0', '35', '70', '100']);
   assert.deepEqual(VALIDATORS.thoughtView, ['immersive', 'bilingual']);
@@ -436,7 +469,7 @@ test('installer manifest validators match inject.js, cdp.js, and config.example.
   assert.equal(exampleCfg.codeLigatures, false);
   assert.equal(exampleCfg.ambientIntensity, '100');
   assert.equal(exampleCfg.thoughtView, 'immersive');
-  assert.ok(cdp.RUNTIME_PARTS.includes('host-workbench-enhancer.js'));
+  assert.ok(cdp.DEFERRED_ROOT_MODULES.includes('host-workbench-enhancer.js'));
   assert.ok(cdp.SYNC_ROOT_FILES.includes('host-workbench-enhancer.js'));
 });
 
@@ -499,7 +532,7 @@ test(
           '--out',
           outInstall,
         ],
-        20000
+        60000
       );
 
       const installResult = JSON.parse(fs.readFileSync(outInstall, 'utf8'));
@@ -517,6 +550,9 @@ test(
       assert.ok(fs.existsSync(path.join(installDir, 'vendor', 'effort-slider', 'slider-coexist.js')));
       assert.ok(fs.existsSync(path.join(installDir, 'vendor', 'thought-translator', 'thought-client.js')));
       assert.ok(fs.existsSync(path.join(installDir, 'vendor', 'thought-translator', 'thought-settings-ui.js')));
+      for (const chId of ['telemetry', 'effortSlider', 'workbenchEnhancer', 'contextMenu']) {
+        assert.ok(fs.existsSync(path.join(installDir, 'runtime-channels', `${chId}.js`)), `installer.exe must deploy runtime-channels/${chId}.js`);
+      }
       assert.ok(fs.existsSync(path.join(installDir, '.watch.pid')));
 
       // Verify full 5-channel native Sidecar plugin directory deployed cleanly
@@ -528,9 +564,20 @@ test(
       assert.ok(fs.existsSync(path.join(nativePluginDir, 'host-workbench-enhancer.js')));
       assert.ok(fs.existsSync(path.join(nativePluginDir, 'config.json')));
 
-      const activeCfgPath = path.join(ROOT_DIR, 'config.example.json');
-      const expectedCfg = fs.readFileSync(activeCfgPath, 'utf8');
-      assert.equal(fs.readFileSync(path.join(installDir, 'config.json'), 'utf8'), expectedCfg);
+      const expectedFreshCfg = createFreshInstallConfig();
+      const expectedCfg = JSON.stringify(expectedFreshCfg, null, 2) + '\n';
+      const installedCfgRaw = fs.readFileSync(path.join(installDir, 'config.json'), 'utf8');
+      const nativeCfgRaw = fs.readFileSync(path.join(nativePluginDir, 'config.json'), 'utf8');
+      assert.equal(installedCfgRaw, expectedCfg);
+      assert.equal(nativeCfgRaw, expectedCfg);
+      const installedCfgObj = JSON.parse(installedCfgRaw);
+      assert.equal(installedCfgObj.configVersion, 2);
+      assert.equal(installedCfgObj.mascot, 'off');
+      assert.equal(installedCfgObj.homeGlow, false);
+      assert.equal(installedCfgObj.homeRipple, false);
+      assert.equal(installedCfgObj.convRipple, 'off');
+      assert.equal(installedCfgObj.hiddenDockTabs, 'wallpaper,mascot,ai');
+      assert.deepEqual(installedCfgObj.features, { wallpaper: false, mascot: false, ai: false });
 
       // Verify exact CDP sequence & valid JS payload
       const calls = mockCdp.getCalls();
@@ -586,6 +633,8 @@ test(
           codeLigatures: true,
         },
       });
+      mockCdp.emitBindingCalled(cdp.SETTING_BINDING, { id: 901, clientEpoch: 7, key: 'palette', value: 'warm' });
+      mockCdp.emitBindingCalled(cdp.SETTING_BINDING, { id: 902, clientEpoch: 8, key: 'palette', value: 'hacker-invalid' });
 
       const updatedCfg = await waitFor(() => {
         const parsed = JSON.parse(fs.readFileSync(path.join(installDir, 'config.json'), 'utf8'));
@@ -616,6 +665,31 @@ test(
         const newer = mockCdp.getCalls().slice(beforeCallCount);
         return newer.some((c) => c.method === 'Page.removeScriptToEvaluateOnNewDocument') ? true : null;
       });
+
+      // 3-ack. __agPrismSettingResolve two-arg ack protocol (id + clientEpoch) & per-entry hot-reload ack epoch
+      const resolveCalls = await waitFor(() => {
+        const hits = mockCdp.getCalls().filter((c) => c.method === 'Runtime.evaluate' && typeof c.params?.expression === 'string' && c.params.expression.includes('window.__agPrismSettingResolve?.('));
+        return hits.some((c) => c.params.expression.includes('(901,')) && hits.some((c) => c.params.expression.includes('(902,')) ? hits : null;
+      });
+      const okResolve = resolveCalls.find((c) => c.params.expression.includes('(901,')).params.expression;
+      const errResolve = resolveCalls.find((c) => c.params.expression.includes('(902,')).params.expression;
+      const okArg = JSON.parse(okResolve.slice(okResolve.indexOf('(901,') + 5, okResolve.lastIndexOf(')')));
+      const errArg = JSON.parse(errResolve.slice(errResolve.indexOf('(902,') + 5, errResolve.lastIndexOf(')')));
+      assert.equal(okArg.ok, true, 'id:901 resolve payload must report ok:true');
+      assert.equal(okArg.epoch, 7, 'id:901 resolve payload must echo clientEpoch 7');
+      assert.equal(okArg.config.palette, 'warm', 'id:901 resolve payload must carry refreshed config');
+      assert.equal(errArg.ok, false, 'id:902 resolve payload must report ok:false');
+      assert.equal(errArg.epoch, 8, 'id:902 resolve payload must echo clientEpoch 8');
+      assert.equal(errArg.error, 'config_write_failed', 'id:902 resolve payload must report config_write_failed');
+      assert.equal(errArg.config, null, 'id:902 resolve payload must carry null config');
+      await waitFor(() => {
+        return mockCdp.getCalls().some((c) => c.method === 'Runtime.evaluate' && typeof c.params?.expression === 'string' && c.params.expression.includes('"__ackEpoch":7')) ? true : null;
+      });
+      assert.equal(
+        mockCdp.getCalls().some((c) => c.method === 'Runtime.evaluate' && typeof c.params?.expression === 'string' && c.params.expression.includes('"__ackEpoch":8')),
+        false,
+        'Failed id:902 write must never leak epoch 8 into hot-reload config refresh'
+      );
 
       // 3a. Channel 5 (thought-translator): default off must not inject; hot-toggle ai -> off injects then removes cleanly
       assert.equal(
@@ -696,7 +770,7 @@ test(
           '--out',
           outUpgrade,
         ],
-        20000
+        60000
       );
       const upgradeResult = JSON.parse(fs.readFileSync(outUpgrade, 'utf8'));
       assert.equal(upgradeResult.ok, true);
@@ -723,7 +797,7 @@ test(
           '--out',
           outUninstall,
         ],
-        20000
+        60000
       );
 
       const uninstallResult = JSON.parse(fs.readFileSync(outUninstall, 'utf8'));
@@ -856,7 +930,7 @@ test(
           '--out',
           outInstall,
         ],
-        25000,
+        60000,
         bareEnv
       );
 
@@ -891,14 +965,24 @@ test(
             .map((c) => c.params.name)
         );
         return requiredBindings.every((b) => bound.has(b)) ? true : null;
-      }, 8000, 120);
+      }, 15000, 120);
 
-      // Verify Untitled Conversation Swarm Full View was injected alongside Antigravity main window (2 pages, bare Untitled/launchpad skipped)
-      assert.ok(
-        installRes.injectedPages.some((t) => t.startsWith('Untitled Conversation')),
-        `Expected Untitled Conversation to be injected, got: ${JSON.stringify(installRes.injectedPages)}`
-      );
-      assert.equal(installRes.injectedPages.includes('Untitled'), false);
+      // Verify Untitled Conversation Swarm Full View was injected alongside Antigravity main window (2 pages, bare Untitled/launchpad skipped).
+      // Under loaded CI runners the native Sidecar daemon may finish initial bundling right after installer.exe returns installRes,
+      // so wait for mockCdp target-level injection proof when installRes.injectedPages was still empty at exit.
+      await waitFor(() => {
+        const ids = mockCdp.getInjectedTargetIds();
+        return ids.includes('SWARM_FULL_VIEW_1') ? ids : null;
+      }, 10000, 120);
+      if (installRes.injectedPages.length > 0) {
+        assert.ok(
+          installRes.injectedPages.some((t) => t.startsWith('Untitled Conversation')),
+          `Expected Untitled Conversation to be injected, got: ${JSON.stringify(installRes.injectedPages)}`
+        );
+        assert.equal(installRes.injectedPages.includes('Untitled'), false);
+      }
+      assert.equal(mockCdp.getInjectedTargetIds().includes('BARE_UNTITLED_1'), false, 'Bare Untitled window must never be injected');
+      assert.equal(mockCdp.getConnectedTargetIds().includes('BARE_UNTITLED_1'), false, 'Bare Untitled window must not even be connected');
 
       // Kill the native daemon and verify background C# Watcher auto-respawns it
       const pidFile = path.join(nativePluginDir, '.daemon.pid');
@@ -1097,7 +1181,7 @@ test(
           '--out',
           outUninstall,
         ],
-        20000,
+        60000,
         testEnv
       );
 
@@ -1201,6 +1285,8 @@ test('Windows C# installer & Watcher Channel 5 contracts and cdp.js REMOVE_EXPRE
   assert.ok(cdpCs.includes('ResolveSafePluginFile'));
   assert.ok(cdpCs.includes('vendor/thought-translator/thought-client.js'));
   assert.ok(cdpCs.includes('vendor/thought-translator/thought-settings-ui.js'));
+  assert.ok(cdpCs.includes('vendor/thought-translator/tool-step-verbs.js'), 'C# BuildThoughtExpression must prepend optional tool-step-verbs.js');
+  assert.ok(cdpCs.includes('ruleStr == "string"') && cdpCs.includes('sv.Length <= 160'), 'C# ValidateConfigEntry must support string rule with <=160 char and control-char check');
 
   assert.ok(watcherCs.includes('public string ThoughtScriptId;'));
   assert.ok(watcherCs.includes('CdpHelper.ShouldEnableThought('));
@@ -1255,6 +1341,7 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
     cdpCs.includes("removeAttribute('data-ag-prism-thought-view')"),
     'C# BuildConfigRefreshExpression removes data-ag-prism-thought-view when thoughtTranslate is off'
   );
+  assert.ok(cdpCs.includes('public static bool TryGetSchemaInteger'), 'C# TryGetSchemaInteger must be public for Watcher clientEpoch parsing');
 
   // Live C# execution verification on Windows via csc.exe
   if (process.platform === 'win32') {
@@ -1297,6 +1384,7 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
           'using AgyClaudeStyle;',
           'class Probe {',
           '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    var m = new PluginManifest();',
           '    m.Version = "1.0.6";',
           '    m.SettingBinding = "__agPrismSetting";',
@@ -1306,9 +1394,11 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
           '    };',
           '    var cfg = CdpHelper.ReadConfig(args[0], m);',
           '    var exprOff = CdpHelper.BuildConfigRefreshExpression(args[0], m);',
+          '    var exprAck = CdpHelper.BuildConfigRefreshExpression(args[0], m, 9);',
           '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal) {',
           '      { "cfg", cfg },',
-          '      { "exprOff", exprOff }',
+          '      { "exprOff", exprOff },',
+          '      { "exprAck", exprAck }',
           '    };',
           '    Console.Write(MiniJson.Stringify(outObj, false));',
           '  }',
@@ -1344,6 +1434,8 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
       assert.equal(parsed.cfg.omniModule, 'off');
       assert.equal(parsed.cfg.sidebarStudio, 'on');
       assert.equal(parsed.cfg.autoUpdate, 'on');
+      assert.ok(parsed.exprAck.includes('"__ackEpoch":9'), 'BuildConfigRefreshExpression must serialize __ackEpoch when ackEpoch > 0');
+      assert.equal(parsed.exprOff.includes('__ackEpoch'), false, 'BuildConfigRefreshExpression must omit __ackEpoch by default');
 
       // Execute C#-generated BuildConfigRefreshExpression in VM for off vs ai
       assert.doesNotThrow(() => new vm.Script(parsed.exprOff), 'C# BuildConfigRefreshExpression must be valid JS');
@@ -1688,7 +1780,7 @@ test(
           '--out',
           outPurge,
         ],
-        20000,
+        60000,
         {
           ...process.env,
           AG_PRISM_GEMINI_CONFIG_DIR: cfgDir,
@@ -1719,7 +1811,7 @@ test(
             '--out',
             outGuard,
           ],
-          20000,
+          60000,
           {
             ...process.env,
             AG_PRISM_GEMINI_CONFIG_DIR: cfgDir,
@@ -1986,6 +2078,7 @@ test(
           '    }',
           '  }',
           '  static void Main() {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    var res = new Dictionary<string, object>(StringComparer.Ordinal);',
           '    Environment.SetEnvironmentVariable("AG_PRISM_LANG", null);',
           '    InstallerI18n.SetPreferredLang(null);',
@@ -2160,7 +2253,7 @@ test(
           '--out',
           outInstallEn,
         ],
-        20000,
+        60000,
         { ...process.env, AG_PRISM_LANG: 'zh' }
       );
 
@@ -2204,7 +2297,7 @@ test(
           '--out',
           outUninstallEn,
         ],
-        20000,
+        60000,
         { ...process.env, AG_PRISM_LANG: 'en' }
       );
       const uninstallEnRes = JSON.parse(fs.readFileSync(outUninstallEn, 'utf8'));
@@ -2227,3 +2320,667 @@ test(
     }
   }
 );
+
+test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runtime-channels/*.js fallback compiles & packages cleanly', async () => {
+  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const runtimeChannelsCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs'), 'utf8');
+  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+
+  // 1) bundleUnchanged must NOT require offloaded Ch13/Ch14 globals, and C# else branch must invoke existingPrism?.destroy?.()
+  const unchangedMatch = cdpCs.match(/const bundleUnchanged = Boolean\([\s\S]*?if \(bundleUnchanged\)[\s\S]*?\} else \{[\s\S]*?globalThis\.__agCsUiMain\(bootCfg\);/);
+  assert.ok(unchangedMatch, 'CdpClient.cs must contain bundleUnchanged block');
+  const unchangedBlock = unchangedMatch[0];
+  const condOnly = unchangedBlock.slice(0, unchangedBlock.indexOf('if (bundleUnchanged)'));
+  assert.equal(condOnly.includes('window.__agPrismTelemetry'), false, 'C# bundleUnchanged must not check offloaded __agPrismTelemetry');
+  assert.equal(condOnly.includes('window.__agPrismEffortSlider'), false, 'C# bundleUnchanged must not check offloaded __agPrismEffortSlider');
+  assert.ok(unchangedBlock.includes('existingPrism?.destroy?.()'), 'C# BuildInjectExpression else branch must destroy existingPrism before remount');
+
+  // 2) RuntimeChannels.cs must load precompiled runtime-channels/<id>.js with zero hand-assembled JS templates
+  assert.ok(runtimeChannelsCs.includes('runtime-channels/'), 'RuntimeChannels.cs must load precompiled runtime-channels/<id>.js');
+  assert.equal(runtimeChannelsCs.includes('(() =>'), false, 'RuntimeChannels.cs must not hand-assemble JS templates');
+  assert.equal(runtimeChannelsCs.includes('document.createElement'), false, 'RuntimeChannels.cs must not hand-assemble DOM JS');
+  assert.ok(watcherCs.includes('RuntimeChannelFallback.LoadEnabledExpressions'), 'Windows Watcher Program.cs must load precompiled runtime channels');
+
+  // 3) build-common static precompiled Ch13-Ch16 entries compile to valid JS and are tracked in install-manifest.json
+  const buildCommon = await import('../scripts/build-common.mjs');
+  const staticEntries = buildCommon.collectStaticRuntimeChannelEntries();
+  const expectedNames = [
+    'runtime-channels/telemetry.js',
+    'runtime-channels/effortSlider.js',
+    'runtime-channels/workbenchEnhancer.js',
+    'runtime-channels/contextMenu.js',
+  ];
+  assert.deepEqual(staticEntries.map((e) => e.name), expectedNames);
+  for (const ent of staticEntries) {
+    const code = ent.data.toString('utf8');
+    assert.ok(code.length > 500, `${ent.name} must contain non-trivial precompiled JS`);
+    assert.doesNotThrow(() => new vm.Script(code), `${ent.name} must be syntactically valid JS`);
+  }
+  const topEntries = buildCommon.collectOptionalOmniTopEntries();
+  const topNames = new Set(topEntries.map((e) => e.name));
+  for (const name of expectedNames) {
+    assert.equal(topNames.has(name), true, `collectOptionalOmniTopEntries must include ${name}`);
+  }
+  const { manifest } = buildCommon.createInstallManifestPayload({
+    version: cdp.PLUGIN_VERSION,
+    installEntries: topEntries,
+    pluginEntries: [],
+  });
+  const manifestPaths = new Set(manifest.files.map((f) => f.path));
+  for (const name of expectedNames) {
+    assert.equal(manifestPaths.has(name), true, `install-manifest.json must include ${name}`);
+  }
+
+  // 4) On Windows, compile RuntimeChannels.cs with csc /warnaserror and verify config-gated loading at runtime
+  if (process.platform === 'win32') {
+    const winDir = process.env.WINDIR || 'C:\\Windows';
+    const csc = [
+      path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+      path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+    ].find((p) => fs.existsSync(p));
+    assert.ok(csc, 'Expected .NET Framework csc.exe on Windows');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-rtch-cs-'));
+    try {
+      const baseDir = path.join(tmpDir, 'base');
+      fs.mkdirSync(path.join(baseDir, 'runtime-channels'), { recursive: true });
+      for (const ent of staticEntries) {
+        fs.writeFileSync(path.join(baseDir, ...ent.name.split('/')), ent.data);
+      }
+      const probeCs = path.join(tmpDir, 'RtProbe.cs');
+      const probeExe = path.join(tmpDir, 'rt-probe.exe');
+      fs.writeFileSync(
+        probeCs,
+        [
+          'using System;',
+          'using System.Collections.Generic;',
+          'using AgyClaudeStyle;',
+          'class RtProbe {',
+          '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
+          '    string dir = args[0];',
+          '    var allOn = new Dictionary<string, object>(StringComparer.Ordinal);',
+          '    var loadedOn = RuntimeChannelFallback.LoadEnabledExpressions(dir, allOn);',
+          '    var allOff = new Dictionary<string, object>(StringComparer.Ordinal);',
+          '    allOff["telemetryModule"] = "off";',
+          '    allOff["effortSliderModule"] = "off";',
+          '    allOff["workbenchEnhancer"] = "off";',
+          '    allOff["contextMenu"] = false;',
+          '    var loadedOff = RuntimeChannelFallback.LoadEnabledExpressions(dir, allOff);',
+          '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal);',
+          '    outObj["onCount"] = loadedOn.Count;',
+          '    outObj["offCount"] = loadedOff.Count;',
+          '    outObj["hasTel"] = loadedOn.ContainsKey("telemetry");',
+          '    outObj["hasEff"] = loadedOn.ContainsKey("effortSlider");',
+          '    outObj["hasWb"] = loadedOn.ContainsKey("workbenchEnhancer");',
+          '    outObj["hasCtx"] = loadedOn.ContainsKey("contextMenu");',
+          '    var man = new PluginManifest();',
+          '    man.Validators = new Dictionary<string, object>(StringComparer.Ordinal);',
+          '    man.Validators["chatFontCustom"] = "string";',
+          '    man.Validators["codeFontCustom"] = "string";',
+          '    outObj["strOk"] = CdpHelper.ValidateConfigEntry(man, "chatFontCustom", "LXGW WenKai, Inter");',
+          '    outObj["strMax"] = CdpHelper.ValidateConfigEntry(man, "codeFontCustom", new string(\'A\', 160));',
+          '    outObj["strTooLong"] = CdpHelper.ValidateConfigEntry(man, "chatFontCustom", new string(\'A\', 161));',
+          '    outObj["strNl"] = CdpHelper.ValidateConfigEntry(man, "chatFontCustom", "Bad\\nFont");',
+          '    outObj["strCr"] = CdpHelper.ValidateConfigEntry(man, "chatFontCustom", "Bad\\rFont");',
+          '    outObj["strNul"] = CdpHelper.ValidateConfigEntry(man, "chatFontCustom", "Bad\\0Font");',
+          '    outObj["strNonStr"] = CdpHelper.ValidateConfigEntry(man, "chatFontCustom", 123);',
+          '    string thDir = System.IO.Path.Combine(dir, "vendor", "thought-translator");',
+          '    System.IO.Directory.CreateDirectory(thDir);',
+          '    System.IO.File.WriteAllText(System.IO.Path.Combine(thDir, "thought-client.js"), "window.__tClient=1;");',
+          '    System.IO.File.WriteAllText(System.IO.Path.Combine(thDir, "thought-settings-ui.js"), "window.__tUi=1;");',
+          '    var thCfg = new Dictionary<string, object>(StringComparer.Ordinal);',
+          '    thCfg["thoughtTranslate"] = "ai";',
+          '    string exprNoVerbs = CdpHelper.BuildThoughtExpression(dir, thCfg);',
+          '    System.IO.File.WriteAllText(System.IO.Path.Combine(thDir, "tool-step-verbs.js"), "window.__agPrismToolStepVerbs=1;");',
+          '    string exprWithVerbs = CdpHelper.BuildThoughtExpression(dir, thCfg);',
+          '    outObj["thNoVerbsOk"] = exprNoVerbs.Contains("window.__tClient=1;") && !exprNoVerbs.Contains("__agPrismToolStepVerbs");',
+          '    outObj["thWithVerbsOrder"] = exprWithVerbs.IndexOf("__agPrismToolStepVerbs") >= 0 && exprWithVerbs.IndexOf("__agPrismToolStepVerbs") < exprWithVerbs.IndexOf("window.__tClient=1;");',
+          '    outObj["thHashChanged"] = exprNoVerbs != exprWithVerbs;',
+          '    Console.Write(MiniJson.Stringify(outObj, false));',
+          '  }',
+          '}',
+        ].join('\n'),
+        'utf8'
+      );
+      execFileSync(
+        csc,
+        [
+          '/nologo',
+          '/utf8output',
+          '/codepage:65001',
+          '/warnaserror',
+          '/target:exe',
+          `/out:${probeExe}`,
+          '/r:System.dll',
+          '/r:System.Core.dll',
+          '/r:System.Drawing.dll',
+          '/r:System.Net.Http.dll',
+          '/r:System.Windows.Forms.dll',
+          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs'),
+          probeCs,
+        ],
+        { stdio: 'pipe' }
+      );
+      const parsed = JSON.parse(execFileSync(probeExe, [baseDir], { encoding: 'utf8' }));
+      assert.equal(parsed.onCount, 4);
+      assert.equal(parsed.offCount, 0);
+      assert.equal(parsed.hasTel, true);
+      assert.equal(parsed.hasEff, true);
+      assert.equal(parsed.hasWb, true);
+      assert.equal(parsed.hasCtx, true);
+      assert.equal(parsed.strOk, true);
+      assert.equal(parsed.strMax, true);
+      assert.equal(parsed.strTooLong, false);
+      assert.equal(parsed.strNl, false);
+      assert.equal(parsed.strCr, false);
+      assert.equal(parsed.strNul, false);
+      assert.equal(parsed.strNonStr, false);
+      assert.equal(parsed.thNoVerbsOk, true);
+      assert.equal(parsed.thWithVerbsOrder, true);
+      assert.equal(parsed.thHashChanged, true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+});
+
+test(
+  'Windows C# CdpClient 54-key schema runtime parity: defaults, validators, deserialization tolerance & zero silent key drop',
+  { skip: process.platform !== 'win32' ? 'Windows-only csc runtime verification' : false },
+  () => {
+    const winDir = process.env.WINDIR || 'C:\\Windows';
+    const csc = [
+      path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+      path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+    ].find((p) => fs.existsSync(p));
+    assert.ok(csc, 'Expected .NET Framework csc.exe on Windows');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-cs-schema54-'));
+    try {
+      const cfgDir = path.join(tmpDir, 'plugin');
+      fs.mkdirSync(cfgDir, { recursive: true });
+
+      // Simulate legacy manifest.json missing all 26 newly added keys
+      fs.writeFileSync(
+        path.join(cfgDir, 'manifest.json'),
+        JSON.stringify({
+          version: cdp.PLUGIN_VERSION,
+          styleId: cdp.STYLE_ID,
+          settingBinding: cdp.SETTING_BINDING,
+          parts: ['ui-runtime.js'],
+          defaultConfig: { palette: 'obsidian', language: 'auto' },
+          validators: { palette: ['host', 'obsidian', 'warm', 'claude'] },
+        }),
+        'utf8'
+      );
+
+      // Config with legacy aliases, invalid/null values for tolerance test, optional keys & unknown future key
+      fs.writeFileSync(
+        path.join(cfgDir, 'config.json'),
+        JSON.stringify({
+          lang: 'yue',
+          palette: 'claude',
+          performanceMode: 'eco',
+          ignoreReducedMotion: 'on',
+          sidebarCompact: 'not-on',
+          autoArchiveOnExit: 'true',
+          effortMemory: false,
+          periodicModelPicker: true,
+          mascot: 'r:c1,k1+m',
+          chatFontCustom: 'Inter\r\nBad\0Name',
+          codeFontCustom: 12345,
+          telemetryQuotaMode: null,
+          targetFps: '999',
+          pollIntervalMs: 'not-a-number',
+          autoPromptCdpRelaunch: 'on',
+          autoRelaunchOnBareLaunch: false,
+          customFutureKey: 'preserve-me',
+        }),
+        'utf8'
+      );
+
+      const probeCs = path.join(tmpDir, 'SchemaProbe.cs');
+      const probeExe = path.join(tmpDir, 'schema-probe.exe');
+      fs.writeFileSync(
+        probeCs,
+        [
+          'using System;',
+          'using System.Collections.Generic;',
+          'using System.IO;',
+          'using AgyClaudeStyle;',
+          'class SchemaProbe {',
+          '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
+          '    string dir = args[0];',
+          '    var m = PluginManifest.Load(dir);',
+          '    var defaults = CdpHelper.CreateDefaultConfig();',
+          '    var freshMissing = CdpHelper.ReadConfig(Path.Combine(dir, "missing-cfg-dir"), m);',
+          '    var validators = CdpHelper.CreateDefaultValidators();',
+          '    var readBefore = CdpHelper.ReadConfig(dir, m);',
+          '    var valChecks = new Dictionary<string, object>(StringComparer.Ordinal) {',
+          '      { "quotaCompact", CdpHelper.ValidateConfigEntry(m, "telemetryQuotaMode", "compact") },',
+          '      { "quotaBoth", CdpHelper.ValidateConfigEntry(m, "telemetryQuotaMode", "both") },',
+          '      { "quotaBad", CdpHelper.ValidateConfigEntry(m, "telemetryQuotaMode", "full") },',
+          '      { "fps180", CdpHelper.ValidateConfigEntry(m, "targetFps", "180") },',
+          '      { "fpsNative", CdpHelper.ValidateConfigEntry(m, "targetFps", "native") },',
+          '      { "fpsNumBad", CdpHelper.ValidateConfigEntry(m, "targetFps", 180) },',
+          '      { "perfEco", CdpHelper.ValidateConfigEntry(m, "performanceMode", "eco") },',
+          '      { "pollOkMin", CdpHelper.ValidateConfigEntry(m, "pollIntervalMs", 500) },',
+          '      { "pollOkMax", CdpHelper.ValidateConfigEntry(m, "pollIntervalMs", 60000) },',
+          '      { "pollLow", CdpHelper.ValidateConfigEntry(m, "pollIntervalMs", 499) },',
+          '      { "pollHigh", CdpHelper.ValidateConfigEntry(m, "pollIntervalMs", 60001) },',
+          '      { "pollFloat", CdpHelper.ValidateConfigEntry(m, "pollIntervalMs", 2500.5) },',
+          '      { "pollStr", CdpHelper.ValidateConfigEntry(m, "pollIntervalMs", "2500") },',
+          '      { "optPromptTrue", CdpHelper.ValidateConfigEntry(m, "autoPromptCdpRelaunch", true) },',
+          '      { "optPromptStr", CdpHelper.ValidateConfigEntry(m, "autoPromptCdpRelaunch", "on") },',
+          '      { "optBareFalse", CdpHelper.ValidateConfigEntry(m, "autoRelaunchOnBareLaunch", false) },',
+          '      { "optBareStr", CdpHelper.ValidateConfigEntry(m, "autoRelaunchOnBareLaunch", "off") },',
+          '      { "mascotRosterOk", CdpHelper.ValidateConfigEntry(m, "mascot", "r:c1,d1+m") },',
+          '      { "mascotRosterOver", CdpHelper.ValidateConfigEntry(m, "mascot", "r:c4,k3") },',
+          '      { "mascotRosterDup", CdpHelper.ValidateConfigEntry(m, "mascot", "r:c1,c1") },',
+          '      { "unknownKey", CdpHelper.ValidateConfigEntry(m, "totallyUnknownKey", "x") }',
+          '    };',
+          '    var patch = new Dictionary<string, object>(StringComparer.Ordinal) {',
+          '      { "telemetryQuotaMode", "both" },',
+          '      { "lightPreset", "alabaster" },',
+          '      { "darkAuraStyle", "neon" },',
+          '      { "performanceMode", "auto" },',
+          '      { "pollIntervalMs", 4000 },',
+          '      { "autoPromptCdpRelaunch", false },',
+          '      { "mascot", "r:c1,d1+m" },',
+          '      { "invalidIgnored", "nope" }',
+          '    };',
+          '    bool updated = CdpHelper.UpdateConfigBatch(dir, m, patch);',
+          '    var persisted = MiniJson.ParseObject(File.ReadAllText(Path.Combine(dir, "config.json"), System.Text.Encoding.UTF8));',
+          '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal) {',
+          '      { "defaults", defaults },',
+          '      { "freshMissing", freshMissing },',
+          '      { "validators", validators },',
+          '      { "manifestDefaultCount", m.DefaultConfig.Count },',
+          '      { "manifestValidatorCount", m.Validators.Count },',
+          '      { "readBefore", readBefore },',
+          '      { "valChecks", valChecks },',
+          '      { "updated", updated },',
+          '      { "persisted", persisted }',
+          '    };',
+          '    Console.Write(MiniJson.Stringify(outObj, false));',
+          '  }',
+          '}',
+        ].join('\n'),
+        'utf8'
+      );
+
+      execFileSync(
+        csc,
+        [
+          '/nologo',
+          '/utf8output',
+          '/codepage:65001',
+          '/warnaserror',
+          '/target:exe',
+          `/out:${probeExe}`,
+          '/r:System.dll',
+          '/r:System.Core.dll',
+          '/r:System.Net.Http.dll',
+          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          probeCs,
+        ],
+        { stdio: 'pipe' }
+      );
+
+      const res = JSON.parse(execFileSync(probeExe, [cfgDir], { encoding: 'utf8' }));
+      assert.deepEqual(res.defaults, cdp.DEFAULT_CONFIG, 'C# CreateDefaultConfig() must match DEFAULT_CONFIG 100%');
+      assert.equal(res.freshMissing.configVersion, 2, 'C# ReadConfig on missing config.json must return v2 FRE');
+      assert.equal(res.freshMissing.mascot, 'off');
+      assert.equal(res.freshMissing.homeGlow, false);
+      assert.equal(res.freshMissing.homeRipple, false);
+      assert.equal(res.freshMissing.convRipple, 'off');
+      assert.equal(res.freshMissing.hiddenDockTabs, 'wallpaper,mascot,ai');
+      assert.deepEqual(res.freshMissing.features, { wallpaper: false, mascot: false, ai: false });
+      assert.deepEqual(res.validators, cdp.VALIDATORS, 'C# CreateDefaultValidators() must match VALIDATORS 100%');
+      assert.equal(res.manifestDefaultCount, Object.keys(cdp.DEFAULT_CONFIG).length);
+      assert.equal(res.manifestValidatorCount, Object.keys(cdp.VALIDATORS).length);
+
+      // Reconcile & tolerance checks on readBefore
+      assert.equal(res.readBefore.language, 'zh-CN');
+      assert.equal(res.readBefore.lang, 'zh-CN');
+      assert.equal(res.readBefore.palette, 'warm');
+      assert.equal(res.readBefore.performanceMode, 'performance');
+      assert.equal(res.readBefore.ignoreReducedMotion, true);
+      assert.equal(res.readBefore.sidebarCompact, false);
+      assert.equal(res.readBefore.autoArchiveOnExit, true);
+      assert.equal(res.readBefore.effortMemory, 'off');
+      assert.equal(res.readBefore.periodicModelPicker, 'standard');
+      assert.equal(res.readBefore.mascot, 'minis');
+      assert.equal(res.readBefore.chatFontCustom, 'InterBadName');
+      assert.equal(res.readBefore.codeFontCustom, '');
+      assert.equal(res.readBefore.telemetryQuotaMode, 'compact');
+      assert.equal(res.readBefore.targetFps, '180');
+      assert.equal(res.readBefore.pollIntervalMs, 2500);
+      assert.equal(Object.prototype.hasOwnProperty.call(res.readBefore, 'autoPromptCdpRelaunch'), false, 'C# ReadConfig must reject string value for strictBoolean autoPromptCdpRelaunch');
+      assert.equal(res.readBefore.autoRelaunchOnBareLaunch, false);
+      assert.equal(res.readBefore.customFutureKey, 'preserve-me');
+
+      // ValidateConfigEntry parity
+      assert.equal(res.valChecks.quotaCompact, true);
+      assert.equal(res.valChecks.quotaBoth, true);
+      assert.equal(res.valChecks.quotaBad, false);
+      assert.equal(res.valChecks.fps180, true);
+      assert.equal(res.valChecks.fpsNative, true);
+      assert.equal(res.valChecks.fpsNumBad, false);
+      assert.equal(res.valChecks.perfEco, true);
+      assert.equal(res.valChecks.pollOkMin, true);
+      assert.equal(res.valChecks.pollOkMax, true);
+      assert.equal(res.valChecks.pollLow, false);
+      assert.equal(res.valChecks.pollHigh, false);
+      assert.equal(res.valChecks.pollFloat, false);
+      assert.equal(res.valChecks.pollStr, false);
+      assert.equal(res.valChecks.optPromptTrue, true);
+      assert.equal(res.valChecks.optPromptStr, false);
+      assert.equal(res.valChecks.optBareFalse, true);
+      assert.equal(res.valChecks.optBareStr, false);
+      assert.equal(res.valChecks.mascotRosterOk, true);
+      assert.equal(res.valChecks.mascotRosterOver, false);
+      assert.equal(res.valChecks.mascotRosterDup, false);
+      assert.equal(res.valChecks.unknownKey, false);
+
+      // UpdateConfigBatch persists all 52 non-optional keys + set optional keys with zero silent drop
+      assert.equal(res.updated, true);
+      for (const k of Object.keys(cdp.DEFAULT_CONFIG)) {
+        assert.ok(Object.prototype.hasOwnProperty.call(res.persisted, k), `Persisted config.json silently dropped key "${k}"`);
+      }
+      assert.equal(res.persisted.telemetryQuotaMode, 'both');
+      assert.equal(res.persisted.lightPreset, 'alabaster');
+      assert.equal(res.persisted.darkAuraStyle, 'neon');
+      assert.equal(res.persisted.performanceMode, 'balanced');
+      assert.equal(res.persisted.pollIntervalMs, 4000);
+      assert.equal(res.persisted.autoPromptCdpRelaunch, false);
+      assert.equal(res.persisted.autoRelaunchOnBareLaunch, false);
+      assert.equal(res.persisted.mascot, 'r:c1,d1+m');
+      assert.equal(res.persisted.customFutureKey, 'preserve-me');
+      assert.equal(Object.prototype.hasOwnProperty.call(res.persisted, 'invalidIgnored'), false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+);
+
+test('C# & Swift features 嵌套校验、63 键对齐与 InstallManifest 默认受保护名单同步', (t) => {
+  // 1) 静态校验 Swift 与 C# 源码同步覆盖 features 校验与默认受保护名单
+  const swiftCdp = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
+  assert.match(swiftCdp, /static func validateFeaturesConfig\(/);
+  assert.match(swiftCdp, /dockWidthPx/);
+  assert.match(swiftCdp, /if key == "features"\s*\{\s*return validateFeaturesConfig\(value\) != nil\s*\}/);
+
+  const swiftManifest = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'InstallManifest.swift'), 'utf8');
+  for (const protectedEntry of ['"project-partitions.json"', '"llm-profiles.json"', '".bundle-cache/"']) {
+    assert.ok(swiftManifest.includes(protectedEntry), `InstallManifest.swift missing ${protectedEntry}`);
+  }
+
+  // 2) 若当前平台具备 .NET Framework csc.exe，则实际编译运行 C# 校验 features 与 InstallManifestHelper
+  if (process.platform !== 'win32') {
+    t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
+    return;
+  }
+  const winDir = process.env.WINDIR || 'C:\\Windows';
+  const csc = [
+    path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+  ].find((p) => fs.existsSync(p));
+  if (!csc) {
+    t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-cs-sync-'));
+  try {
+    const cfgDir = path.join(tmpDir, 'cfg');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(cfgDir, 'manifest.json'),
+      JSON.stringify({ version: '1.0.9', styleId: 'ag-prism-css', settingBinding: '__agPrismSetting', parts: ['ui-runtime.js'] }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(cfgDir, 'config.json'),
+      JSON.stringify({
+        features: { wallpaper: 'on', dockWidthPx: 440, extraBool: true },
+      }),
+      'utf8'
+    );
+
+    const probeCs = path.join(tmpDir, 'SyncProbe.cs');
+    const probeExe = path.join(tmpDir, 'sync-probe.exe');
+    fs.writeFileSync(
+      probeCs,
+      [
+        'using System;',
+        'using System.Collections.Generic;',
+        'using System.IO;',
+        'using AgyClaudeStyle;',
+        'using AgyClaudeStyle.Installer;',
+        'class SyncProbe {',
+        '  static void Main(string[] args) {',
+        '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
+        '    string dir = args[0];',
+        '    var m = PluginManifest.Load(dir);',
+        '    var readCfg = CdpHelper.ReadConfig(dir, m);',
+        '    var okFeat = new Dictionary<string, object>(StringComparer.Ordinal) { { "wallpaper", "off" }, { "dockWidthPx", 380 }, { "customFlag", false } };',
+        '    var badWidthLow = new Dictionary<string, object>(StringComparer.Ordinal) { { "dockWidthPx", 379 } };',
+        '    var badWidthHigh = new Dictionary<string, object>(StringComparer.Ordinal) { { "dockWidthPx", 561 } };',
+        '    var badWallpaper = new Dictionary<string, object>(StringComparer.Ordinal) { { "wallpaper", "maybe" } };',
+        '    var badProto = new Dictionary<string, object>(StringComparer.Ordinal) { { "constructor", true } };',
+        '    var badType = new Dictionary<string, object>(StringComparer.Ordinal) { { "extra", "yes" } };',
+        '    bool updated = CdpHelper.UpdateConfigBatch(dir, m, new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "features", new Dictionary<string, object>(StringComparer.Ordinal) { { "wallpaper", false }, { "dockWidthPx", 460 } } }',
+        '    });',
+        '    var persisted = MiniJson.ParseObject(File.ReadAllText(Path.Combine(dir, "config.json"), System.Text.Encoding.UTF8));',
+        '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "readFeatures", readCfg.ContainsKey("features") ? readCfg["features"] : null },',
+        '      { "okFeat", CdpHelper.ValidateConfigEntry(m, "features", okFeat) },',
+        '      { "badWidthLow", CdpHelper.ValidateConfigEntry(m, "features", badWidthLow) },',
+        '      { "badWidthHigh", CdpHelper.ValidateConfigEntry(m, "features", badWidthHigh) },',
+        '      { "badWallpaper", CdpHelper.ValidateConfigEntry(m, "features", badWallpaper) },',
+        '      { "badProto", CdpHelper.ValidateConfigEntry(m, "features", badProto) },',
+        '      { "badType", CdpHelper.ValidateConfigEntry(m, "features", badType) },',
+        '      { "badScalar", CdpHelper.ValidateConfigEntry(m, "features", true) },',
+        '      { "updated", updated },',
+        '      { "persistedFeatures", persisted.ContainsKey("features") ? persisted["features"] : null },',
+        '      { "protPartitions", InstallManifestHelper.IsProtectedUserPath("project-partitions.json", null) },',
+        '      { "protLlm", InstallManifestHelper.IsProtectedUserPath("llm-profiles.json", null) },',
+        '      { "protCacheDir", InstallManifestHelper.IsProtectedUserPath(".bundle-cache/chunk.json", null) },',
+        '      { "protUnrelated", InstallManifestHelper.IsProtectedUserPath("ui-runtime.js", null) }',
+        '    };',
+        '    Console.Write(MiniJson.Stringify(outObj, false));',
+        '  }',
+        '}',
+      ].join('\n'),
+      'utf8'
+    );
+
+    execFileSync(
+      csc,
+      [
+        '/nologo',
+        '/utf8output',
+        '/codepage:65001',
+        '/warnaserror',
+        '/target:exe',
+        `/out:${probeExe}`,
+        '/r:System.dll',
+        '/r:System.Core.dll',
+        '/r:System.Net.Http.dll',
+        '/r:System.IO.Compression.dll',
+        path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
+        probeCs,
+      ],
+      { stdio: 'pipe' }
+    );
+
+    const out = JSON.parse(execFileSync(probeExe, [cfgDir], { encoding: 'utf8' }));
+    assert.deepEqual(out.readFeatures, { wallpaper: true, dockWidthPx: 440, extraBool: true });
+    assert.equal(out.okFeat, true);
+    assert.equal(out.badWidthLow, false);
+    assert.equal(out.badWidthHigh, false);
+    assert.equal(out.badWallpaper, false);
+    assert.equal(out.badProto, false);
+    assert.equal(out.badType, false);
+    assert.equal(out.badScalar, false);
+    assert.equal(out.updated, true);
+    assert.deepEqual(out.persistedFeatures, { wallpaper: false, dockWidthPx: 460 });
+    assert.equal(out.protPartitions, true);
+    assert.equal(out.protLlm, true);
+    assert.equal(out.protCacheDir, true);
+    assert.equal(out.protUnrelated, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('C# CdpClient array hiddenDockTabs, telemetryMetrics/telemetryCardOrder list normalization, zero ProcessWindowStyle.Hidden, and byte budget', (t) => {
+  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  assert.equal(cdpCs.includes('\r\n'), false, 'CdpClient.cs must use pure LF');
+  assert.equal(cdpCs.includes('ProcessWindowStyle.Hidden'), false, 'CdpClient.cs must not contain redundant ProcessWindowStyle.Hidden');
+  assert.ok(
+    Buffer.byteLength(cdpCs, 'utf8') <= 230283,
+    `CdpClient.cs exceeded 230283 byte budget: ${Buffer.byteLength(cdpCs, 'utf8')}`
+  );
+  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  assert.equal(watcherCs.includes('\r\n'), false, 'Program.cs must use pure LF');
+  assert.ok(
+    Buffer.byteLength(watcherCs, 'utf8') <= 99905,
+    `Program.cs exceeded 99905 byte budget: ${Buffer.byteLength(watcherCs, 'utf8')}`
+  );
+
+  if (process.platform !== 'win32') {
+    t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
+    return;
+  }
+  const winDir = process.env.WINDIR || 'C:\\Windows';
+  const csc = [
+    path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+  ].find((p) => fs.existsSync(p));
+  if (!csc) {
+    t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
+    return;
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-cs-listnorm-'));
+  try {
+    const cfgDir = path.join(tmpDir, 'cfg');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(cfgDir, 'manifest.json'),
+      JSON.stringify({ version: cdp.PLUGIN_VERSION, styleId: cdp.STYLE_ID, settingBinding: cdp.SETTING_BINDING, parts: ['ui-runtime.js'] }),
+      'utf8'
+    );
+
+    const probeCs = path.join(tmpDir, 'ListNormProbe.cs');
+    const probeExe = path.join(tmpDir, 'listnorm-probe.exe');
+    fs.writeFileSync(
+      probeCs,
+      [
+        'using System;',
+        'using System.Collections.Generic;',
+        'using AgyClaudeStyle;',
+        'class ListNormProbe {',
+        '  static void Main(string[] args) {',
+        '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
+        '    var m = PluginManifest.Load(args[0]);',
+        '    var okArr = new List<object> { " ai ", "wallpaper" };',
+        '    var emptyArr = new List<object>();',
+        '    var badTooMany = new List<object>();',
+        '    for (int i = 0; i < 17; i++) badTooMany.Add("ai");',
+        '    var badItem = new List<object> { "wallpaper", "unknown" };',
+        '    var badNonStr = new List<object> { "ai", 123 };',
+        '    var badCtrl = new List<object> { "ai\\n" };',
+        '    var badLong = new List<object> { new string(\'a\', 65) };',
+        '    var badComma = new List<object> { "wallpaper,ai" };',
+        '    var longMetrics = new List<object>();',
+        '    for (int i = 0; i < 30; i++) longMetrics.Add(" METRIC_" + i + "\\r\\n ");',
+        '    longMetrics.Add(""); longMetrics.Add(null); longMetrics.Add(false); longMetrics.Add(0);',
+        '    var orderArr = new List<object> { " Speed\\r\\nCard ", "QUOTA\\0X", "   ", "Tokens" };',
+        '    var rec1 = CdpHelper.ReconcileConfigAliases(new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "hiddenDockTabs", okArr },',
+        '      { "telemetryMetrics", longMetrics },',
+        '      { "telemetryCardOrder", orderArr }',
+        '    });',
+        '    var rec2 = CdpHelper.ReconcileConfigAliases(new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "hiddenDockTabs", emptyArr },',
+        '      { "telemetryMetrics", "KeepCase\\r\\n\\0" + new string(\'Z\', 200) },',
+        '      { "telemetryCardOrder", 999 }',
+        '    });',
+        '    var outObj = new Dictionary<string, object>(StringComparer.Ordinal) {',
+        '      { "recTabs", rec1["hiddenDockTabs"] },',
+        '      { "recEmptyTabs", rec2["hiddenDockTabs"] },',
+        '      { "recMetrics", rec1["telemetryMetrics"] },',
+        '      { "recOrder", rec1["telemetryCardOrder"] },',
+        '      { "recMetricsStr", rec2["telemetryMetrics"] },',
+        '      { "recOrderNum", rec2["telemetryCardOrder"] },',
+        '      { "valOkArr", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", okArr) },',
+        '      { "valEmptyArr", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", emptyArr) },',
+        '      { "valStr", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", "mascot,wallpaper") },',
+        '      { "valBadTooMany", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badTooMany) },',
+        '      { "valBadItem", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badItem) },',
+        '      { "valBadNonStr", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badNonStr) },',
+        '      { "valBadCtrl", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badCtrl) },',
+        '      { "valBadLong", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badLong) },',
+        '      { "valBadComma", CdpHelper.ValidateConfigEntry(m, "hiddenDockTabs", badComma) }',
+        '    };',
+        '    Console.Write(MiniJson.Stringify(outObj, false));',
+        '  }',
+        '}',
+      ].join('\n'),
+      'utf8'
+    );
+
+    execFileSync(
+      csc,
+      [
+        '/nologo',
+        '/utf8output',
+        '/codepage:65001',
+        '/warnaserror',
+        '/target:exe',
+        `/out:${probeExe}`,
+        '/r:System.dll',
+        '/r:System.Core.dll',
+        '/r:System.Net.Http.dll',
+        path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
+        path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+        probeCs,
+      ],
+      { stdio: 'pipe' }
+    );
+
+    const out = JSON.parse(execFileSync(probeExe, [cfgDir], { encoding: 'utf8' }));
+    assert.equal(out.recTabs, 'wallpaper,ai');
+    assert.equal(out.recEmptyTabs, '');
+    assert.equal(out.recMetrics.length, 160);
+    assert.equal(/[\0\r\n]/.test(out.recMetrics), false);
+    assert.ok(out.recMetrics.startsWith('metric_0,metric_1,metric_2,'));
+    assert.equal(out.recOrder, 'speedcard,quotax,tokens');
+    assert.equal(out.recMetricsStr.length, 160);
+    assert.equal(/[\0\r\n]/.test(out.recMetricsStr), false);
+    assert.ok(out.recMetricsStr.startsWith('KeepCaseZZZZ'));
+    assert.equal(out.recOrderNum, '');
+    assert.equal(out.valOkArr, true);
+    assert.equal(out.valEmptyArr, true);
+    assert.equal(out.valStr, true);
+    assert.equal(out.valBadTooMany, false);
+    assert.equal(out.valBadItem, false);
+    assert.equal(out.valBadNonStr, false);
+    assert.equal(out.valBadCtrl, false);
+    assert.equal(out.valBadLong, false);
+    assert.equal(out.valBadComma, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

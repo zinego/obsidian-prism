@@ -34,8 +34,14 @@ function readUtf8Strict(relPath) {
   return text;
 }
 
-test('av-hygiene 1: main.mjs & track-3 daemon modules have zero PowerShell/Win32_Process/EncodedCommand, zero inline credential wordlists, and zero inline token prefixes', () => {
+test('av-hygiene 1: main.mjs, src/daemon/*.mjs & track-3 daemon modules have zero PowerShell/Win32_Process/EncodedCommand, zero inline credential wordlists, and zero inline token prefixes', () => {
   const mainSrc = readUtf8Strict('sidecars/daemon/main.mjs');
+  const srcDaemonFiles = fs
+    .readdirSync(path.join(ROOT_DIR, 'src', 'daemon'))
+    .filter((f) => f.endsWith('.mjs') || f.endsWith('.cjs'))
+    .sort()
+    .map((f) => [`src/daemon/${f}`, readUtf8Strict(`src/daemon/${f}`)]);
+  const allDaemonEntryFiles = [['sidecars/daemon/main.mjs', mainSrc], ...srcDaemonFiles];
   const archiveSrc = readUtf8Strict('sidecars/daemon/conversation-archive.mjs');
   const redactSrc = readUtf8Strict('sidecars/daemon/redact.mjs');
   const rulesSrc = readUtf8Strict('sidecars/daemon/sensitive-path-rules.json');
@@ -50,8 +56,10 @@ test('av-hygiene 1: main.mjs & track-3 daemon modules have zero PowerShell/Win32
     ['-WindowStyle Hidden', new RegExp('-WindowStyle\\s+Hidden', 'i')],
     ['WScript.' + 'Shell', new RegExp('WScript\\.' + 'Shell', 'i')],
   ];
-  for (const [label, re] of mainForbiddenPatterns) {
-    assert.equal(re.test(mainSrc), false, `sidecars/daemon/main.mjs must contain 0 ${label}`);
+  for (const [rel, content] of allDaemonEntryFiles) {
+    for (const [label, re] of mainForbiddenPatterns) {
+      assert.equal(re.test(content), false, `${rel} must contain 0 ${label}`);
+    }
   }
 
   const archiveForbiddenPatterns = [
@@ -73,22 +81,23 @@ test('av-hygiene 1: main.mjs & track-3 daemon modules have zero PowerShell/Win32
     'config/' + 'sam',
     '.' + 'gnupg',
   ];
-  const lowerMain = mainSrc.toLowerCase();
-  for (const lit of inlineCredentialLiterals) {
-    assert.equal(
-      lowerMain.includes(lit),
-      false,
-      `sidecars/daemon/main.mjs must not inline credential literal "${lit}"`
-    );
-  }
-
   const inlineTokenPrefixes = ['sk' + '-', 'AI' + 'za', 'ghp' + '_', 'github_' + 'pat_'];
-  for (const prefix of inlineTokenPrefixes) {
-    assert.equal(
-      mainSrc.includes(prefix),
-      false,
-      `sidecars/daemon/main.mjs must not inline token prefix "${prefix}"`
-    );
+  for (const [rel, content] of allDaemonEntryFiles) {
+    const lowerContent = content.toLowerCase();
+    for (const lit of inlineCredentialLiterals) {
+      assert.equal(
+        lowerContent.includes(lit),
+        false,
+        `${rel} must not inline credential literal "${lit}"`
+      );
+    }
+    for (const prefix of inlineTokenPrefixes) {
+      assert.equal(
+        content.includes(prefix),
+        false,
+        `${rel} must not inline token prefix "${prefix}"`
+      );
+    }
   }
 
   const track3OtherFiles = [
@@ -177,6 +186,13 @@ test('av-hygiene 2: externalized sensitive-path-rules.json & redact.mjs preserve
     'ghp_1234567890abcdef',
     'github_pat_1234567890abcdef',
     'Bearer abcdef1234567890',
+    'Bearer abc+def/ghi==:99',
+    'gsk_1234567890abcdef',
+    'hf_1234567890abcdef',
+    'pplx-1234567890abcdef',
+    'nvapi-1234567890abcdef',
+    'x-api-key: secret123456',
+    'x-goog-api-key=secret123456',
   ];
   for (const tok of sampleSecrets) {
     const out = sanitizeSecretText(`auth=${tok}`);
@@ -193,6 +209,15 @@ test('av-hygiene 2: externalized sensitive-path-rules.json & redact.mjs preserve
   assert.equal(redactedUrl.includes('k3'), false);
   assert.equal(redactedUrl.includes('z4'), false);
   assert.ok(redactedUrl.includes('https://***@example.com/ws?token=<REDACTED>'));
+
+  const proxyUrlText = 'proxy socks5://alice:s3cr3t@127.0.0.1:1080 socks4a://bob:p4ss@127.0.0.1:1081 http://carol:pw99@127.0.0.1:8080';
+  const redactedProxyUrl = sanitizeSecretText(proxyUrlText);
+  assert.equal(redactedProxyUrl.includes('s3cr3t'), false);
+  assert.equal(redactedProxyUrl.includes('p4ss'), false);
+  assert.equal(redactedProxyUrl.includes('pw99'), false);
+  assert.ok(redactedProxyUrl.includes('socks5://***@127.0.0.1:1080'));
+  assert.ok(redactedProxyUrl.includes('socks4a://***@127.0.0.1:1081'));
+  assert.ok(redactedProxyUrl.includes('http://***@127.0.0.1:8080'));
 });
 
 test('av-hygiene 3: tasklist CSV parser, Windows image probe, .daemon.pid token guard & stopExistingDaemon work cleanly', async () => {
@@ -307,7 +332,7 @@ test('av-hygiene 5: full-repo runtime scripts have zero -EncodedCommand, -Window
     .readdirSync(daemonDir)
     .filter((f) => f.endsWith('.mjs'))
     .map((f) => `sidecars/daemon/${f}`);
-  const targets = ['cdp.js', 'tools/patch-asar.cjs', 'tools/install-plugin.cjs', ...daemonFiles];
+  const targets = ['cdp.js', 'src/platform/process-probe.cjs', 'tools/install-plugin.cjs', ...daemonFiles];
   const forbidden = [
     ['-Encoded' + 'Command', new RegExp('-Encoded' + 'Command\\b', 'i')],
     ['-WindowStyle Hidden', new RegExp('-WindowStyle\\s+Hidden', 'i')],
@@ -537,6 +562,7 @@ test(
           '    return true;',
           '  }',
           '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    string uniPath = args[0];',
           '    string noArgsPath = args[1];',
           '    string ansiPath = args[2];',
@@ -712,6 +738,7 @@ test(
           'using AgyClaudeStyle.Installer;',
           'class SelfDelProbe {',
           '  static void Main(string[] args) {',
+          '    Console.OutputEncoding = System.Text.Encoding.UTF8;',
           '    string fakeSelf = args[0];',
           '    string installDir = args[1];',
           '    string sameTemp = args[2];',
@@ -748,6 +775,7 @@ test(
           '/r:System.Windows.Forms.dll',
           path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
           path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
           probeCs,
         ],

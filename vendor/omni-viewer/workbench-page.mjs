@@ -1,78 +1,24 @@
-// Obsidian Prism — Omni Full-Format Streaming Workbench Frontend (workbench-page.mjs)
-// Self-contained zero-CDN HTML workbench supporting Video/Audio, SVG/Image Pan-Zoom,
-// HTML Responsive Sandbox, PDF Stream, CSV/TSV/JSONL Data Grid, Font Waterfall & Mermaid Vector Lens.
+// Obsidian Prism — Omni Streaming Workbench Frontend (workbench-page.mjs)
+import { WORKBENCH_I18N_TR } from './workbench-i18n-tr.mjs';
+import { patchWorkbenchHtml } from './workbench-srcdoc-bridge.mjs';
 
 const EXT_KIND_MAP = Object.freeze({
-  mp4: 'video',
-  webm: 'video',
-  mov: 'video',
-  m4v: 'video',
-  mkv: 'video',
-  ogv: 'video',
-  avi: 'video',
-  mp3: 'audio',
-  wav: 'audio',
-  ogg: 'audio',
-  opus: 'audio',
-  m4a: 'audio',
-  aac: 'audio',
-  flac: 'audio',
-  weba: 'audio',
-  svg: 'svg',
-  svgz: 'svg',
-  png: 'image',
-  jpg: 'image',
-  jpeg: 'image',
-  webp: 'image',
-  gif: 'image',
-  ico: 'image',
-  avif: 'image',
-  bmp: 'image',
-  apng: 'image',
-  html: 'html',
-  htm: 'html',
-  xhtml: 'html',
-  pdf: 'pdf',
-  csv: 'table',
-  tsv: 'table',
-  tab: 'table',
-  jsonl: 'table',
-  ndjson: 'table',
-  ttf: 'font',
-  otf: 'font',
-  woff: 'font',
-  woff2: 'font',
-  mmd: 'mermaid',
-  mermaid: 'mermaid',
+  mp4: 'video', webm: 'video', mov: 'video', m4v: 'video', mkv: 'video', ogv: 'video', avi: 'video',
+  mp3: 'audio', wav: 'audio', ogg: 'audio', opus: 'audio', m4a: 'audio', aac: 'audio', flac: 'audio', weba: 'audio',
+  svg: 'svg', svgz: 'svg', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', ico: 'image', avif: 'image', bmp: 'image', apng: 'image',
+  html: 'html', htm: 'html', xhtml: 'html', pdf: 'pdf',
+  csv: 'table', tsv: 'table', tab: 'table', jsonl: 'table', ndjson: 'table',
+  ttf: 'font', otf: 'font', woff: 'font', woff2: 'font', mmd: 'mermaid', mermaid: 'mermaid',
 });
 
-const SUPPORTED_KINDS = new Set([
-  'video',
-  'audio',
-  'svg',
-  'image',
-  'html',
-  'pdf',
-  'table',
-  'font',
-  'mermaid',
-  'text',
-]);
+const SUPPORTED_KINDS = new Set(['video', 'audio', 'svg', 'image', 'html', 'pdf', 'table', 'font', 'mermaid', 'text']);
 
 export function detectWorkbenchKind(filePath = '', mime = '') {
-  const cleanPath = String(filePath || '')
-    .split(/[?#]/)[0]
-    .trim();
-  const dotIdx = cleanPath.lastIndexOf('.');
-  const slashIdx = Math.max(cleanPath.lastIndexOf('/'), cleanPath.lastIndexOf('\\'));
+  const cleanPath = String(filePath || '').split(/[?#]/)[0].trim();
+  const dotIdx = cleanPath.lastIndexOf('.'), slashIdx = Math.max(cleanPath.lastIndexOf('/'), cleanPath.lastIndexOf('\\'));
   const ext = dotIdx > slashIdx ? cleanPath.slice(dotIdx + 1).toLowerCase() : '';
-  if (ext && Object.prototype.hasOwnProperty.call(EXT_KIND_MAP, ext)) {
-    return EXT_KIND_MAP[ext];
-  }
-  const m = String(mime || '')
-    .split(';')[0]
-    .trim()
-    .toLowerCase();
+  if (ext && Object.prototype.hasOwnProperty.call(EXT_KIND_MAP, ext)) return EXT_KIND_MAP[ext];
+  const m = String(mime || '').split(';')[0].trim().toLowerCase();
   if (!m) return 'text';
   if (m === 'image/svg+xml') return 'svg';
   if (m.startsWith('video/')) return 'video';
@@ -80,22 +26,8 @@ export function detectWorkbenchKind(filePath = '', mime = '') {
   if (m.startsWith('image/')) return 'image';
   if (m === 'text/html' || m === 'application/xhtml+xml') return 'html';
   if (m === 'application/pdf') return 'pdf';
-  if (
-    m === 'text/csv' ||
-    m === 'text/tab-separated-values' ||
-    m.includes('jsonl') ||
-    m.includes('ndjson')
-  ) {
-    return 'table';
-  }
-  if (
-    m.startsWith('font/') ||
-    m.includes('opentype') ||
-    m.includes('truetype') ||
-    m.includes('font-woff')
-  ) {
-    return 'font';
-  }
+  if (m === 'text/csv' || m === 'text/tab-separated-values' || m.includes('jsonl') || m.includes('ndjson')) return 'table';
+  if (m.startsWith('font/') || m.includes('opentype') || m.includes('truetype') || m.includes('font-woff')) return 'font';
   return 'text';
 }
 
@@ -141,17 +73,9 @@ export function parseDelimitedTable(text = '', delimiterHint = '') {
     } else if (ch === delim) {
       row.push(field);
       field = '';
-    } else if (ch === '\r') {
-      if (i + 1 < len && raw[i + 1] === '\n') i += 1;
-      row.push(field);
-      allRows.push(row);
-      row = [];
-      field = '';
-    } else if (ch === '\n') {
-      row.push(field);
-      allRows.push(row);
-      row = [];
-      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && i + 1 < len && raw[i + 1] === '\n') i += 1;
+      row.push(field); allRows.push(row); row = []; field = '';
     } else {
       field += ch;
     }
@@ -256,55 +180,56 @@ export function formatTimecodeMs(seconds) {
   return `${pad2(min)}:${pad2(sec)}.${pad3(ms)}`;
 }
 
-// 8+1-language table: [zh-CN, zh-TW, yue, en, ja, ko, es, fr, de]
+// 9-language table: [zh-CN, zh-TW, en, ja, ko, es, fr, de, tr]
 export const WORKBENCH_I18N = {
-  viewCanvas: ['画布', '畫布', '畫布', 'Canvas', 'キャンバス', '캔버스', 'Lienzo', 'Canevas', 'Leinwand'],
-  viewSource: ['源码', '原始碼', '源碼', 'Source', 'ソース', '소스', 'Código', 'Source', 'Quelltext'],
-  viewPreview: ['预览', '預覽', '預覽', 'Preview', 'プレビュー', '미리보기', 'Vista previa', 'Aperçu', 'Vorschau'],
-  viewSplit: ['对照', '對照', '對照', 'Split', '分割', '분할', 'Dividido', 'Scindé', 'Geteilt'],
-  viewTable: ['表格', '表格', '表格', 'Table', 'テーブル', '표', 'Tabla', 'Tableau', 'Tabelle'],
-  viewRaw: ['纯文本', '純文字', '純文字', 'Raw Text', 'テキスト', '원문', 'Texto sin formato', 'Texte brut', 'Rohtext'],
-  bgChecker: ['棋盘格', '棋盤格', '棋盤格', 'Checker', 'チェッカー', '체커', 'Damero', 'Damier', 'Raster'],
-  bgCheckerLight: ['浅棋盘格', '淺棋盤格', '淺棋盤格', 'Light Checker', '明チェッカー', '밝은 체커', 'Damero claro', 'Damier clair', 'Helles Raster'],
-  bgCheckerDark: ['深棋盘格', '深棋盤格', '深棋盤格', 'Dark Checker', '暗チェッカー', '어두운 체커', 'Damero oscuro', 'Damier sombre', 'Dunkles Raster'],
-  bgDark: ['深色底', '深色底', '深色底', 'Dark', 'ダーク', '어둡게', 'Oscuro', 'Sombre', 'Dunkel'],
-  bgLight: ['浅色底', '淺色底', '淺色底', 'Light', 'ライト', '밝게', 'Claro', 'Clair', 'Hell'],
-  fitWin: ['适应窗口', '適應視窗', '適應視窗', 'Fit', '全体表示', '맞춤', 'Ajustar', 'Ajuster', 'Anpassen'],
-  zoom100: ['1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1'],
-  copySvg: ['复制 SVG', '複製 SVG', '複製 SVG', 'Copy SVG', 'SVG コピー', 'SVG 복사', 'Copiar SVG', 'Copier SVG', 'SVG kopieren'],
-  copyText: ['复制内容', '複製內容', '複製內容', 'Copy', 'コピー', '복사', 'Copiar', 'Copier', 'Kopieren'],
-  prevFrame: ['< 1帧', '< 1幀', '< 1格', '-1F', '< 1F', '-1F', '-1F', '-1F', '-1F'],
-  nextFrame: ['1帧 >', '1幀 >', '1格 >', '+1F', '1F >', '+1F', '+1F', '+1F', '+1F'],
-  playPause: ['播放 / 暂停', '播放 / 暫停', '播放 / 暫停', 'Play / Pause', '再生 / 一時停止', '재생 / 일시정지', 'Reproducir / Pausa', 'Lire / Pause', 'Wiedergabe / Pause'],
-  loopOne: ['循环', '循環', '循環', 'Loop', 'ループ', '반복', 'Bucle', 'Boucle', 'Schleife'],
-  setPointA: ['设 A 点', '設 A 點', '設 A 點', 'Set A', 'A点', 'A 지정', 'Fijar A', 'Définir A', 'A setzen'],
-  setPointB: ['设 B 点', '設 B 點', '設 B 點', 'Set B', 'B点', 'B 지정', 'Fijar B', 'Définir B', 'B setzen'],
-  clearAB: ['清除 A-B', '清除 A-B', '清除 A-B', 'Clear A-B', 'A-B解除', 'A-B 해제', 'Borrar A-B', 'Effacer A-B', 'A-B löschen'],
-  saveFrame: ['下载帧 PNG', '下載幀 PNG', '下載格 PNG', 'Save Frame', 'フレーム保存', '프레임 저장', 'Guardar fotograma', 'Enregistrer l’image', 'Frame speichern'],
-  copyFrame: ['复制帧', '複製幀', '複製格', 'Copy Frame', 'フレームコピー', '프레임 복사', 'Copiar fotograma', 'Copier l’image', 'Frame kopieren'],
-  addMarker: ['+ 打点', '+ 打點', '+ 打點', '+ Marker', '+ マーカー', '+ 마커', '+ Marcador', '+ Marqueur', '+ Marker'],
-  copyMarkers: ['复制时间点', '複製時間點', '複製時間點', 'Copy Timecodes', 'タイムコードコピー', '타임코드 복사', 'Copiar códigos', 'Copier les codes', 'Timecodes kopieren'],
-  vpDesktop: ['桌面 100%', '桌面 100%', '桌面 100%', 'Desktop 100%', 'デスクトップ', '데스크톱 100%', 'Escritorio 100%', 'Bureau 100%', 'Desktop 100%'],
-  vpTablet: ['平板 768px', '平板 768px', '平板 768px', 'Tablet 768px', 'タブレット 768', '태블릿 768px', 'Tableta 768px', 'Tablette 768px', 'Tablet 768px'],
-  vpMobile: ['手机 390px', '手機 390px', '手機 390px', 'Mobile 390px', 'モバイル 390', '모바일 390px', 'Móvil 390px', 'Mobile 390px', 'Mobil 390px'],
-  reloadBtn: ['刷新', '重新整理', '重新整理', 'Reload', '再読込', '새로고침', 'Recargar', 'Recharger', 'Neu laden'],
-  filterPh: ['搜索过滤数据行…', '搜尋過濾資料列…', '搜尋過濾資料行…', 'Filter rows…', '行を絞り込む…', '행 필터링…', 'Filtrar filas…', 'Filtrer les lignes…', 'Zeilen filtern…'],
-  loadMore: ['加载更多切片', '載入更多切片', '載入更多切片', 'Load More', 'さらに読み込む', '더 불러오기', 'Cargar más', 'Charger plus', 'Mehr laden'],
-  prevPage: ['上一页', '上一頁', '上一頁', 'Prev', '前へ', '이전', 'Anterior', 'Préc.', 'Zurück'],
-  nextPage: ['下一页', '下一頁', '下一頁', 'Next', '次へ', '다음', 'Siguiente', 'Suiv.', 'Weiter'],
-  rowsUnit: ['行', '列', '行', 'rows', '行', '행', 'filas', 'lignes', 'Zeilen'],
-  colsUnit: ['列', '欄', '欄', 'cols', '列', '열', 'cols', 'cols', 'Spalten'],
-  fontPh: ['输入样张测试文本…', '輸入樣張測試文字…', '輸入測試文字…', 'Type sample text…', 'テスト文字列を入力…', '샘플 텍스트 입력…', 'Escribe texto de prueba…', 'Saisir un texte d’essai…', 'Beispieltext eingeben…'],
-  fontLiga: ['编程连字', '程式連字', '代碼連字', 'Ligatures', '合字', '합자', 'Ligaduras', 'Ligatures', 'Ligaturen'],
-  wrapLines: ['自动换行', '自動換行', '自動換行', 'Wrap', '折り返し', '줄 바꿈', 'Ajuste de línea', 'Retour à la ligne', 'Zeilenumbruch'],
-  copiedOk: ['已复制到剪贴板', '已複製到剪貼簿', '已複製到剪貼簿', 'Copied to clipboard', 'コピーしました', '클립보드에 복사됨', 'Copiado al portapapeles', 'Copié dans le presse-papiers', 'In Zwischenablage kopiert'],
-  savedPng: ['已导出 PNG', '已匯出 PNG', '已匯出 PNG', 'PNG exported', 'PNGを書き出しました', 'PNG 내보내기 완료', 'PNG exportado', 'PNG exporté', 'PNG exportiert'],
-  loading: ['正在加载…', '正在載入…', '載入緊…', 'Loading…', '読み込み中…', '불러오는 중…', 'Cargando…', 'Chargement…', 'Wird geladen…'],
-  emptyData: ['暂无可展示内容', '暫無可顯示內容', '暫時冇內容顯示', 'No content to display', '表示するデータがありません', '표시할 내용이 없습니다', 'Sin contenido para mostrar', 'Aucun contenu à afficher', 'Keine Inhalte anzuzeigen'],
-  loadError: ['加载失败', '載入失敗', '載入失敗', 'Failed to load file', '読み込みに失敗しました', '파일을 불러오지 못했습니다', 'Error al cargar el archivo', 'Échec du chargement', 'Datei konnte nicht geladen werden'],
-  waitingMermaid: ['等待传入图表数据…', '等待傳入圖表資料…', '等待傳入圖表數據…', 'Waiting for diagram payload…', '図表データを待機中…', '다이어그램 데이터 대기 중…', 'Esperando datos del diagrama…', 'En attente du diagramme…', 'Warte auf Diagrammdaten…'],
-  sandboxIsolated: ['沙盒隔离', '沙盒隔離', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Aislado en sandbox', 'Isolé en sandbox', 'Sandbox-isoliert'],
+  viewCanvas: ['画布', '畫布', 'Canvas', 'キャンバス', '캔버스', 'Lienzo', 'Canevas', 'Leinwand'],
+  viewSource: ['源码', '原始碼', 'Source', 'ソース', '소스', 'Código', 'Source', 'Quelltext'],
+  viewPreview: ['预览', '預覽', 'Preview', 'プレビュー', '미리보기', 'Vista previa', 'Aperçu', 'Vorschau'],
+  viewSplit: ['对照', '對照', 'Split', '分割', '분할', 'Dividido', 'Scindé', 'Geteilt'],
+  viewTable: ['表格', '表格', 'Table', 'テーブル', '표', 'Tabla', 'Tableau', 'Tabelle'],
+  viewRaw: ['纯文本', '純文字', 'Raw Text', 'テキスト', '원문', 'Texto sin formato', 'Texte brut', 'Rohtext'],
+  bgChecker: ['棋盘格', '棋盤格', 'Checker', 'チェッカー', '체커', 'Damero', 'Damier', 'Raster'],
+  bgCheckerLight: ['浅棋盘格', '淺棋盤格', 'Light Checker', '明チェッカー', '밝은 체커', 'Damero claro', 'Damier clair', 'Helles Raster'],
+  bgCheckerDark: ['深棋盘格', '深棋盤格', 'Dark Checker', '暗チェッカー', '어두운 체커', 'Damero oscuro', 'Damier sombre', 'Dunkles Raster'],
+  bgDark: ['深色底', '深色底', 'Dark', 'ダーク', '어둡게', 'Oscuro', 'Sombre', 'Dunkel'],
+  bgLight: ['浅色底', '淺色底', 'Light', 'ライト', '밝게', 'Claro', 'Clair', 'Hell'],
+  fitWin: ['适应窗口', '適應視窗', 'Fit', '全体表示', '맞춤', 'Ajustar', 'Ajuster', 'Anpassen'],
+  zoom100: ['1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1', '1:1'],
+  copySvg: ['复制 SVG', '複製 SVG', 'Copy SVG', 'SVG コピー', 'SVG 복사', 'Copiar SVG', 'Copier SVG', 'SVG kopieren'],
+  copyText: ['复制内容', '複製內容', 'Copy', 'コピー', '복사', 'Copiar', 'Copier', 'Kopieren'],
+  prevFrame: ['< 1帧', '< 1幀', '-1F', '< 1F', '-1F', '-1F', '-1F', '-1F'],
+  nextFrame: ['1帧 >', '1幀 >', '+1F', '1F >', '+1F', '+1F', '+1F', '+1F'],
+  playPause: ['播放 / 暂停', '播放 / 暫停', 'Play / Pause', '再生 / 一時停止', '재생 / 일시정지', 'Reproducir / Pausa', 'Lire / Pause', 'Wiedergabe / Pause'],
+  loopOne: ['循环', '循環', 'Loop', 'ループ', '반복', 'Bucle', 'Boucle', 'Schleife'],
+  setPointA: ['设 A 点', '設 A 點', 'Set A', 'A点', 'A 지정', 'Fijar A', 'Définir A', 'A setzen'],
+  setPointB: ['设 B 点', '設 B 點', 'Set B', 'B点', 'B 지정', 'Fijar B', 'Définir B', 'B setzen'],
+  clearAB: ['清除 A-B', '清除 A-B', 'Clear A-B', 'A-B解除', 'A-B 해제', 'Borrar A-B', 'Effacer A-B', 'A-B löschen'],
+  saveFrame: ['下载帧 PNG', '下載幀 PNG', 'Save Frame', 'フレーム保存', '프레임 저장', 'Guardar fotograma', 'Enregistrer l’image', 'Frame speichern'],
+  copyFrame: ['复制帧', '複製幀', 'Copy Frame', 'フレームコピー', '프레임 복사', 'Copiar fotograma', 'Copier l’image', 'Frame kopieren'],
+  addMarker: ['+ 打点', '+ 打點', '+ Marker', '+ マーカー', '+ 마커', '+ Marcador', '+ Marqueur', '+ Marker'],
+  copyMarkers: ['复制时间点', '複製時間點', 'Copy Timecodes', 'タイムコードコピー', '타임코드 복사', 'Copiar códigos', 'Copier les codes', 'Timecodes kopieren'],
+  vpDesktop: ['桌面 100%', '桌面 100%', 'Desktop 100%', 'デスクトップ', '데스크톱 100%', 'Escritorio 100%', 'Bureau 100%', 'Desktop 100%'],
+  vpTablet: ['平板 768px', '平板 768px', 'Tablet 768px', 'タブレット 768', '태블릿 768px', 'Tableta 768px', 'Tablette 768px', 'Tablet 768px'],
+  vpMobile: ['手机 390px', '手機 390px', 'Mobile 390px', 'モバイル 390', '모바일 390px', 'Móvil 390px', 'Mobile 390px', 'Mobil 390px'],
+  reloadBtn: ['刷新', '重新整理', 'Reload', '再読込', '새로고침', 'Recargar', 'Recharger', 'Neu laden'],
+  filterPh: ['搜索过滤数据行…', '搜尋過濾資料列…', 'Filter rows…', '行を絞り込む…', '행 필터링…', 'Filtrar filas…', 'Filtrer les lignes…', 'Zeilen filtern…'],
+  loadMore: ['加载更多切片', '載入更多切片', 'Load More', 'さらに読み込む', '더 불러오기', 'Cargar más', 'Charger plus', 'Mehr laden'],
+  prevPage: ['上一页', '上一頁', 'Prev', '前へ', '이전', 'Anterior', 'Préc.', 'Zurück'],
+  nextPage: ['下一页', '下一頁', 'Next', '次へ', '다음', 'Siguiente', 'Suiv.', 'Weiter'],
+  rowsUnit: ['行', '列', 'rows', '行', '행', 'filas', 'lignes', 'Zeilen'],
+  colsUnit: ['列', '欄', 'cols', '列', '열', 'cols', 'cols', 'Spalten'],
+  fontPh: ['输入样张测试文本…', '輸入樣張測試文字…', 'Type sample text…', 'テスト文字列を入力…', '샘플 텍스트 입력…', 'Escribe texto de prueba…', 'Saisir un texte d’essai…', 'Beispieltext eingeben…'],
+  fontLiga: ['编程连字', '程式連字', 'Ligatures', '合字', '합자', 'Ligaduras', 'Ligatures', 'Ligaturen'],
+  wrapLines: ['自动换行', '自動換行', 'Wrap', '折り返し', '줄 바꿈', 'Ajuste de línea', 'Retour à la ligne', 'Zeilenumbruch'],
+  copiedOk: ['已复制到剪贴板', '已複製到剪貼簿', 'Copied to clipboard', 'コピーしました', '클립보드에 복사됨', 'Copiado al portapapeles', 'Copié dans le presse-papiers', 'In Zwischenablage kopiert'],
+  savedPng: ['已导出 PNG', '已匯出 PNG', 'PNG exported', 'PNGを書き出しました', 'PNG 내보내기 완료', 'PNG exportado', 'PNG exporté', 'PNG exportiert'],
+  loading: ['正在加载…', '正在載入…', 'Loading…', '読み込み中…', '불러오는 중…', 'Cargando…', 'Chargement…', 'Wird geladen…'],
+  emptyData: ['暂无可展示内容', '暫無可顯示內容', 'No content to display', '表示するデータがありません', '표시할 내용이 없습니다', 'Sin contenido para mostrar', 'Aucun contenu à afficher', 'Keine Inhalte anzuzeigen'],
+  loadError: ['加载失败', '載入失敗', 'Failed to load file', '読み込みに失敗しました', '파일을 불러오지 못했습니다', 'Error al cargar el archivo', 'Échec du chargement', 'Datei konnte nicht geladen werden'],
+  waitingMermaid: ['等待传入图表数据…', '等待傳入圖表資料…', 'Waiting for diagram payload…', '図表データを待機中…', '다이어그램 데이터 대기 중…', 'Esperando datos del diagrama…', 'En attente du diagramme…', 'Warte auf Diagrammdaten…'],
+  sandboxIsolated: ['沙盒隔离', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Aislado en sandbox', 'Isolé en sandbox', 'Sandbox-isoliert'],
 };
+for (const [k, v] of Object.entries(WORKBENCH_I18N_TR)) { if (WORKBENCH_I18N[k]) WORKBENCH_I18N[k].push(v); }
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -589,7 +514,15 @@ html, body {
 `;
 
 function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
-  const LANG_IDX = { 'zh-CN': 0, 'zh-TW': 1, yue: 2, en: 3, ja: 4, ko: 5, es: 6, fr: 7, de: 8 };
+  const LANG_IDX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8 };
+  const normalizeLang = (raw) => {
+    const s = String(raw || '').trim();
+    const lo = s.toLowerCase();
+    if (lo === 'yue' || lo.startsWith('yue-') || lo === 'zh-yue' || lo.includes('cantonese')) return 'zh-CN';
+    if (lo === 'zh-hk' || lo === 'zh-mo' || lo === 'zh-tw' || lo.startsWith('zh-hant')) return 'zh-TW';
+    if (lo === 'tr' || lo.startsWith('tr-') || lo === 'turkish' || lo === 'türkçe') return 'tr';
+    return Object.prototype.hasOwnProperty.call(LANG_IDX, s) ? s : 'zh-CN';
+  };
   const urlQs = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
   const readHashParams = () =>
     new URLSearchParams(typeof location !== 'undefined' && location.hash ? location.hash.slice(1) : '');
@@ -598,10 +531,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
   const state = {
     baseUrl: INIT_STATE.baseUrl || (typeof location !== 'undefined' ? location.origin : ''),
     token: INIT_STATE.token || urlQs.get('token') || '',
-    transport: INIT_STATE.transport === 'postMessage' ? 'postMessage' : 'http',
-    bridgeToken: typeof INIT_STATE.bridgeToken === 'string' ? INIT_STATE.bridgeToken : '',
     path: INIT_STATE.path || urlQs.get('path') || '',
-    ssh: INIT_STATE.ssh || urlQs.get('ssh') || '',
     name: INIT_STATE.name || hashQs.get('title') || urlQs.get('name') || urlQs.get('title') || '',
     kind: INIT_STATE.kind || urlQs.get('kind') || 'auto',
     theme: INIT_STATE.theme || urlQs.get('theme') || 'dark',
@@ -616,107 +546,15 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     textBuffer: '',
     truncated: false,
     nextOffset: 0,
-    bypassCache: false,
     onThemeRefresh: null,
     cleanupFn: null,
   };
-  const isPostMessageTransport = state.transport === 'postMessage' && Boolean(state.bridgeToken);
-  const pendingBridgeRpc = new Map();
-  let bridgeSeq = 0;
-
-  function bridgeRpc(action, payload = {}) {
-    if (!isPostMessageTransport || !window.parent || window.parent === window) {
-      return Promise.reject(new Error('Workbench bridge unavailable'));
-    }
-    const id = `wb-${++bridgeSeq}-${Date.now().toString(36)}`;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        pendingBridgeRpc.delete(id);
-        reject(new Error('Workbench bridge RPC timeout'));
-      }, 30000);
-      pendingBridgeRpc.set(id, { resolve, reject, timer });
-      try {
-        window.parent.postMessage(
-          {
-            __agOmniWbBridge: true,
-            token: state.bridgeToken,
-            id,
-            action,
-            payload,
-          },
-          '*'
-        );
-      } catch (err) {
-        clearTimeout(timer);
-        pendingBridgeRpc.delete(id);
-        reject(err);
-      }
-    });
-  }
-
-  function decodeBase64ToBytes(b64) {
-    const bin = atob(String(b64 || ''));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return bytes;
-  }
-
-  async function fetchMeta(params = {}) {
-    if (isPostMessageTransport) {
-      return await bridgeRpc('workbenchMeta', params);
-    }
-    const res = await fetch(buildApiUrl('/meta', params));
-    const meta = await res.json();
-    if (!res.ok) {
-      return { ok: false, error: meta?.error || `HTTP ${res.status}` };
-    }
-    return meta;
-  }
-
-  async function fetchStreamText(params = {}) {
-    if (isPostMessageTransport) {
-      const res = await bridgeRpc('workbenchStream', params);
-      if (!res || !res.ok || typeof res.base64 !== 'string') return '';
-      return new TextDecoder('utf-8').decode(decodeBase64ToBytes(res.base64));
-    }
-    const r = await fetch(buildApiUrl('/stream', params));
-    return r.ok ? await r.text() : '';
-  }
-
-  async function fetchStreamArrayBuffer(params = {}, signal) {
-    if (isPostMessageTransport) {
-      const res = await bridgeRpc('workbenchStream', params);
-      if (!res || !res.ok || typeof res.base64 !== 'string') return null;
-      return decodeBase64ToBytes(res.base64).buffer;
-    }
-    const r = await fetch(buildApiUrl('/stream', params), signal ? { signal } : undefined);
-    return r.ok ? await r.arrayBuffer() : null;
-  }
-
-  async function resolveStreamMediaUrl(params = {}) {
-    if (isPostMessageTransport) {
-      const res = await bridgeRpc('workbenchStream', params);
-      if (!res || !res.ok || typeof res.base64 !== 'string') {
-        return { url: '', mime: '', revoke: () => {} };
-      }
-      const bytes = decodeBase64ToBytes(res.base64);
-      const blob = new Blob([bytes], { type: res.mime || 'application/octet-stream' });
-      const objUrl = URL.createObjectURL(blob);
-      return {
-        url: objUrl,
-        mime: res.mime || '',
-        revoke: () => {
-          try { URL.revokeObjectURL(objUrl); } catch {}
-        },
-      };
-    }
-    return { url: buildApiUrl('/stream', params), mime: '', revoke: () => {} };
-  }
 
   function tr(key) {
     const row = I18N_TABLE[key];
     if (!row) return key;
-    const idx = Object.prototype.hasOwnProperty.call(LANG_IDX, state.lang) ? LANG_IDX[state.lang] : 0;
+    const norm = normalizeLang(state.lang);
+    const idx = Object.prototype.hasOwnProperty.call(LANG_IDX, norm) ? LANG_IDX[norm] : 0;
     return row[idx] !== undefined ? row[idx] : row[0];
   }
 
@@ -734,7 +572,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     const qs = new URLSearchParams();
     if (state.token) qs.set('token', state.token);
     if (state.path && extraParams.path === undefined) qs.set('path', state.path);
-    if (state.ssh && extraParams.ssh === undefined) qs.set('ssh', state.ssh);
     for (const [k, v] of Object.entries(extraParams)) {
       if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
     }
@@ -761,19 +598,9 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
   }
 
   async function copyPlainText(txt) {
-    const textStr = String(txt || '');
-    if (isPostMessageTransport) {
-      try {
-        const res = await bridgeRpc('copyText', { text: textStr });
-        if (res && res.ok) {
-          showToast(tr('copiedOk'));
-          return true;
-        }
-      } catch {}
-    }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(textStr);
+        await navigator.clipboard.writeText(String(txt || ''));
         showToast(tr('copiedOk'));
         return true;
       }
@@ -1597,7 +1424,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     img.src = url;
   }
 
-  // ── Engine 2 & 5: Pan-Zoom Vector / Bitmap / Mermaid Stage ───────────────
+  // Engine 2 & 5: Pan-Zoom Vector / Bitmap / Mermaid Stage
   function mountPanZoomStage({ isVector, svgMarkup, imgUrl, rawSource }) {
     let viewMode = 'canvas';
     let backdrop = 'checker';
@@ -1821,27 +1648,13 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
 
+    const streamUrl = buildApiUrl('/stream');
     const wrap = el('div', 'wb-media-wrap');
     const mediaEl = document.createElement(isAudio ? 'audio' : 'video');
     mediaEl.crossOrigin = 'anonymous';
     mediaEl.controls = true;
     mediaEl.preload = 'metadata';
-    let mediaDisposed = false;
-    let revokeMediaUrl = null;
-    if (isPostMessageTransport) {
-      resolveStreamMediaUrl()
-        .then((resolved) => {
-          if (mediaDisposed) {
-            resolved.revoke();
-            return;
-          }
-          revokeMediaUrl = resolved.revoke;
-          if (resolved.url) mediaEl.src = resolved.url;
-        })
-        .catch(() => {});
-    } else {
-      mediaEl.src = buildApiUrl('/stream');
-    }
+    mediaEl.src = streamUrl;
 
     let pointA = null;
     let pointB = null;
@@ -2185,7 +1998,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       const waveAbortCtl = typeof AbortController === 'function' ? new AbortController() : null;
       const maxDecodeBytes = 8 * 1024 * 1024;
       if (state.meta && state.meta.size > 0 && state.meta.size <= maxDecodeBytes && typeof AudioContext !== 'undefined') {
-        fetchStreamArrayBuffer({}, waveAbortCtl ? waveAbortCtl.signal : undefined)
+        fetch(streamUrl, waveAbortCtl ? { signal: waveAbortCtl.signal } : undefined)
+          .then((r) => (r.ok ? r.arrayBuffer() : null))
           .then(async (buf) => {
             if (!buf || waveAborted) return;
             const OfflineOrCtx = window.OfflineAudioContext || window.AudioContext;
@@ -2227,11 +2041,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     state.onThemeRefresh = isAudio ? drawWaveformOnce : null;
 
     return () => {
-      mediaDisposed = true;
-      if (typeof revokeMediaUrl === 'function') {
-        revokeMediaUrl();
-        revokeMediaUrl = null;
-      }
       state.onThemeRefresh = null;
       if (typeof state._abortWaveDecode === 'function') {
         state._abortWaveDecode();
@@ -2281,38 +2090,16 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
 
     if (isPdf && isVerifiedPdfResource()) {
       const frame = el('iframe', 'wb-pdf-frame');
-      let pdfDisposed = false;
-      let revokePdfUrl = null;
-      const loadPdfFrame = async (bypassCache = false) => {
-        if (isPostMessageTransport) {
-          const resolved = await resolveStreamMediaUrl(bypassCache ? { bypassCache: true } : {});
-          if (pdfDisposed) {
-            resolved.revoke();
-            return;
-          }
-          if (typeof revokePdfUrl === 'function') revokePdfUrl();
-          revokePdfUrl = resolved.revoke;
-          if (resolved.url) frame.src = resolved.url;
-        } else {
-          frame.src = buildApiUrl('/stream', bypassCache ? { _t: Date.now() } : {});
-        }
-      };
-      void loadPdfFrame(false);
+      frame.src = buildApiUrl('/stream');
       const btnReload = el('button', 'wb-btn', tr('reloadBtn'));
       btnReload.type = 'button';
       btnReload.onclick = () => {
-        void loadPdfFrame(true);
+        frame.src = buildApiUrl('/stream', { _t: Date.now() });
       };
       toolsEl.appendChild(btnReload);
       setMetaPills([state.meta?.size ? formatBytes(state.meta.size) : 'PDF']);
       stageEl.appendChild(frame);
-      return () => {
-        pdfDisposed = true;
-        if (typeof revokePdfUrl === 'function') {
-          revokePdfUrl();
-          revokePdfUrl = null;
-        }
-      };
+      return () => {};
     }
 
     let vpMode = 'desktop';
@@ -2365,7 +2152,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         srcPane.hidden = id === 'preview';
         if (id !== 'preview' && !state.textBuffer && state.path) {
           try {
-            const m = await fetchMeta({ headBytes: 262144, offset: 0 });
+            const m = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: 0 })).then((r) => r.json());
             if (m && typeof m.textSlice === 'string') {
               state.textBuffer = m.textSlice;
               srcPane.textContent = state.textBuffer;
@@ -2379,17 +2166,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     const btnReload = el('button', 'wb-btn', tr('reloadBtn'));
     btnReload.type = 'button';
     btnReload.onclick = () => {
-      if (isPostMessageTransport && state.path) {
-        void fetchStreamText({ bypassCache: true })
-          .then((freshHtml) => {
-            if (freshHtml) {
-              state.textBuffer = freshHtml;
-              srcPane.textContent = freshHtml;
-              frame.srcdoc = injectSrcdocCspMeta(freshHtml);
-            }
-          })
-          .catch(() => {});
-      } else if (sandboxUrl) {
+      if (sandboxUrl) {
         const sep = sandboxUrl.includes('?') ? '&' : '?';
         frame.src = `${sandboxUrl}${sep}_t=${Date.now()}`;
       } else if (state.rawContent && !state.path) {
@@ -2402,30 +2179,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     if (state.rawContent && !state.path) {
       frame.srcdoc = injectSrcdocCspMeta(state.rawContent);
       srcPane.textContent = state.rawContent;
-    } else if (isPostMessageTransport) {
-      const showSandboxFail = () => {
-        frame.removeAttribute('src');
-        frame.removeAttribute('srcdoc');
-        const errBox = el('div', 'wb-empty', tr('loadError'));
-        frameWrap.replaceChildren(errBox);
-      };
-      const loadRemoteHtml =
-        state.textBuffer && !state.truncated
-          ? Promise.resolve(state.textBuffer)
-          : fetchStreamText();
-      loadRemoteHtml
-        .then((htmlTxt) => {
-          if (htmlTxt) {
-            state.textBuffer = htmlTxt;
-            srcPane.textContent = htmlTxt;
-            frame.srcdoc = injectSrcdocCspMeta(htmlTxt);
-          } else {
-            showSandboxFail();
-          }
-        })
-        .catch(() => {
-          showSandboxFail();
-        });
     } else if (state.sandboxUrl) {
       sandboxUrl = state.sandboxUrl.startsWith('http')
         ? state.sandboxUrl
@@ -2612,7 +2365,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (!state.truncated || !state.nextOffset) return;
       btnMore.disabled = true;
       try {
-        const nextMeta = await fetchMeta({ headBytes: 262144, offset: state.nextOffset });
+        const nextMeta = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: state.nextOffset })).then((r) => r.json());
         if (nextMeta && typeof nextMeta.textSlice === 'string') {
           state.textBuffer += nextMeta.textSlice;
           state.truncated = Boolean(nextMeta.truncated);
@@ -2712,21 +2465,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
 
     let loadedFontFace = null;
     let disposed = false;
-    let revokeFontUrl = null;
     if (typeof FontFace === 'function' && document.fonts) {
-      resolveStreamMediaUrl()
-        .then((resolved) => {
-          if (disposed) {
-            resolved.revoke();
-            return null;
-          }
-          revokeFontUrl = resolved.revoke;
-          if (!resolved.url) throw new Error('Missing font URL');
-          const face = new FontFace(familyName, `url("${resolved.url}")`);
-          return face.load();
-        })
+      const face = new FontFace(familyName, `url("${buildApiUrl('/stream')}")`);
+      face
+        .load()
         .then((loaded) => {
-          if (!loaded || disposed) return;
+          if (disposed) return;
           loadedFontFace = loaded;
           document.fonts.add(loaded);
         })
@@ -2738,10 +2482,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     return () => {
       disposed = true;
-      if (typeof revokeFontUrl === 'function') {
-        revokeFontUrl();
-        revokeFontUrl = null;
-      }
       if (loadedFontFace && document.fonts && typeof document.fonts.delete === 'function') {
         try { document.fonts.delete(loadedFontFace); } catch {}
         loadedFontFace = null;
@@ -2749,7 +2489,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     };
   }
 
-  // ── Fallback Plain Text Stage ─────────────────────────────────────────────
+  // Fallback Plain Text Stage
   function mountPlainTextStage() {
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
@@ -2784,7 +2524,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         loadingMore = true;
         btnMore.disabled = true;
         try {
-          const nextMeta = await fetchMeta({ headBytes: 262144, offset: state.nextOffset });
+          const nextMeta = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: state.nextOffset })).then((r) => r.json());
           if (loadSeq !== mountSeq) return;
           if (nextMeta && typeof nextMeta.textSlice === 'string') {
             state.textBuffer += nextMeta.textSlice;
@@ -2806,7 +2546,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     return () => {};
   }
 
-  // ── Master Loader & Dispatcher ────────────────────────────────────────────
+  // Master Loader & Dispatcher
   let loadSeq = 0;
 
   async function mountCurrentResource() {
@@ -2826,12 +2566,11 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     // Fetch /meta when path is given and not pure in-memory payload
     if (state.path && !state.rawContent) {
       stageEl.replaceChildren(el('div', 'wb-empty', tr('loading')));
-      const bypass = Boolean(state.bypassCache);
-      state.bypassCache = false;
       try {
-        const meta = await fetchMeta({ headBytes: 262144, offset: 0, bypassCache: bypass });
+        const res = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: 0 }));
+        const meta = await res.json();
         if (seq !== loadSeq) return;
-        if (!meta || meta.ok === false) {
+        if (!res.ok || meta?.ok === false) {
           stageEl.replaceChildren(el('div', 'wb-empty', `${tr('loadError')}${meta?.error ? ': ' + meta.error : ''}`));
           return;
         }
@@ -2873,29 +2612,16 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     } else if (state.kind === 'audio') {
       state.cleanupFn = mountMediaStage(true);
     } else if (state.kind === 'image') {
-      if (isPostMessageTransport) {
-        const media = await resolveStreamMediaUrl();
-        if (seq !== loadSeq) {
-          media.revoke();
-          return;
-        }
-        const stageCleanup = mountPanZoomStage({ isVector: false, imgUrl: media.url });
-        state.cleanupFn = () => {
-          try { stageCleanup?.(); } catch {}
-          media.revoke();
-        };
-      } else {
-        state.cleanupFn = mountPanZoomStage({ isVector: false, imgUrl: buildApiUrl('/stream') });
-      }
+      state.cleanupFn = mountPanZoomStage({ isVector: false, imgUrl: buildApiUrl('/stream') });
     } else if (state.kind === 'svg' || state.kind === 'mermaid') {
       let svgTxt = state.rawContent || state.textBuffer || '';
       if (!svgTxt && state.path && state.kind === 'svg') {
         try {
-          svgTxt = await fetchStreamText();
+          svgTxt = await fetch(buildApiUrl('/stream')).then((r) => (r.ok ? r.text() : ''));
         } catch {}
       } else if (state.truncated && state.path && state.kind === 'svg') {
         try {
-          const fullTxt = await fetchStreamText();
+          const fullTxt = await fetch(buildApiUrl('/stream')).then((r) => (r.ok ? r.text() : ''));
           if (fullTxt) svgTxt = fullTxt;
         } catch {}
       }
@@ -2949,20 +2675,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     const d = ev.data;
     if (!d || typeof d !== 'object') return;
 
-    if (d.__agOmniWbBridgeResp === true && d.token === state.bridgeToken && typeof d.id === 'string') {
-      const pending = pendingBridgeRpc.get(d.id);
-      if (pending) {
-        pendingBridgeRpc.delete(d.id);
-        clearTimeout(pending.timer);
-        if (d.ok === false && d.transportError) {
-          pending.reject(new Error(d.error || 'Workbench bridge error'));
-        } else {
-          pending.resolve(d.result);
-        }
-      }
-      return;
-    }
-
     if (d.type === 'theme-change' && d.payload) {
       if (d.payload.themeType === 'light' || d.payload.themeType === 'dark') {
         state.theme = d.payload.themeType;
@@ -2988,7 +2700,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         if (!d.path || d.path === state.path) {
           state.meta = null;
           state.textBuffer = '';
-          state.bypassCache = true;
           void mountCurrentResource();
         }
       }
@@ -3067,8 +2778,18 @@ export function renderWorkbenchHtml(ctx = {}) {
   const accent = ['follow', 'cobalt', 'iris', 'amber', 'mono'].includes(rawAccent) ? rawAccent : 'follow';
   const rawCorners = ctx.corners || ctx.cornerStyle || 'balanced';
   const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
-  const rawLang = ctx.lang || ctx.language || 'zh-CN';
-  const lang = ['zh-CN', 'zh-TW', 'yue', 'en', 'ja', 'ko', 'es', 'fr', 'de'].includes(rawLang) ? rawLang : 'zh-CN';
+  const rawLang = String(ctx.lang || ctx.language || 'zh-CN').trim();
+  const rawLangLow = rawLang.toLowerCase();
+  const lang =
+    rawLangLow === 'yue' || rawLangLow.startsWith('yue-') || rawLangLow === 'zh-yue' || rawLangLow.includes('cantonese')
+      ? 'zh-CN'
+      : rawLangLow === 'zh-hk' || rawLangLow === 'zh-mo' || rawLangLow === 'zh-tw' || rawLangLow.startsWith('zh-hant')
+      ? 'zh-TW'
+      : rawLangLow === 'tr' || rawLangLow.startsWith('tr-') || rawLangLow === 'turkish' || rawLangLow === 'türkçe'
+      ? 'tr'
+      : ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'].includes(rawLang)
+      ? rawLang
+      : 'zh-CN';
   const fileName = String(ctx.name ?? ctx.fileName ?? (extractFileName(filePath) || (resolvedKind === 'mermaid' ? 'Mermaid Diagram' : 'Workbench')));
 
   const explicitKind = rawKind && rawKind !== 'auto' && SUPPORTED_KINDS.has(rawKind) ? rawKind : '';
@@ -3083,10 +2804,7 @@ export function renderWorkbenchHtml(ctx = {}) {
   const initPayload = {
     baseUrl: ctx.baseUrl || '',
     token: ctx.token || '',
-    transport: ctx.transport === 'postMessage' ? 'postMessage' : 'http',
-    bridgeToken: typeof ctx.bridgeToken === 'string' ? ctx.bridgeToken : '',
     path: filePath,
-    ssh: ctx.ssh ? String(ctx.ssh) : '',
     name: ctx.name !== undefined || ctx.fileName !== undefined ? String(ctx.name ?? ctx.fileName) : '',
     kind: initKind,
     theme: ctx.theme ? theme : '',
@@ -3110,7 +2828,7 @@ export function renderWorkbenchHtml(ctx = {}) {
     `bootPrismWorkbench(${serializeSafeJson(initPayload)}, ${serializeSafeJson(WORKBENCH_I18N)});`,
   ].join('\n');
 
-  return `<!DOCTYPE html>
+  return patchWorkbenchHtml(`<!DOCTYPE html>
 <html lang="${escapeHtml(lang)}" data-wb-theme="${escapeHtml(theme)}" data-wb-palette="${escapeHtml(palette)}" data-wb-light-preset="${escapeHtml(lightPreset)}" data-wb-accent="${escapeHtml(accent)}" data-wb-corners="${escapeHtml(corners)}">
 <head>
 <meta charset="utf-8">
@@ -3133,7 +2851,7 @@ export function renderWorkbenchHtml(ctx = {}) {
 <div id="wb-toast" role="status" aria-live="polite"></div>
 <script>${inlineJs}</script>
 </body>
-</html>`;
+</html>`, ctx);
 }
 
 export default {

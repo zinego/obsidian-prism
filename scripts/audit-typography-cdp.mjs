@@ -124,10 +124,37 @@ const AUDIT_EXPRESSION = `(() => {
       const wrap = document.createElement('div');
       wrap.id = '__ag_prism_typo_probe__';
       wrap.style.cssText = 'position:fixed;left:-9999px;top:0;visibility:hidden;pointer-events:none;';
-      wrap.innerHTML =
-        '<pre id="__probe_preview_pre__"><div class="md-code-surface"><div class="min-h-7"><div class="font-sans text-base" id="__probe_minh7_sans__">markdown</div></div><div class="p-3"><div class="bleed-contain font-sans whitespace-normal" id="__probe_bleed__"><ul><li id="__probe_li__"><strong id="__probe_strong__">触发条件：</strong>普通文本<code id="__probe_code__">&lt;= 40</code></li></ul></div></div></div></pre>' +
-        '<div class="font-sans font-semibold" id="__probe_semibold__">Semibold</div>' +
-        '<pre id="__probe_raw_pre__"><div class="p-3"><code id="__probe_raw_code__">const x = 1;</code></div></pre>';
+      const mkEl = (tag, cls, id, txt) => {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (id) n.id = id;
+        if (txt !== undefined) n.textContent = txt;
+        return n;
+      };
+      const previewPre = mkEl('pre', '', '__probe_preview_pre__');
+      const mdSurface = mkEl('div', 'md-code-surface');
+      const minH7 = mkEl('div', 'min-h-7');
+      minH7.appendChild(mkEl('div', 'font-sans text-base', '__probe_minh7_sans__', 'markdown'));
+      const p3 = mkEl('div', 'p-3');
+      const bleed = mkEl('div', 'bleed-contain font-sans whitespace-normal', '__probe_bleed__');
+      const ul = mkEl('ul');
+      const li = mkEl('li', '', '__probe_li__');
+      li.appendChild(mkEl('strong', '', '__probe_strong__', '触发条件：'));
+      li.appendChild(document.createTextNode('普通文本'));
+      li.appendChild(mkEl('code', '', '__probe_code__', '<= 40'));
+      ul.appendChild(li);
+      bleed.appendChild(ul);
+      p3.appendChild(bleed);
+      mdSurface.appendChild(minH7);
+      mdSurface.appendChild(p3);
+      previewPre.appendChild(mdSurface);
+      const rawPre = mkEl('pre', '', '__probe_raw_pre__');
+      const rawP3 = mkEl('div', 'p-3');
+      rawP3.appendChild(mkEl('code', '', '__probe_raw_code__', 'const x = 1;'));
+      rawPre.appendChild(rawP3);
+      wrap.appendChild(previewPre);
+      wrap.appendChild(mkEl('div', 'font-sans font-semibold', '__probe_semibold__', 'Semibold'));
+      wrap.appendChild(rawPre);
       try {
         host.appendChild(wrap);
         const snap = (el) => {

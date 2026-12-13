@@ -1,1318 +1,1121 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(root);
+    module.exports = factory(root, require('./capsule-skin.js'), require('./telemetry-speed-card.js'), require('./side-question-cid.js'));
   } else {
     try { root.__agPrismTelemetry?.destroy?.(); } catch {}
     if (typeof window !== 'undefined' && window !== root) {
       try { window.__agPrismTelemetry?.destroy?.(); } catch {}
     }
-    const api = factory(root);
+    const api = factory(root, root.__agPrismCapsuleSkin, root.__agCsTelemetrySpeedCard, root.__agCsSideQuestionCid);
     root.__agPrismTelemetry = api;
     if (typeof window !== 'undefined') window.__agPrismTelemetry = api;
   }
-})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function (globalRoot) {
+})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function (globalRoot, skinDep, speedCardDep, sqDep) {
   'use strict';
-  const isFn = (v) => typeof v === 'function';
 
-  const BAR_ID = 'ag-pulse-status-bar';
-  const PRISM_BAR_ID = 'ag-prism-pulse-bar';
-  const PRISM_BAR_ATTR = 'data-ag-prism-pulse-bar';
-  const FALLBACK_ATTR = 'data-ag-prism-fallback';
-  const HID_ATTR = 'data-ag-prism-hidden';
-  const METRICS_BINDING = '__agPrismMetricsCall';
-  const WAIT_MS = 1500;
-  const GRACE_MS = 3500;
-  const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-  const TIER_ATTR = 'data-t';
-  const TIER_STYLE_ATTR = 'data-pt';
-  const TIER_VALS = ['0', '1', '1 2', '1 2 3', '1 2 3 4', '1 2 3 4 5'];
-  const expCss = (s) => {
-    const t = ['var(--e)', ':host([data-t~="', '[data-card="', 'color-mix(in srgb,var(--pt-c) ', 'overflow:hidden;white-space:nowrap;', 'transform:scale(.9) translateX(4px);pointer-events:none!important', 'border-radius:', 'background:', 'rgba(148,163,184,', 'font-variant-numeric:tabular-nums'];
-    for (let i = 0; i < t.length; i++) s = s.split('$' + i).join(t[i]);
-    return s.replace(/!(?!important)/g, '!important');
+  const now = Date.now, mx = Math.max, mn = Math.min, rd = Math.round, isArr = Array.isArray;
+  const isFn = (v) => typeof v === 'function', isStr = (v) => typeof v === 'string', isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const gA = (e, k) => e?.getAttribute?.(k), sA = (e, k, v) => e?.setAttribute?.(k, v), rA = (e, k) => e?.removeAttribute?.(k);
+  const syncA = (e, k, v) => { if (gA(e, k) !== v) sA(e, k, v); };
+  const togA = (e, k, on) => (on ? sA(e, k, '1') : rA(e, k));
+  const qs = (e, s) => e?.querySelector?.(s), qsa = (e, s) => e?.querySelectorAll?.(s), cl = (e, s) => e?.closest?.(s);
+  const qAll = (d, s) => {
+    const r = isFn(d?.querySelectorAll) ? Array.from(d.querySelectorAll(s)) : [];
+    if (!r.length && isFn(d?.querySelector)) { const o = d.querySelector(s); if (o) r.push(o); }
+    return r;
   };
-  const TIER_CSS = expCss('[hidden]{display:none!}:host{--e:cubic-bezier(.22,1,.36,1);--pt-c:var(--pv-tint,var(--pulse-ring,#3186ff))}.bar{transition:gap .28s $0}.bar>:is(.chip,.dot){$4max-width:132px;opacity:1;transform-origin:right;transition:max-width .28s $0,opacity .17s ease-out,padding .28s $0,margin .28s $0,gap .28s $0,transform .28s $0,background .16s,border-color .22s,box-shadow .22s}.bar>$2speed"]{max-width:210px}.bar>[data-card="cache"]{max-width:240px}.bar>$2context"]{max-width:136px}.bar>.dot{max-width:16px}:where(.bar>.chip>*:not(.context-ring):not(svg)){$4max-width:108px;flex-shrink:0;opacity:1;transform-origin:right;transition:max-width .28s $0,opacity .17s ease-out,margin .28s $0,padding .28s $0,transform .28s $0}.context-ring{will-change:transform;transition:transform .28s $0}$12"]) :is(.cache-total,.sub-badge,$2cache"] .dim,.countdown,.tf),$14"]) $2context"] .context-label,$15"]) $2context"]>:not(.context-ring){max-width:0!important;flex-shrink:1!important;opacity:0!;margin:0!;padding:0!;$5}$13"]) .bar>:is($2cache"],$2week"]),$14"]) .bar>:is($2speed"],$2five"],.dot){max-width:0!;min-width:0!;flex-shrink:1!;opacity:0!;padding:0!;margin:0!;gap:0!;border:0!;$5}$13"]) .bar>$2cache"]::before,$14"]) .bar>$2context"]::before{opacity:0!;content:none!}$14"]) .bar>$2context"]{margin-left:0!}$14"]) .bar{gap:0}$15"]) $2context"]{width:26px!;min-width:26px!;height:26px!;padding:0!;gap:0!;$6999px!;justify-content:center!;$7$39%,transparent);border:1px solid $328%,$8.28))}$15"]) $2context"]:is(:hover,[aria-expanded="true"]){$7$317%,transparent);border-color:$348%,$8.4));box-shadow:0 0 10px -2px $345%,transparent)}$15"]) .context-ring{transform:scale(1.27)}:host([data-pv-motion="off"]) :is(.bar,.bar *),:host-context(html[data-ag-cs-resizing="1"]) :is(.bar,.bar *){transition:none!}@media (prefers-reduced-motion:reduce){:is(.bar,.bar *){transition:none!}}');
+  const gBR = (e) => e?.getBoundingClientRect?.();
+  const cTry = (f) => { try { f(); } catch {} return null; };
+  const emitBridge = (w, p) => { try { w?.__agPulseExternalBridge?.(p); } catch {} };
+  const tid = (s) => `[data-testid="${s}"]`, tids = (s) => s.split('|').map(tid).join(',');
+  const clrT = (t) => (t !== null && clearTimeout(t), null);
+  const later = (fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; };
+  const on = (e, t, f, c) => (e?.addEventListener?.(t, f, c), () => e?.removeEventListener?.(t, f, c));
+  const onM = (e, vs, f) => { const fs = vs.map((v) => on(e, v, f)); return () => fs.forEach(cTry); };
+  const lruSet = (m, k, v, cap) => { m.delete(k); m.set(k, v); if (m.size > cap) m.delete(m.keys().next().value); };
+  const mkTier = (anc, host) => ({ anc, host, ro: null, raf: 0, fT: 0, bT: 0, pW: 0, hW: !1, lW: 0, lF: '', lB: '', lD: !1 });
 
-  const SHADOW_CSS = expCss(':host,*,::before,::after{box-sizing:border-box}:host,.bar,.chip{display:inline-flex;align-items:center}:host{--ch:#dae2f0db;--mu:#94a0b6b8;--f:#eef1f7;--pv-tint:#3186ff;flex:0 0 auto;position:relative;font:11px/16px var(--font-sans,sans-serif);$9;color:var(--ch);user-select:none;z-index:20}:host-context(html[data-ag-cs-theme="light"]),:host([data-pv-light="1"]){--ch:#1e293b;--mu:#475569;--f:#0f172a;--pv-tint:#2563eb}:host([hidden]),.sub-badge[hidden],.card[hidden],.footnote[hidden],.footnote:empty,:host([data-layout="blocked"])>.bar{display:none!}:host([data-layout="blocked"]){position:fixed!;left:-9999px!;top:-9999px!;width:0!;height:0!;margin:0!;padding:0!;overflow:hidden!;visibility:hidden!;pointer-events:none!}.bar{gap:2px;flex:none}.bar .chip{flex:none;white-space:nowrap;gap:3.5px;height:24px;padding:0 5px;border:0;$65px;$7transparent;color:var(--ch);font:inherit;cursor:pointer;overflow:visible;$9;transition:background .15s,color .15s}.bar .chip:is(:hover,[aria-expanded="true"]){$7rgba(255,255,255,.05);color:var(--f)}:host-context(html[data-ag-cs-theme="light"]) .bar .chip:is(:hover,[aria-expanded="true"]),:host([data-pv-light="1"]) .bar .chip:is(:hover,[aria-expanded="true"]){$7rgba(15,23,42,.05)}.bar .chip strong{font-weight:600}.chip svg{width:12px;height:12px;stroke:currentColor;stroke-width:1.5;fill:none;opacity:.75;flex:none}.bar .chip .dim{color:var(--mu);opacity:.66;font-size:10px}.bar .chip [data-i18n="cache"]{opacity:.62}:host(.icons-only) .tf{display:none!}:host(:not(.icons-only)) :is(.chip[data-card="speed"]>:is(svg,.rounds),.chip[data-card="cache"]>:is(svg:first-child,.cache-total,.dim),.chip[data-card="context"]>.context-label){display:none!}:host(:not(.icons-only)) .bar .chip:not([hidden])~.chip:not([hidden]){position:relative;margin-left:6px}:host(:not(.icons-only)) .bar .chip:not([hidden])~.chip:not([hidden])::before{content:"·";position:absolute;left:-4px;top:50%;transform:translate(-50%,-50%);color:var(--mu);opacity:.32;pointer-events:none}.sub-badge{font-size:10px;opacity:.82;color:var(--primary,#38bdf8);font-weight:500;margin-right:2px}.context-ring{width:11px;height:11px;$650%;$7conic-gradient(var(--pv-tint,#3186ff) var(--used-angle,36deg),$8.28) 0);display:inline-block;position:relative;flex:none}.context-ring::after{content:"";position:absolute;inset:2.2px;$650%;$7var(--card,#141720)}:host-context(html[data-ag-cs-theme="light"]) .context-ring::after,:host([data-pv-light="1"]) .context-ring::after{$7var(--card,#f8fafc)}.card{position:absolute;right:0;left:auto;bottom:calc(100% + 10px);width:min(304px,calc(100vw - 24px));padding:12px 13px;$610px;border:1px solid $8.22);$7var(--card,#12151ef5);color:var(--foreground,#eef1f7);box-shadow:0 16px 40px rgba(0,0,0,.36);z-index:9999}$14"]) .card{right:-84px;width:min(296px,calc(100vw - 32px))}.heading{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-weight:600;margin-bottom:6px}.heading>span:first-child{white-space:nowrap}#context-summary{display:block;font-size:13px;font-weight:600;margin-bottom:2px}#context-tokens{margin:0 0 8px;font-size:11px;opacity:.76}.track{height:5px;$6999px;$7$8.18);overflow:hidden;margin:6px 0 10px}.track>i{display:block;height:100%;width:0%;$6999px;$7linear-gradient(90deg,#2563eb,#38bdf8)}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0;font-size:11px}dt{opacity:.64}dd{margin:0;text-align:right;font-weight:500;$4text-overflow:ellipsis}.footnote{margin:6px 0 0;font-size:10px;opacity:.58}') + TIER_CSS;
+  const BI = 'ag-pulse-status-bar', PI = 'ag-prism-pulse-bar', PA = 'data-ag-prism-pulse-bar', FA = 'data-ag-prism-fallback', HA = 'data-ag-prism-hidden', MB = '__agPrismMetricsCall';
+  const WM = 1500, GM = 3500, SWM = 30, HOM = 180, HCM = 220, LMX = 32;
+  const GRE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const TA = 'data-t', TSA = 'data-pt', TVS = ['0', '1', '1 2', '1 2 3', '1 2 3 4', '1 2 3 4 5'], FVS = ['0', '1', '1 2'];
+  const CID_A = 'data-cascade-id', CID_S = `[${CID_A}]`, CV_S = tid('conversation-view'), AE_A = 'aria-expanded', IB_S = tid('agent-input-box'), MS_S = tid('model-selector-trigger');
+  const SPB = '[data-side-panel-body]', SQ_S = tids('side-question-panel|side-question-tab-content'), AF = [CID_A, 'data-tab-id', 'data-active-tab-id'];
+  const LE = 'local-estimate', RP = 'renderer-proxy', AG = 'data-ag-cs-', CK = 'conversationId', IK = 'includeConversations', QC = 'quotaContext';
+  const FTC = [440, 360], BRC = [680, 620, 530, 440, 360], BRB = [720, 650, 560, 440, 360], WDC = 1080;
+  const FT_S = '.agy-composer-footer,' + tid('input-box-bottom-toolbar'), HC_A = 'data-hover-card-popup', QMA = AG + 'telemetry-quota';
+  const HS = '.agy-home,' + tid('home-greeting'), HA_S = '.agy-home,aside,' + tids('conversation-list-sidebar|conversation-row-sidebar') + ',[hidden],[inert]';
+  const SB_S = 'aside,' + tid('sidebar-split') + '>div:first-child,' + tids('conversation-row-sidebar|project-header') + `,[${HC_A}]`;
+  const IGN_S = tids('autoscroll-viewport|planner-response-text|agent-response|background-task-command|running-items-card')
+    + ',[data-markdown-root],' + SB_S
+    + ',[data-op-thought="1"],.ag-prism-thought-overlay,.ag-cs-conv-aura-host,.ag-cs-crab,.ag-cs-prism-rim-cv,.ag-anim-icon,.ag-cs-thinking-spark,[data-agy-hans-ui],#agy-theme-switcher,#agy-theme-menu,#antigravity-quota-widget,#antigravity-translation-audit,#ag-usage-monitor-capsule,#ag-usage-monitor-portal';
+  const BST = [450, 700, 900, 1100, 1400, 1800, 2200, 2500], BSY_S = tids('input-cancel-button|stop-button|cancel-button|stop-generation-button');
+  const SND_S = tids('input-send-button|send-button') + ',' + IB_S + ' button[type="submit"]';
+  const SLO_S = '[id^="typeahead-item-"][role="option"],' + tid('slash-command-menu') + ' [role="option"],[role="listbox"] [role="option"]';
+  const PT_S = tids('agy-context-ring-trigger|agy-speed-stats-trigger'), UM_S = '#ag-usage-monitor-capsule', CMP_RE = /^\/compact(?:\s|$)/i;
+  const MET_ATTR = AG + 'telemetry-metrics', SC_ATTR = AG + 'telemetry-speed-card', ORD_ATTR = AG + 'telemetry-card-order';
 
-  const isFin = (v) => typeof v === 'number' && Number.isFinite(v);
-  const FB_ROWS = {
-    'zh-CN': '缓存|吞吐速率|首字延迟|最近速率|上下文窗口|当前模型|已用|剩余|代理',
-    'zh-TW': '快取|吞吐速率|首字延遲|最近速率|上下文視窗|目前模型|已用|剩餘|代理',
-    en: 'Cache|Throughput|TTFT|Latest Rate|Context Window|Active Model|used|free| sub',
-    ja: 'キャッシュ|スループット|初回応答|最新速度|コンテキスト|現在のモデル|使用|残り| サブ',
-    ko: '캐시|처리 속도|첫 토큰 지연|최근 속도|컨텍스트 창|현재 모델|사용|여유| 서브',
-    es: 'Caché|Rendimiento|TTFT|Velocidad rec.|Ventana de ctx|Modelo activo|usado|libre| sub',
-    fr: 'Cache|Débit|TTFT|Dernier débit|Fenêtre ctx|Modèle actif|utilisé|libre| sous',
-    de: 'Cache|Durchsatz|TTFT|Akt. Rate|Kontextfenster|Aktives Modell|belegt|frei| Sub',
-  };
-  function normFbLang(raw, win) {
+  const HOST_ATTRS = Object.freeze({
+    [FA]: '1', [PA]: 'true', 'data-ag-owned': '1', 'data-ag-no-i18n': '', translate: 'no',
+    'data-no-translate': 'true', 'data-ag-localization-skip': 'true', 'data-agy-no-translate': 'true', 'data-antigravity-zh-skip': '1',
+  });
+  const HIDE_PROPS = 'position:fixed|left:-9999px|top:-9999px|width:1px|height:1px|opacity:0|pointer-events:none|visibility:hidden|overflow:hidden'.split('|').map((s) => s.split(':'));
+
+  const depOf = (w, k, fb, own = !1) => (own && w && Object.hasOwn(w, k) ? w[k] : w?.[k] || globalRoot?.[k] || (typeof window < 'u' ? window[k] : null) || fb || null);
+  const skinOf = (w) => depOf(w, '__agPrismCapsuleSkin', skinDep, !0);
+  const hasSkin = (w = gW()) => { const s = skinOf(w); return !!(s && isFn(s.createFallbackDom) && isFn(s.paintFallbackDom) && s.TIER_CSS); };
+  const speedCardOf = (w) => depOf(w, '__agCsTelemetrySpeedCard', speedCardDep);
+  const qKind = (g) => skinOf()?.qKind?.(g) || 'other';
+  const chooseQuotaGroupFallback = (gs, m) => skinOf()?.chooseQuotaGroupFallback?.(gs, m) || null;
+  const normLang = (raw, win) => {
     let v = String(raw || '').trim();
     if (!v || v.toLowerCase() === 'auto') {
-      const navObj = win && 'navigator' in win ? win.navigator : (typeof navigator !== 'undefined' ? navigator : null);
-      v = String(navObj?.languages?.[0] || navObj?.language || '').trim();
+      const nv = win && 'navigator' in win ? win.navigator : (typeof navigator < 'u' ? navigator : null);
+      v = String(nv?.languages?.[0] || nv?.language || '').trim();
     }
-    const s = v.toLowerCase().replace(/_/g, '-');
-    if (!s || s === 'auto') return 'en';
-    if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
-    if (/^zh-(tw|hant|hk|mo)/.test(s) || s === 'tw' || s === 'hant') return 'zh-TW';
-    if (/^zh/.test(s)) return 'zh-CN';
-    if (/^(ja|jp)/.test(s) || s === 'japanese') return 'ja';
-    if (/^(ko|kr)/.test(s) || s === 'korean') return 'ko';
-    if (/^es/.test(s) || s === 'spanish') return 'es';
-    if (/^fr/.test(s) || s === 'french') return 'fr';
-    if (/^de/.test(s) || s === 'german') return 'de';
-    return 'en';
-  }
-  const FB_I18N = Object.fromEntries(
-    Object.entries(FB_ROWS).map(([lk, s]) => {
-      const r = s.split('|');
-      return [
-        lk,
-        {
-          cache: r[0], speedHeading: r[1], ttft: r[2], latestRate: r[3],
-          ctxHeading: r[4], curModel: r[5],
-          summary: (p, rem) => `${p}% ${r[6]} · ${rem}% ${r[7]}`,
-          agents: (n) => `${n}${r[8]}`,
-        },
-      ];
-    })
-  );
+    if (!v || v.toLowerCase() === 'auto') return 'en';
+    const ic = win?.__agCsI18nCore || globalRoot?.__agCsI18nCore;
+    return isFn(ic?.normalizeLanguage) ? ic.normalizeLanguage(v, 'en') : (speedCardOf(win)?.normalizeLang?.(v, win) || 'en');
+  };
 
-  function fmtTok(n) {
-    if (!isFin(n) || n < 0) return '—';
-    if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
-    if (n >= 1e3) return `${Math.round(n / 1e3)}K`;
-    return String(Math.round(n));
+  function stepTier(cur, w, cuts) {
+    let t = cur;
+    while (t < cuts.length && w < cuts[t]) t++;
+    while (t > 0 && w >= cuts[t - 1] + 12) t--;
+    return t;
   }
+  const readEntryW = (e) => (isArr(e?.borderBoxSize) ? e.borderBoxSize[0] : e?.borderBoxSize)?.inlineSize
+    ?? (isArr(e?.contentBoxSize) ? e.contentBoxSize[0] : e?.contentBoxSize)?.inlineSize ?? e?.contentRect?.width;
 
-  function mk(doc, tag, attrs, kids) {
-    const el = doc.createElement(tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        if (v == null) continue;
-        if (k === 'text') el.textContent = String(v);
-        else if (k === 'cls') el.className = String(v);
-        else if (k === 'hidden') el.hidden = !!(v);
-        else el.setAttribute(k, String(v));
+  function isConn(d, e) {
+    if (!e || e.isConnected === !1) return !1;
+    if (e.isConnected === !0) return !0;
+    if (!e.parentNode && !e.parentElement) return !1;
+    if (d && isFn(d.getElementById) && e.id && !isFn(d.querySelectorAll)) { const b = d.getElementById(e.id); if (b && b !== e) return !1; }
+    return !0;
+  }
+  const hA = (e, k) => !!e?.hasAttribute?.(k);
+  function isVisHost(e, chkCls = !1) {
+    for (let c = e, i = 0; c && (c.nodeType == null || c.nodeType === 1) && i < 16; c = c.parentElement, i++) {
+      if (c.hidden || c.inert || hA(c, 'hidden') || hA(c, 'inert') || gA(c, 'aria-hidden') === 'true'
+        || c.style?.display === 'none' || c.style?.visibility === 'hidden'
+        || (chkCls && (c.classList?.contains?.('hidden') || ` ${c.className || ''} `.includes(' hidden ')))) return !1;
+    }
+    return !!e;
+  }
+  function isConv(d, w, anc) {
+    if (!d || cl(anc, '.agy-home')) return !1;
+    const h = qs(d, HS);
+    if (h && (isVisHost(h) || [...qsa(d, HS) || []].some((e) => e !== h && isVisHost(e)))) return !1;
+    const pn = w?.location?.pathname;
+    return !(isStr(pn) && pn && !/\/c\/[0-9a-f-]{8,}/i.test(pn) && !qs(d, CV_S) && !cl(anc, CID_S) && !qs(d, CID_S));
+  }
+  function findExtBars(d) {
+    if (!d) return [];
+    const s = new Set(), add = (e) => { if (e && (e.id === BI || String(e.id || '').startsWith(BI) || gA(e, 'data-ag-pulse-bar') === 'true')) s.add(e); };
+    try { for (const e of qsa(d, `#${BI},[id^="${BI}"],[data-ag-pulse-bar="true"]`) || []) add(e); } catch {}
+    add(d.getElementById?.(BI));
+    return [...s];
+  }
+  const usableExtBar = (d, b, allowBody = !1) => !!(b && gA(b, FA) !== '1' && isConn(d, b) && gA(b, HA) !== '1' && gA(b, 'data-layout') !== 'blocked'
+    && b.hidden !== !0 && b.style?.display !== 'none' && (allowBody || !d?.body || (b.parentElement !== d.body && b.parentNode !== d.body)) && !cl(b, '.agy-home'));
+  const isHidAnc = (e) => !e || !isVisHost(e, !0) || !!cl(e, HA_S);
+  const isTxtWrap = (p) => { if (!p) return !0; const c = String(p.className || '').trim(); return !!(c && /\bmin-w-0\b/.test(c) && !/\b(?:flex|inline-flex|agy-composer-footer)\b/.test(c)); };
+  const canUseMb = (mb, d, w, kC) => { const a = mb?.parentElement; return a && !isHidAnc(mb) && !isTxtWrap(a) && (kC || isConv(d, w, mb)) ? a : null; };
+
+  function findAnchors(d, w, kC = !1) {
+    if (!d || (!kC && !isConv(d, w))) return [];
+    const out = [], sn = new Set(), bm = new Map(), iF = (e) => /\bagy-composer-footer\b/.test(String(e.className || ''));
+    for (const ft of qAll(d, FT_S)) {
+      if (!ft || sn.has(ft) || isHidAnc(ft) || (!kC && !isConv(d, w, ft))) continue;
+      const bx = cl(ft, IB_S) || null;
+      if (bx) {
+        const pv = bm.get(bx);
+        if (pv) {
+          if (iF(ft) && !iF(pv)) { const i = out.indexOf(pv); if (i >= 0) out[i] = ft; sn.delete(pv); sn.add(ft); bm.set(bx, ft); }
+          continue;
+        }
+        bm.set(bx, ft);
       }
+      sn.add(ft); out.push(ft);
     }
-    if (kids) for (const c of kids) if (c) el.appendChild(c);
-    return el;
+    if (out.length) return out;
+    for (const mb of qAll(d, MS_S)) { const a = canUseMb(mb, d, w, kC); if (a && !sn.has(a)) { sn.add(a); out.push(a); } }
+    return out;
   }
+  function hasAnyAnchor(d, w, kC = !1) {
+    if (!d || (!kC && !isConv(d, w))) return !1;
+    const ft = qs(d, FT_S), okF = (f) => f && !isHidAnc(f) && (kC || isConv(d, w, f));
+    return okF(ft) || (!!ft && qAll(d, FT_S).some(okF)) || !!canUseMb(qs(d, MS_S), d, w, kC);
+  }
+  function safeInsertBar(anc, el) {
+    if (!anc || !el) return !1;
+    const k = anc.children || [];
+    if (/\bagy-composer-footer\b/.test(String(anc.className || '')) && k.length >= 2 && isFn(anc.insertBefore)) {
+      const l = k[k.length - 1];
+      if (l && l !== el) { anc.insertBefore(el, l); return !0; }
+    }
+    anc.appendChild(el);
+    return !0;
+  }
+  function isHoverPopup(e) {
+    if (!e || e.tagName === 'BODY' || e.tagName === 'HTML') return !1;
+    const f = e.firstElementChild;
+    return hA(e, HC_A) || hA(f, HC_A) || hA(f?.firstElementChild, HC_A) || (hA(e, 'data-base-ui-portal') && !!qs(e, `[${HC_A}]`));
+  }
+  const ignNd = (t) => { const e = t?.nodeType === 1 ? t : t?.parentElement; return !!(e && (isHoverPopup(e) || (!cl(e, FT_S) && cl(e, IGN_S)))); };
 
   let reqSeq = 0;
 
   function createTelemetryController(envOpts) {
-    const gW = () => (envOpts && envOpts.window) || (typeof window !== 'undefined' ? window : globalRoot);
-    const gD = () => (envOpts && envOpts.document) || gW()?.document || null;
+    const gW = () => envOpts?.window || (typeof window < 'u' ? window : globalRoot);
+    const gD = () => envOpts?.document || gW()?.document || null, gDE = () => gD()?.documentElement;
+    const gSC = () => speedCardOf(gW()), gSQ = () => depOf(gW(), '__agCsSideQuestionCid', sqDep);
+    const iSP = (n) => !!gSQ()?.isSidePanelNode?.(n), parseMet = (s) => gSC()?.parseMetrics?.(s) || null;
+    const isLE = (s) => !!(s && (s.connection === LE || s.source === LE));
+    const ctxTs = (s) => gSC()?.ctxTs?.(s) ?? (v => isNum(v) ? v : Date.parse(v || ''))(s?.speed?.context?.sampledAt);
+    const isOlderTs = (s, p, snapTs = ctxTs(s), prevTs = ctxTs(p)) => isNum(snapTs) && isNum(prevTs) && snapTs < prevTs;
+    const isValidSnap = (c, s, p) => (gSC()?.isValidSnap ? gSC().isValidSnap(c, s, p) : !!(s && typeof s === 'object' && (!s.speed?.[CK] || s.speed[CK] === c) && !(p && isLE(s) !== isLE(p) ? isLE(s) : s.speed && isOlderTs(s, p))));
 
-    let mode = 'auto', waitTm = null, rescTm = null, pollTm = null;
-    let hasHost = false, yielded = false, lastSig = '', detAt = 0;
-    let docOff = null, popOff = null, winResOff = null, lastSnap = null, mApi = null, mRes = null, seatObs = null, healTm = null;
-    let expLang = '', activeHost = null, winBlur = false, pollSusp = false, blurOff = null, blurObs = null, extGuardHeld = false;
-    const pend = new Map(), insts = new Map(), instByHost = new WeakMap(), extTiers = new Map(), snapByCid = new Map(), locSnaps = new WeakMap();
+    let md = 'auto', qm = 'compact', mStr = '', scOn = !1, ordStr = '';
+    let wTm = null, rTm = null, pTm = null, swTm = null, bTm = null, bIdx = 0, bGen = 0, bBase = null, bCid = null, cOff = null, pCmAt = 0, wBsy = !1, pxM = !1;
+    let hHost = !1, yld = !1, lSg = '', dAt = 0, lHlAt = 0, dOff = null, pOff = null, wrOff = null, lS = null, mApi = null, mRes = null, sObs = null, hTm = null;
+    let eLng = '', aH = null, wBl = !1, pSp = !1, bOff = null, bObs = null, eGH = !1;
+    const qBox = { q: null }, nav = { lHr: '', lUC: '', pNC: null, pNE: 0, pNA: 0, nEp: 0, pNS: new Set() };
+    const PD = new Map(), LT = new Map(), IF = new Map(), LM = new Map(), IS = new Map(), IH = new WeakMap(), ET = new Map(), SC = new Map(), LS = new WeakMap();
 
-    const TIER_CUTS = [640, 515, 450, 395, 345], FT_SEL = '.agy-composer-footer,[data-testid="input-box-bottom-toolbar"]';
-    const isConn = (doc, el) => {
-      if (!el || el.isConnected === false) return false;
-      if (el.isConnected === true) return true;
-      if (!el.parentNode && !el.parentElement) return false;
-      if (doc && isFn(doc.getElementById) && el.id && typeof doc.querySelectorAll !== 'function') {
-        const b = doc.getElementById(el.id);
-        if (b && b !== el) return false;
+    const cPN = () => gSC()?.clearNavPend?.(nav);
+    const syQG = (s, fr = !1) => (gSC()?.syncQuotaGroups ? gSC().syncQuotaGroups(s, qBox, fr) : s);
+    const pCS = (c, s) => {
+      if (!c || !s || typeof s !== 'object') return;
+      s = syQG(s, !1);
+      const p = SC.get(c);
+      if (p) {
+        const sE = isLE(s), pE = isLE(p);
+        if (sE && !pE) return;
+        if (sE === pE && isOlderTs(s, p)) return;
       }
-      return true;
+      lruSet(SC, c, s, LMX);
     };
+    const gCS = (c) => { if (!c || !SC.has(c)) return null; const v = syQG(SC.get(c), !1); lruSet(SC, c, v, LMX); return v; };
 
-    const getPrimaryInst = () => {
-      const doc = gD();
-      let first = null;
-      for (const it of insts.values()) {
-        if (!isConn(doc, it.host)) continue;
-        if (!first) first = it;
-        if (it.host.id === PRISM_BAR_ID) return it;
-      }
-      return first;
+    const iV = () => IS.values();
+    const lvI = (d = gD()) => { const o = []; for (const it of iV()) if (isConn(d, it.host)) o.push(it); return o; };
+    const gPI = () => { const ls = lvI(); return ls.find((it) => it.host.id === PI) || ls[0] || null; };
+    const iCO = (it) => !!(it && ((it.xD && !it.xD.hidden) || (it.sD && !it.sD.hidden)));
+    const actIn = () => {
+      const d = gD(), ls = lvI(d);
+      for (const it of ls) if (iCO(it)) return it;
+      if (aH && isConn(d, aH)) { const h = IH.get(aH); if (h) return h; }
+      const cv = cl(d?.activeElement, CV_S + ',' + IB_S);
+      if (cv) for (const it of ls) if (cv === it.anc || cv.contains?.(it.anc)) return it;
+      return gPI();
     };
-
-    const isCardOpen = (it) => !!(it && ((it.xCard && !it.xCard.hidden) || (it.sCard && !it.sCard.hidden)));
-
-    const resolveActiveInst = () => {
-      const doc = gD();
-      for (const it of insts.values()) {
-        if (isConn(doc, it.host) && isCardOpen(it)) return it;
-      }
-      if (activeHost && isConn(doc, activeHost)) {
-        const hit = instByHost.get(activeHost);
-        if (hit) return hit;
-      }
-      const actEl = doc?.activeElement;
-      if (actEl) {
-        const actCv = actEl.closest?.('[data-testid="conversation-view"],[data-testid="agent-input-box"]');
-        if (actCv) {
-          for (const it of insts.values()) {
-            if (isConn(doc, it.host) && (actCv === it.anc || actCv.contains?.(it.anc))) return it;
-          }
-        }
-      }
-      return getPrimaryInst();
-    };
-
-    const syncPrimaryId = () => {
-      const doc = gD();
-      let primary = null;
-      for (const it of insts.values()) {
-        if (!isConn(doc, it.host)) continue;
-        if (!primary) primary = it;
-        if (it.host.id === PRISM_BAR_ID) { primary = it; break; }
-      }
-      for (const it of insts.values()) {
-        if (it === primary) {
-          if (it.host.id !== PRISM_BAR_ID) it.host.setAttribute('id', PRISM_BAR_ID);
-        } else if (it.host.id) {
-          it.host.removeAttribute?.('id');
-          if (it.host.id) it.host.id = '';
-        }
+    const syPI = () => {
+      const ls = lvI(), p = ls.find((it) => it.host.id === PI) || ls[0] || null;
+      for (const it of iV()) {
+        if (it === p) { if (it.host.id !== PI) sA(it.host, 'id', PI); }
+        else if (it.host.id) { rA(it.host, 'id'); if (it.host.id) it.host.id = ''; }
       }
     };
+    const syH = (h) => skinOf(gW())?.syncHostSkin?.(h, gD(), gW());
+    const syAH = () => { for (const it of iV()) syH(it.host); for (const b of findExtBars(gD())) syH(b); };
+    const pRA = (tier) => {
+      const r = tier?.sr?.getElementById?.('context-ring');
+      if (!r) return;
+      tier.ringTm = clrT(tier.ringTm); syncA(r, 'data-anim', '1');
+      tier.ringTm = later(() => { tier.ringTm = null; rA(r, 'data-anim'); }, 320);
+    };
+    const clrCF = (c) => skinOf(gW())?.clearCardFit?.(c);
+    const fitC = (it, c) => skinOf(gW())?.fitCardPopup?.(it, c, gW(), CV_S);
 
-    const applyTierRec = (rec, force = false) => {
-      rec.raf = 0;
-      const doc = gD(), ft = mode !== 'off' && rec.anc && isConn(doc, rec.anc) ? rec.anc : null;
-      const w = rec.hasPendW ? rec.pendW : ft?.getBoundingClientRect?.().width;
-      rec.pendW = 0;
-      rec.hasPendW = false;
-      if (!ft || !isFin(w) || w <= 0) return;
-      let t = rec.curTier;
-      while (t < 5 && w < TIER_CUTS[t]) t++;
-      while (t > 0 && w >= TIER_CUTS[t - 1] + 12) t--;
-      const tv = TIER_VALS[(rec.curTier = t)] || '0';
-      if (!force && tv === rec.lastTv && ft.getAttribute?.(TIER_ATTR) === tv) return;
-      rec.lastTv = tv;
-      if (ft.getAttribute?.(TIER_ATTR) !== tv) ft.setAttribute?.(TIER_ATTR, tv);
-      if (rec.host) {
-        if (rec.host.getAttribute?.(HID_ATTR) !== '1' && rec.host.getAttribute?.(TIER_ATTR) !== tv) rec.host.setAttribute?.(TIER_ATTR, tv);
+    const apT = (tier, force = !1) => {
+      tier.raf = 0;
+      const d = gD(), ft = md !== 'off' && tier.anc && isConn(d, tier.anc) ? tier.anc : null;
+      const w = tier.hW ? tier.pW : gBR(ft)?.width;
+      tier.pW = 0; tier.hW = !1;
+      if (!ft || !isNum(w) || w <= 0) return;
+      tier.lW = w;
+      const pB = tier.lB, fT = FVS[(tier.fT = stepTier(tier.fT, w, FTC))] || '0';
+      const bT = TVS[(tier.bT = stepTier(tier.bT, w, qm === 'both' ? BRB : BRC))] || '0', iW = w >= WDC;
+      const fitOpen = () => { if (tier.xD && !tier.xD.hidden) fitC(tier, tier.xD); if (tier.sD && !tier.sD.hidden) fitC(tier, tier.sD); };
+      if (!force && fT === tier.lF && gA(ft, TA) === fT && bT === tier.lB && iW === tier.lD) {
+        if (tier.host && gA(tier.host, HA) !== '1') fitOpen();
         return;
       }
-      const exts = findExtBars(doc);
-      const localExts = exts.filter((b) => b && (ft.contains?.(b) || b.parentElement === ft));
-      const targets = localExts.length ? localExts : extTiers.size <= 1 ? exts : [];
-      for (const b of targets) {
-        if (!b || b.getAttribute?.(HID_ATTR) === '1') continue;
-        if (b.getAttribute?.(TIER_ATTR) !== tv) b.setAttribute?.(TIER_ATTR, tv);
-        if (b.shadowRoot && !b.shadowRoot.querySelector?.(`style[${TIER_STYLE_ATTR}="1"]`)) {
-          try { const st = doc.createElement('style'); st.setAttribute(TIER_STYLE_ATTR, '1'); st.textContent = TIER_CSS; b.shadowRoot.appendChild(st); } catch {}
+      tier.lF = fT; tier.lB = bT; tier.lD = iW; syncA(ft, TA, fT);
+      if (tier.host) {
+        if (gA(tier.host, HA) !== '1') {
+          syncA(tier.host, TA, bT);
+          if (pB && pB.includes('5') !== bT.includes('5')) pRA(tier);
+          togA(tier.host, 'data-wide', iW); fitOpen();
+        }
+        return;
+      }
+      const ex = findExtBars(d), lc = ex.filter((b) => b && (ft.contains?.(b) || b.parentElement === ft)), tCss = skinOf(gW())?.TIER_CSS || '';
+      for (const b of (lc.length ? lc : ET.size <= 1 ? ex : [])) {
+        if (!b || gA(b, HA) === '1') continue;
+        syncA(b, TA, bT); syH(b);
+        if (tCss && b.shadowRoot && !qs(b.shadowRoot, `style[${TSA}="1"]`)) {
+          try { const st = d.createElement('style'); sA(st, TSA, '1'); st.textContent = tCss; b.shadowRoot.appendChild(st); } catch {}
         }
       }
     };
 
-    const schedTierRec = (rec, entries) => {
-      if (entries && typeof entries.length === 'number') {
+    const gBus = () => { const w = gW(); return w?.__agDomBus || w?.__agPrismDomBus || null; };
+    const subMo = (id, root, opt, fn, pri) => {
+      const b = gBus(), w = gW();
+      if (b?.subscribe) return { disconnect: b.subscribe(id, fn, { doc: gD(), win: w, priority: pri, observeOptions: opt }) };
+      if (!isFn(w?.MutationObserver) || !root) return null;
+      const mo = new w.MutationObserver(fn);
+      try { mo.observe(root, opt); } catch {}
+      return mo;
+    };
+    const scT = (tier, es) => {
+      if (es && typeof es.length === 'number') {
         let rw = NaN;
-        for (let i = entries.length - 1; i >= 0; i--) {
-          const w0 = entries[i]?.contentRect?.width;
-          if (isFin(w0) && w0 >= 0) { rw = w0; break; }
-        }
-        if (isFin(rw)) { rec.pendW = rw; rec.hasPendW = true; }
-      } else {
-        rec.hasPendW = false;
-      }
-      if (!rec.raf && mode !== 'off') {
+        for (let i = es.length - 1; i >= 0; i--) { const w0 = readEntryW(es[i]); if (isNum(w0) && w0 >= 0) { rw = w0; break; } }
+        if (isNum(rw)) { tier.pW = rw; tier.hW = !0; }
+      } else tier.hW = !1;
+      if (!tier.raf && md !== 'off') {
         const w = gW();
-        rec.raf = w?.requestAnimationFrame ? w.requestAnimationFrame(() => applyTierRec(rec, false)) : (applyTierRec(rec, false), 0);
+        if (w?.requestAnimationFrame) {
+          let rn = !1;
+          const id = w.requestAnimationFrame(() => { rn = !0; apT(tier, !1); });
+          tier.raf = rn ? 0 : id;
+        } else apT(tier, !1);
       }
     };
-
-    const ensWinResize = () => {
+    const eWR = () => {
       const w = gW();
-      if (!winResOff && w && isFn(w.addEventListener)) {
-        const onR = () => {
-          for (const it of insts.values()) schedTierRec(it, null);
-          for (const et of extTiers.values()) schedTierRec(et, null);
-        };
-        w.addEventListener('resize', onR, { passive: true });
-        winResOff = () => w.removeEventListener?.('resize', onR);
+      if (!wrOff && w && isFn(w.addEventListener)) {
+        wrOff = on(w, 'resize', () => { for (const it of iV()) scT(it, null); for (const et of ET.values()) scT(et, null); }, { passive: !0 });
       }
     };
-
-    const attachTierRec = (rec) => {
+    const atT = (tier) => {
       const w = gW();
-      if (!w || !rec?.anc || mode === 'off') return;
-      if (!rec.ro && isFn(w.ResizeObserver)) {
-        try {
-          rec.ro = new w.ResizeObserver((entries) => schedTierRec(rec, entries));
-          rec.ro.observe(rec.anc);
-        } catch {}
-      }
-      ensWinResize();
-      if (!rec.lastTv || !rec.ro) applyTierRec(rec, true);
-    };
-
-    const detachTierRec = (rec) => {
-      if (!rec) return;
-      try { if (rec.raf) gW()?.cancelAnimationFrame?.(rec.raf); rec.ro?.disconnect?.(); rec.anc?.removeAttribute?.(TIER_ATTR); } catch {}
-      rec.raf = 0; rec.ro = null; rec.curTier = 0; rec.pendW = 0; rec.hasPendW = false; rec.lastTv = '';
-    };
-
-    const clrExtTiers = () => {
-      for (const et of extTiers.values()) detachTierRec(et);
-      extTiers.clear();
-    };
-
-    const clrTier = () => {
-      for (const it of insts.values()) detachTierRec(it);
-      clrExtTiers();
-      try { winResOff?.(); } catch {}
-      winResOff = null;
-      for (const b of gD()?.querySelectorAll?.(`#${PRISM_BAR_ID},[${PRISM_BAR_ATTR}],#${BAR_ID},[id^="${BAR_ID}"],[data-ag-pulse-bar]`) || []) {
-        try { b.removeAttribute?.(TIER_ATTR); b.shadowRoot?.querySelector?.(`style[${TIER_STYLE_ATTR}="1"]`)?.remove?.(); } catch {}
-      }
-    };
-
-    const ensTierObs = () => {
-      const doc = gD();
-      if (!doc || mode === 'off') return;
-      if (insts.size > 0) {
-        clrExtTiers();
-        for (const it of insts.values()) attachTierRec(it);
-        return;
-      }
-      const fts = findAnchors(doc, true);
-      const ftSet = new Set(fts);
-      for (const [anc, et] of extTiers) {
-        if (!ftSet.has(anc) || !isConn(doc, anc)) { detachTierRec(et); extTiers.delete(anc); }
-      }
-      for (const ft of fts) {
-        let et = extTiers.get(ft);
-        if (!et) {
-          et = { anc: ft, host: null, ro: null, raf: 0, curTier: 0, pendW: 0, hasPendW: false, lastTv: '' };
-          extTiers.set(ft, et);
+      if (!w || !tier?.anc || md === 'off') return;
+      if (!tier.ro) {
+        const b = gBus();
+        if (b?.observeSize) {
+          try { tier.ro = { disconnect: b.observeSize(tier.anc, (sz, en) => scT(tier, [en || { borderBoxSize: [{ inlineSize: sz.width }] }])) }; } catch {}
+        } else if (isFn(w.ResizeObserver)) {
+          try { tier.ro = new w.ResizeObserver((es) => scT(tier, es)); tier.ro.observe(tier.anc); } catch {}
         }
-        attachTierRec(et);
+      }
+      eWR();
+      if (!tier.lB || !tier.ro) apT(tier, !0);
+    };
+    const dtT = (tier) => {
+      if (!tier) return;
+      try {
+        if (tier.raf) gW()?.cancelAnimationFrame?.(tier.raf);
+        tier.ringTm = clrT(tier.ringTm); tier.ro?.disconnect?.();
+        rA(tier.anc, TA); if (tier.host) rA(tier.host, 'data-wide');
+      } catch {}
+      Object.assign(tier, { raf: 0, ro: null, fT: 0, bT: 0, pW: 0, hW: !1, lW: 0, lF: '', lB: '', lD: !1 });
+    };
+    const reT = () => { for (const r of [...iV(), ...ET.values()]) { r.bT = 0; if (r.lW > 0) { r.pW = r.lW; r.hW = !0; } apT(r, !0); } };
+    const cET = () => { for (const et of ET.values()) dtT(et); ET.clear(); };
+    const cTr = () => {
+      for (const it of iV()) dtT(it);
+      cET();
+      if (wrOff) wrOff = cTry(wrOff);
+      for (const b of qsa(gD(), `#${PI},[${PA}],#${BI},[id^="${BI}"],[data-ag-pulse-bar]`) || []) {
+        try { rA(b, TA); rA(b, 'data-wide'); qs(b.shadowRoot, `style[${TSA}="1"]`)?.remove?.(); } catch {}
       }
     };
+    const eTO = () => {
+      const d = gD();
+      if (!d || md === 'off') return;
+      if (IS.size > 0) { cET(); for (const it of iV()) atT(it); return; }
+      const fts = findAnchors(d, gW(), !0), fs = new Set(fts);
+      for (const [anc, et] of ET) if (!fs.has(anc) || !isConn(d, anc)) { dtT(et); ET.delete(anc); }
+      for (const ft of fts) { let et = ET.get(ft); if (!et) ET.set(ft, et = mkTier(ft, null)); atT(et); }
+    };
 
-    const bindHook = () => {
+    const gLm = () => { const w = gW(); return w ? (w.__agPrismMetricsLast ||= new Map()) : LM; };
+    const iCd = (c) => !!(c && !SC.has(c) && !gLm().get(c)?.snap);
+    const iRm = () => !!gSC()?.isRemoteHost?.(gW(), gD(), gLm(), lS);
+    const pLm = (cid, sn, inc, sig, tr) => {
+      const res = gSC()?.recordLastMetrics?.(gLm(), qBox, cid, sn, inc, sig, tr);
+      if (!res) return;
+      if (res.px !== null) pxM = res.px;
+      if (res.resched && pTm !== null) sPl();
+    };
+    const bHk = () => {
       const w = gW();
       if (!w) return;
       if (!mRes) {
         mRes = (id, pl) => {
-          const it = pend.get(id);
-          if (!it) return;
-          clearTimeout(it.timer);
-          pend.delete(id);
-          if (pl && pl.connection !== 'local-estimate' && pl.groups?.length > 0) {
-            const prev = (it.cid && snapByCid.get(it.cid)) || lastSnap;
-            const keepSpeed = !pl.speed && prev?.speed;
-            const keepConvs = !pl.conversations?.length && prev?.conversations?.length;
-            const merged = keepSpeed || keepConvs
-              ? { ...pl, ...(keepSpeed ? { speed: prev.speed } : {}), ...(keepConvs ? { conversations: prev.conversations } : {}) }
-              : pl;
-            if (it.cid) {
-              snapByCid.set(it.cid, merged);
-              if (snapByCid.size > 32) snapByCid.delete(snapByCid.keys().next().value);
-            }
-            if (!lastSnap || !it.cid || resolveActiveInst()?.cid === it.cid) lastSnap = merged;
+          const it = PD.get(id);
+          if (!it) {
+            const lt = LT.get(id);
+            if (!lt) return;
+            LT.delete(id);
+            const cache = gLm(), ctx = pl?.[QC];
+            if (now() - lt.at > 30000 || !pl || isLE(pl) || pl.unchanged || !isValidSnap(lt.cid, pl, null) || (ctx && cache[QC] && ctx !== cache[QC])) return;
+            pLm(lt.cid, pl, !0, pl?.sig, pl?.transport); pCS(lt.cid, pl);
+            for (const x of lvI()) if (x.cid === lt.cid) apSn(x, pl);
+            return;
           }
-          it.resolve(pl);
+          clrT(it.timer); PD.delete(id);
+          const fin = (v) => { it.onSettle?.(); it.resolve(v); }, cache = gLm(), ctx = pl?.[QC];
+          const prev = cache.get(it.cid || '')?.snap, gPv = () => (it.cid && SC.get(it.cid)) || (!it.cid ? lS : null);
+          const stGl = (s) => { if (it.cid) pCS(it.cid, s); if (!lS || !it.cid || actIn()?.cid === it.cid) lS = s; };
+          if (!isValidSnap(it.cid, pl, prev?.[QC] === ctx ? prev : null)) {
+            return fin(prev?.[QC] === ctx && isValidSnap(it.cid, prev, null) ? prev : null);
+          }
+          if (ctx && ctx !== cache[QC]) { if (it.context !== cache[QC]) return fin(eSn()); cache.clear(); cache[QC] = ctx; qBox.q = null; }
+          if (ctx && ctx !== lS?.[QC]) {
+            SC.clear(); lS = null; qBox.q = null;
+            for (const ins of iV()) if (ins.snap && ins.snap[QC] !== ctx) apSn(ins, { [QC]: ctx, groups: [] });
+          }
+          let sy = pl, uc = !1;
+          if (pl?.unchanged === !0) {
+            if (pl.transport === RP) pxM = !0;
+            const ck = it.cid || '', rc = cache.get(ck), pv = rc?.snap || gPv();
+            if (pv && pv[QC] === ctx && (!rc || rc.sig === pl.sig)) {
+              uc = !0; sy = syQG(pv, !1);
+              if (rc) { rc.snap = sy; rc.at = now(); if (isStr(pl.sig) && pl.sig) rc.sig = pl.sig; }
+              else pLm(it.cid, sy, it.inc, pl.sig, pl.transport);
+              stGl(sy);
+            } else sy = eSn();
+          }
+          if (!uc) {
+            if (sy && !isLE(sy) && (sy[QC] || sy.groups?.length > 0)) {
+              sy = gSC()?.mergeCarrySnap ? gSC().mergeCarrySnap(sy, gPv(), ctx, qBox) : syQG(sy, !0);
+              stGl(sy);
+            }
+            if (sy && !isLE(sy)) pLm(it.cid, sy, it.inc, pl?.sig, pl?.transport);
+          }
+          if ((it.syncUi || uc) && sy && !isLE(sy) && sy.speed?.context && IS.size > 0) {
+            const d = gD(), ml = IS.size > 1;
+            syPN(w, ml);
+            for (const ins of iV()) {
+              if (!isConn(d, ins.host)) continue;
+              const lc = dCd(ins.host, ml);
+              if ((it.cid ? (ins.cid === it.cid && lc === it.cid && (ml || !it.ne || it.ne === nav.nEp)) : (!ml && !ins.cid)) && ins.snap !== sy) apSn(ins, sy);
+            }
+          }
+          fin(sy);
         };
       }
       if (w.__agPrismMetricsResolve !== mRes) w.__agPrismMetricsResolve = mRes;
     };
 
-    const clrWait = () => {
-      if (waitTm !== null) { clearTimeout(waitTm); waitTm = null; }
-      if (rescTm !== null) { clearTimeout(rescTm); rescTm = null; }
+    const cWt = () => { wTm = clrT(wTm); rTm = clrT(rTm); };
+    const cSw = () => { swTm = clrT(swTm); };
+    const cBs = () => { bGen++; bTm = clrT(bTm); bIdx = 0; bBase = bCid = null; };
+    const cPl = () => { pTm = clrT(pTm); };
+    const clCW = () => { if (cOff) cOff = cTry(cOff); pCmAt = 0; wBsy = !1; };
+    const iBl = () => !!(gD()?.hidden || gA(gDE(), AG + 'win-blur') === '1' || wBl);
+    const rdQm = () => { const a = gA(gDE(), QMA); return a === 'both' ? 'both' : a === 'compact' ? 'compact' : ''; };
+    const rdMet = () => String(gA(gDE(), MET_ATTR) || '').trim();
+    const rdSc = () => !!gSC()?.isSpeedCardEnabled?.(null, gD());
+    const cBl = () => { try { bOff?.(); bObs?.disconnect?.(); } catch {} bOff = bObs = null; wBl = pSp = !1; };
+    const aOp = () => { for (const it of iV()) if (iCO(it)) return !0; return !1; };
+    const hasBs = (d) => !!gSC()?.hasBusyButton?.(d, BSY_S);
+    const gPM = () => (iRm() ? ((aOp() || hasBs(gD())) ? 15000 : 20000) : ((aOp() || hasBs(gD())) ? 2800 : (pxM ? 6000 : 5000)));
+    const rPoll = () => { if (IS.size && md !== 'off' && !iBl()) sPl(); };
+    const sPl = () => {
+      cPl();
+      if (!IS.size || md === 'off') return;
+      if (iBl()) { pSp = !0; return; }
+      pSp = !1;
+      pTm = later(() => {
+        pTm = null;
+        if (!IS.size || md === 'off') return;
+        if (iBl()) { pSp = !0; return; }
+        void refresh({ poll: !0 }).finally(() => { if (pTm === null) rPoll(); });
+      }, gPM());
     };
-    const clrPoll = () => {
-      if (pollTm !== null) { clearInterval(pollTm); pollTm = null; }
+    const syBl = (r) => {
+      if (!IS.size || md === 'off') { cPl(); cBs(); pSp = !1; return; }
+      if (iBl()) { pSp = !0; cPl(); cBs(); return; }
+      const w = pSp;
+      pSp = !1;
+      if (pTm === null) sPl();
+      if (w && r) void refresh();
     };
-    const isBlur = () => { const d = gD(); return !!(d?.hidden || d?.documentElement?.getAttribute?.('data-ag-cs-win-blur') === '1' || winBlur); };
-    const clrBlur = () => { try { blurOff?.(); blurObs?.disconnect?.(); } catch {} blurOff = blurObs = null; winBlur = pollSusp = false; };
-    const startPoll = () => {
-      clrPoll();
-      if (insts.size === 0 || mode === 'off') return;
-      if (isBlur()) { pollSusp = true; return; }
-      pollSusp = false;
-      pollTm = setInterval(() => { isBlur() ? (pollSusp = true, clrPoll()) : void refresh(); }, 4000);
-      pollTm?.unref?.();
-    };
-    const syncBlur = (res) => {
-      if (insts.size === 0 || mode === 'off') { clrPoll(); pollSusp = false; return; }
-      if (isBlur()) { pollSusp = true; clrPoll(); return; }
-      const was = pollSusp; pollSusp = false;
-      if (pollTm === null) startPoll();
-      if (was && res) void refresh();
-    };
-    const ensBlur = () => {
+    const eBl = () => {
       const w = gW(), d = gD();
       if (!w || !d) return;
-      if (!blurOff && isFn(w.addEventListener)) {
-        const onB = () => { winBlur = true; syncBlur(false); }, onF = () => { winBlur = false; syncBlur(true); }, onV = () => { if (!gD()?.hidden) winBlur = false; syncBlur(!gD()?.hidden); };
-        w.addEventListener('blur', onB); w.addEventListener('focus', onF); d.addEventListener?.('visibilitychange', onV);
-        blurOff = () => { w.removeEventListener?.('blur', onB); w.removeEventListener?.('focus', onF); d.removeEventListener?.('visibilitychange', onV); };
+      if (!bOff && isFn(w.addEventListener)) {
+        const u = [
+          on(w, 'blur', () => { wBl = !0; syBl(!1); }),
+          on(w, 'focus', () => { wBl = !1; syBl(!0); }),
+          on(d, 'visibilitychange', () => { const h = !!gD()?.hidden; if (!h) wBl = !1; syBl(!h); }),
+          on(w, 'ag-prism-wp-vars-updated', () => { skinOf(gW())?.invalidateWpCache?.(gD()); syAH(); }),
+        ];
+        bOff = () => { u.forEach(cTry); };
       }
-      if (!blurObs && isFn(w.MutationObserver) && d.documentElement) {
-        try { blurObs = new w.MutationObserver(() => { const b = gD()?.documentElement?.getAttribute?.('data-ag-cs-win-blur') === '1'; if (!b) winBlur = false; syncBlur(!b); }); blurObs.observe(d.documentElement, { attributes: true, attributeFilter: ['data-ag-cs-win-blur'] }); } catch {}
-      }
-    };
-    const clrSeat = () => {
-      if (healTm !== null) { clearTimeout(healTm); healTm = null; }
-      if (seatObs) { try { seatObs.disconnect(); } catch {} seatObs = null; }
-      if (popOff) { try { popOff(); } catch {} popOff = null; }
-      clrTier();
-    };
-
-    const isConv = (doc, w, anc) => {
-      if (!doc || anc?.closest?.('.agy-home') || doc.querySelector?.('.agy-home, [data-testid="home-greeting"]')) return false;
-      const pn = w?.location?.pathname;
-      if (typeof pn === 'string' && pn && !/\/c\/[0-9a-f-]{8,}/i.test(pn)) {
-        if (!doc.querySelector?.('[data-testid="conversation-view"]') && !anc?.closest?.('[data-cascade-id]') && !doc.querySelector?.('[data-cascade-id]')) {
-          return false;
-        }
-      }
-      return true;
-    };
-
-    const HIDE_PROPS = 'position:fixed|left:-9999px|top:-9999px|width:1px|height:1px|opacity:0|pointer-events:none|visibility:hidden|overflow:hidden'.split('|').map((s) => s.split(':'));
-
-    const findExtBars = (doc) => {
-      if (!doc) return [];
-      const seen = new Set(), out = [], add = (el) => { if (el && !seen.has(el)) { seen.add(el); out.push(el); } };
-      if (isFn(doc.querySelectorAll)) {
+      if (!bObs && gDE()) {
         try {
-          const s = doc.querySelectorAll('#' + BAR_ID + ',[id^="' + BAR_ID + '"],[data-ag-pulse-bar="true"]');
-          for (let i = 0; i < s.length; i++) add(s[i]);
+          bObs = subMo('pulse-blur', gDE(), {
+            childList: !1, subtree: !1, attributes: !0,
+            attributeFilter: [AG + 'win-blur', QMA, MET_ATTR, SC_ATTR, ORD_ATTR, AG + 'theme', AG + 'resizing', AG + 'ignore-rm', 'data-ag-wp-live', 'data-ag-wp-tint'],
+          }, () => {
+            const de = gDE(), b = gA(de, AG + 'win-blur') === '1';
+            if (!b) wBl = !1;
+            syBl(!b); syAH();
+            const q = rdQm(), ms = rdMet(), sa = gA(de, SC_ATTR), or = gA(de, ORD_ATTR);
+            let chg = 0;
+            if (q && q !== qm) { qm = q; chg = 1; }
+            if (ms !== mStr && gA(de, MET_ATTR) !== null) { mStr = ms; chg = 1; }
+            if (sa !== null && (sa === '1') !== scOn) {
+              scOn = sa === '1'; chg = 1;
+              if (!scOn) for (const it of iV()) if (it.sD && !it.sD.hidden) clC(it, !0);
+            }
+            if (or !== null && String(or).trim() !== ordStr) { ordStr = String(or).trim(); chg = 1; }
+            if (chg) {
+              for (const it of iV()) { const sn = fSn(it); if (sn) apSn(it, sn); else apM(it); emitBridge(gW(), { event: 'render', data: sn || lS, host: it.host }); }
+              reT();
+            }
+          }, 'high');
         } catch {}
       }
-      if (isFn(doc.getElementById)) add(doc.getElementById(BAR_ID));
-      return out;
     };
 
-    const purgeOrphans = (doc) => {
-      if (!doc || typeof doc.querySelectorAll !== 'function') return;
-      const live = new Set();
-      for (const it of insts.values()) live.add(it.host);
-      const list = doc.querySelectorAll('[' + FALLBACK_ATTR + '="1"], #' + PRISM_BAR_ID + ', [' + PRISM_BAR_ATTR + ']');
-      for (let i = 0; i < list.length; i++) {
-        if (!live.has(list[i])) try { list[i].remove(); } catch {}
+    const cSt = () => { cSw(); hTm = clrT(hTm); try { sObs?.disconnect?.(); pOff?.(); } catch {} sObs = pOff = null; cTr(); };
+    const pOr = (d) => {
+      const lv = new Set([...iV()].map((it) => it.host));
+      for (const e of qsa(d, `[${FA}="1"],#${PI},[${PA}]`) || []) if (!lv.has(e)) try { e.remove(); } catch {}
+    };
+    const hEx = (bs, kC = !1) => {
+      const w = gW(), d = gD();
+      if (!w || !d || (!kC && !isConv(d, w))) return !1;
+      let sD = !1;
+      for (const b of bs || findExtBars(d)) {
+        if (!b || gA(b, FA) === '1' || !isConn(d, b) || gA(b, HA) === '1') continue;
+        if (usableExtBar(d, b)) { dAt = 0; return !0; }
+        sD = !0;
+      }
+      for (const e of qAll(d, PT_S)) if (usableExtBar(d, e)) { dAt = 0; return !0; }
+      for (const e of qAll(d, UM_S)) if (usableExtBar(d, e, !0)) { dAt = 0; return !0; }
+      if (sD) return !1;
+      const sg = [w.__agPulseRuntimeOwner ? String(w.__agPulseRuntimeOwner) : '', w.__agPulseRuntimeBridge ? 'b' : '', w.__agPulseInlineInstalled && !eGH ? '1' : '', w.agPulseHost && !w.agPulseHost.__prismFallback ? 'h' : ''].join('|');
+      if (sg !== '|||') {
+        const nw = now();
+        if (sg !== lSg) { lSg = sg; dAt = nw; return !0; }
+        if (!dAt) dAt = nw;
+        return nw - dAt < GM;
+      }
+      lSg = ''; dAt = 0;
+      return !1;
+    };
+    const setExt = (hide, dE = !1) => {
+      const w = gW(), d = gD();
+      if (hide && dE && w) { cTry(() => w.__agPulseDispose?.()); w.__agPulseInlineInstalled = !0; eGH = !0; }
+      else if (!hide && eGH) { eGH = !1; if (w && !w.__agPulseDispose) w.__agPulseInlineInstalled = !1; }
+      for (const b of findExtBars(d)) {
+        if (!b || (hide ? gA(b, FA) === '1' : gA(b, HA) !== '1')) continue;
+        togA(b, HA, hide);
+        const s = b.style;
+        if (!s) continue;
+        s.removeProperty?.('display');
+        if (hide) {
+          if (isFn(s.setProperty)) for (const [p, v] of HIDE_PROPS) s.setProperty(p, v, 'important');
+          else Object.assign(s, { position: 'fixed', left: '-9999px', opacity: '0', pointerEvents: 'none' });
+        } else if (isFn(s.removeProperty)) for (const [p] of HIDE_PROPS) s.removeProperty(p);
+        else { s.display = ''; for (const [p] of HIDE_PROPS) s[p === 'pointer-events' ? 'pointerEvents' : p] = ''; }
       }
     };
-
-    const usableExt = (doc, b) => {
-      if (!b || b.getAttribute?.(FALLBACK_ATTR) === '1' || !isConn(doc, b)) return false;
-      if (b.getAttribute?.(HID_ATTR) === '1' || b.getAttribute?.('data-layout') === 'blocked' || b.hidden === true) return false;
-      if (b.style && b.style.display === 'none') return false;
-      if (doc && doc.body && (b.parentElement === doc.body || b.parentNode === doc.body)) return false;
-      if (b.closest?.('.agy-home')) return false;
-      return true;
-    };
-
-    const hasExt = (barsArg, knownConv = false) => {
-      const w = gW(), doc = gD();
-      if (!w || !doc || (!knownConv && !isConv(doc, w))) return false;
-      const bars = barsArg || findExtBars(doc);
-      let sawDead = false;
-      for (let i = 0; i < bars.length; i++) {
-        const b = bars[i];
-        if (!b || b.getAttribute?.(FALLBACK_ATTR) === '1' || !isConn(doc, b) || b.getAttribute?.(HID_ATTR) === '1') continue;
-        if (usableExt(doc, b)) { detAt = 0; return true; }
-        sawDead = true;
-      }
-      if (sawDead) return false;
-      const sig = [
-        w.__agPulseRuntimeOwner ? String(w.__agPulseRuntimeOwner) : '',
-        w.__agPulseRuntimeBridge ? 'b' : '',
-        w.__agPulseInlineInstalled && !extGuardHeld ? '1' : '',
-        w.agPulseHost && !w.agPulseHost.__prismFallback ? 'h' : '',
-      ].join('|');
-      if (sig !== '|||') {
-        const now = Date.now();
-        if (sig !== lastSig) { lastSig = sig; detAt = now; return true; }
-        if (!detAt) detAt = now;
-        return now - detAt < GRACE_MS;
-      }
-      lastSig = '';
-      detAt = 0;
-      return false;
-    };
-
-    const showExt = () => {
-      if (extGuardHeld) {
-        extGuardHeld = false;
-        const w = gW();
-        if (w && !w.__agPulseDispose) w.__agPulseInlineInstalled = false;
-      }
-      const bars = findExtBars(gD());
-      for (let i = 0; i < bars.length; i++) {
-        const b = bars[i];
-        if (b && b.getAttribute?.(HID_ATTR) === '1') {
-          b.removeAttribute(HID_ATTR);
-          if (b.style) {
-            if (isFn(b.style.removeProperty)) {
-              b.style.removeProperty('display');
-              for (let j = 0; j < HIDE_PROPS.length; j++) b.style.removeProperty(HIDE_PROPS[j][0]);
-            } else {
-              b.style.opacity = '';
-              b.style.position = '';
-              b.style.pointerEvents = '';
-            }
-          }
-        }
-      }
-    };
-
-    const hideExt = (disposeExt = false) => {
-      if (disposeExt) {
-        const w = gW();
-        if (w) {
-          try { w.__agPulseDispose?.(); } catch {}
-          w.__agPulseInlineInstalled = true;
-          extGuardHeld = true;
-        }
-      }
-      const bars = findExtBars(gD());
-      for (let i = 0; i < bars.length; i++) {
-        const b = bars[i];
-        if (b && b.getAttribute?.(FALLBACK_ATTR) !== '1') {
-          b.setAttribute(HID_ATTR, '1');
-          if (b.style) {
-            b.style.removeProperty?.('display');
-            if (isFn(b.style.setProperty)) {
-              for (let j = 0; j < HIDE_PROPS.length; j++) b.style.setProperty(HIDE_PROPS[j][0], HIDE_PROPS[j][1], 'important');
-            } else {
-              b.style.position = 'fixed';
-              b.style.left = '-9999px';
-              b.style.opacity = '0';
-              b.style.pointerEvents = 'none';
-            }
-          }
-        }
-      }
-    };
-
-    const ensBridge = () => {
+    const eBr = () => {
       const w = gW();
       if (!w) return;
-      bindHook();
-      if (!mApi) {
-        mApi = { __prismOwned: true, getMetrics: (inp) => reqSnap(inp), getLatestSnapshot: () => lastSnap };
-      }
+      bHk();
+      mApi ||= { __prismOwned: !0, getMetrics: (i) => rSF(i?.[CK] || '__bridge', i, null, !0), getLatestSnapshot: () => lS };
       w.__agPrismMetricsBridge = mApi;
     };
-
-    const rmHost = () => {
-      const w = gW();
-      if (hasHost && w?.agPulseHost?.__prismFallback) delete w.agPulseHost;
-      hasHost = false;
-    };
-
-    const ensHost = () => {
+    const rmH = () => { const w = gW(); if (hHost && w?.agPulseHost?.__prismFallback) delete w.agPulseHost; hHost = !1; };
+    const eHs = () => {
       const w = gW();
       if (!w) return;
-      ensBridge();
-      if (!w.agPulseHost || typeof w.agPulseHost.getMetrics !== 'function') {
+      eBr();
+      if (!w.agPulseHost || !isFn(w.agPulseHost.getMetrics)) {
         w.agPulseHost = {
-          __prismFallback: true,
-          getMetrics: (inp) => reqSnap(inp),
-          getLatestSnapshot: () => lastSnap,
-          getPreferences: () => Promise.resolve({ language: resolveCurLang() }),
-          setPreferences: (v) => Promise.resolve(v || {}),
-          report: () => {},
+          __prismFallback: !0, getMetrics: (i) => rSF(i?.[CK] || '__host', i, null, !0),
+          getLatestSnapshot: mApi.getLatestSnapshot, getPreferences: () => Promise.resolve({ language: rCL() }),
+          setPreferences: (v) => Promise.resolve(v || {}), report: () => {},
         };
-        hasHost = true;
+        hHost = !0;
       }
     };
 
-    const disposeInst = (it, notifyBridge = true) => {
+    const cHv = (it) => { if (it) { it.hO = clrT(it.hO); it.hC = clrT(it.hC); it.hT = null; } };
+    const dIn = (it, nb = !0) => {
       if (!it) return;
-      detachTierRec(it);
-      try {
-        if (it.xCard) it.xCard.hidden = true;
-        if (it.sCard) it.sCard.hidden = true;
-        if (notifyBridge) gW()?.__agPulseExternalBridge?.({ event: 'dispose', host: it.host });
-      } catch {}
+      cHv(it); it.pn = null; it.hV = !1; dtT(it);
+      try { if (it.xD) it.xD.hidden = !0; if (it.sD) it.sD.hidden = !0; if (nb) emitBridge(gW(), { event: 'dispose', host: it.host }); } catch {}
       try { it.host.remove(); } catch {}
-      if (activeHost === it.host) activeHost = null;
-      instByHost.delete(it.host);
-      insts.delete(it.anc);
+      if (aH === it.host) aH = null;
+      IH.delete(it.host); IS.delete(it.anc);
+    };
+    const uFb = (kB = !1) => {
+      cWt(); cSw(); cBs(); cPl(); clCW(); cBl();
+      if (dOff) dOff = cTry(dOff);
+      if (!kB) {
+        cSt();
+        for (const it of PD.values()) { clrT(it.timer); it.onSettle?.(); it.resolve(null); }
+        PD.clear(); LT.clear(); IF.clear(); rmH();
+      }
+      const d = gD(), n = IS.size;
+      for (const it of [...iV()]) dIn(it, !1);
+      if (n) emitBridge(gW(), { event: 'dispose' });
+      pOr(d); aH = null;
     };
 
-    const unmountFb = (keepBridge = false) => {
-      clrWait();
-      clrPoll();
-      clrBlur();
-      if (docOff) { try { docOff(); } catch {} docOff = null; }
-      if (!keepBridge) {
-        clrSeat();
-        for (const it of pend.values()) { clearTimeout(it.timer); it.resolve(null); }
-        pend.clear();
-        rmHost();
-      }
-      const list = Array.from(insts.values());
-      for (let i = 0; i < list.length; i++) disposeInst(list[i], false);
-      if (list.length > 0) {
-        try { gW()?.__agPulseExternalBridge?.({ event: 'dispose' }); } catch {}
-      }
-      purgeOrphans(gD());
-      activeHost = null;
-    };
-
-    const detCid = (node, multiPane = false) => {
+    const syPN = (w, ml = !1) => gSC()?.syncNavPending?.(nav, w, lvI(), gD(), ml) || { uC: !1, cU: '', uU: !1 };
+    const dCd = (n, ml = !1) => {
       try {
-        const cid = node?.closest?.('[data-cascade-id]')?.getAttribute?.('data-cascade-id');
-        if (cid && GUID_RE.test(cid)) return cid;
-        const cv = node?.closest?.('[data-testid="conversation-view"]');
-        const cvCid = cv?.getAttribute?.('data-cascade-id') || cv?.querySelector?.('[data-cascade-id]')?.getAttribute?.('data-cascade-id');
-        if (cvCid && GUID_RE.test(cvCid)) return cvCid;
-        if (!multiPane) {
-          const m = gW()?.location?.pathname?.match?.(/\/c\/([0-9a-f-]{36})/i);
-          if (m) return m[1];
-        }
-        return null;
+        const q = gSQ();
+        if (q?.isSidePanelNode?.(n)) { const sc = q.resolveSideCascadeId?.(n, gW(), gD()); return sc && GRE.test(sc) ? sc : null; }
+        if (gSC()?.resolveNavCid) return gSC().resolveNavCid(nav, n, gW(), ml) || null;
+        const cv = cl(n, CV_S), c = gA(cl(n, CID_S), CID_A) || gA(cv, CID_A) || gA(qs(cv, CID_S), CID_A);
+        return c && GRE.test(c) ? c : ml ? null : ((gW()?.location?.pathname || gW()?.location?.href || '').match(/\/c\/([0-9a-f-]{36})/i)?.[1] || null);
       } catch { return null; }
     };
 
-    const estSnap = (node = null) => {
-      const doc = gD();
-      const scope = node?.closest?.('[data-testid="conversation-view"]') || doc;
-      const now = Date.now();
-      const cached = scope ? locSnaps.get(scope) : null;
-      if (cached && now - cached.at < 5000) return cached.snap;
-      let model = 'Gemini 4', chars = 0;
+    const eSn = (n = null, cid = '') => {
+      const d = gD(), sc = cl(n, SQ_S + ',' + SPB + ',' + CV_S) || d, nw = now(), ck = cid || '', c = sc ? LS.get(sc) : null;
+      if (c && c.cid === ck && nw - c.at < 5000) return c.snap;
+      let model = 'Gemini 4', ch = 0;
       try {
-        const tr = scope?.querySelector?.('[data-testid="model-selector-trigger"]') || doc?.querySelector?.('[data-testid="model-selector-trigger"]');
-        const lb = tr?.getAttribute?.('aria-label') || tr?.textContent?.trim();
+        const tr = qs(sc, MS_S) || qs(d, MS_S), lb = gA(tr, 'aria-label') || tr?.textContent?.trim();
         if (lb) model = lb;
-        const vw = scope && scope !== doc ? scope : doc?.querySelector?.('[data-testid="conversation-view"]');
-        if (vw && isFn(vw.querySelectorAll)) {
-          const ts = vw.querySelectorAll('[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message-bubble"]');
-          if (ts?.length > 0) {
-            const n = Math.min(4, ts.length);
-            let s = 0;
-            for (let i = ts.length - n; i < ts.length; i++) s += (ts[i].textContent || '').length;
-            chars = Math.round((s / n) * ts.length);
-          }
-        } else if (typeof vw?.textContent === 'string') chars = vw.textContent.length;
+        const vw = sc && sc !== d ? sc : qs(d, CV_S);
+        const ts = qsa(vw, '[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message-bubble"]');
+        if (ts?.length > 0) {
+          const k = mn(4, ts.length);
+          let s = 0;
+          for (let i = ts.length - k; i < ts.length; i++) s += (ts[i].textContent || '').length;
+          ch = rd((s / k) * ts.length);
+        }
       } catch {}
-      const maxTokens = 512000, usedTokens = Math.max(4200, Math.min(maxTokens, Math.round(chars / 3.2) + 8400));
-      const usedFraction = Math.min(0.98, usedTokens / maxTokens);
-      const snap = {
-        connection: 'local-estimate',
-        speed: { model, tps: null, latestTps: null, ttftSeconds: null, rounds: 0, cacheHitRate: null, totalTokens: usedTokens, context: { model, usedTokens, maxTokens, usedFraction, sampledAt: now } },
-        groups: [],
-      };
-      if (scope) locSnaps.set(scope, { at: now, snap });
+      const usedTokens = mx(4200, rd(ch / 3.2) + 8400);
+      const snap = gSC()?.buildEstSnap?.(model, usedTokens, nw) || { connection: LE, speed: { model, totalTokens: usedTokens, context: { model, usedTokens, sampledAt: nw } }, groups: [] };
+      if (sc) LS.set(sc, { cid: ck, at: nw, snap });
       return snap;
     };
-
-    const reqSnap = (inp, scopeNode = null) => {
+    const gFb = (c, sc) => (c && SC.get(c)) || (!c && lS) || eSn(sc, c);
+    const iBy = (o) => !!(o?.force || o?.freshContext || o?.quotaRefresh);
+    const rSn = (inp, scN = null, onS = null, sUi = !1) => {
       const w = gW();
-      bindHook();
+      bHk();
       const si = inp && typeof inp === 'object' ? { ...inp } : {};
-      if (si.usageSync) delete si.usageSync;
-      const cid = typeof si.conversationId === 'string' ? si.conversationId : null;
-      const fallbackSnap = () => (cid && snapByCid.get(cid)) || (!cid && lastSnap) || estSnap(scopeNode);
-      if (w && typeof w[METRICS_BINDING] === 'function') {
+      const isPoll = isNum(inp?.maxAgeMs) && inp.maxAgeMs > 0;
+      delete si.usageSync; delete si.maxAgeMs;
+      const cid = isStr(si[CK]) ? si[CK] : null, inc = si[IK] !== !1, fb = () => gFb(cid, scN);
+      if (!cid) si.selectLatest ??= !1;
+      if (!iBy(si) && !si.includeUsage && !isStr(si.lastSig)) {
+        const lr = gLm().get(cid || '');
+        si.lastSig = lr?.sig && lr.snap && (!inc || lr.inc) ? lr.sig : '';
+        if (si.lastSig) si[QC] = lr.snap[QC];
+      }
+      if (w && isFn(w[MB])) {
         return new Promise((resolve) => {
-          const cap = Math.max(8, insts.size * 3);
-          if (pend.size >= cap) { resolve(fallbackSnap()); return; }
-          const id = ++reqSeq;
-          const timeoutMs = si.force || si.quotaRefresh ? 10000 : 4500;
-          const timer = setTimeout(() => { pend.delete(id); resolve(fallbackSnap()); }, timeoutMs);
-          pend.set(id, { resolve, timer, cid });
-          try {
-            w[METRICS_BINDING](JSON.stringify({ id, input: si }));
-          } catch {
-            clearTimeout(timer);
-            pend.delete(id);
-            resolve(fallbackSnap());
+          if (PD.size >= mx(8, IS.size * 3)) { onS?.(); resolve(fb()); return; }
+          const id = ++reqSeq, cold = iCd(cid) && !isPoll;
+          const timer = setTimeout(() => {
+            if (cid) lruSet(LT, id, { cid, at: now() }, 16);
+            PD.delete(id); onS?.(); resolve(fb());
+          }, cold ? 16000 : si.force || si.quotaRefresh ? 10000 : 4500);
+          PD.set(id, { resolve, timer, cid, context: gLm()[QC], onSettle: onS, syncUi: sUi, inc, ne: nav.nEp });
+          try { w[MB](JSON.stringify({ id, input: si })); }
+          catch { clrT(timer); PD.delete(id); onS?.(); resolve(fb()); }
+        });
+      }
+      onS?.();
+      return Promise.resolve(eSn(scN, cid));
+    };
+    const gSf = () => { const w = gW(); return w ? (w.__agPrismMetricsInflight ||= new Map()) : IF; };
+    const rSF = (key, inp, scN, sUi = !1) => {
+      const by = iBy(inp), sf = gSf(), cid = isStr(inp?.[CK]) ? inp[CK] : '', inc = inp?.[IK] !== !1;
+      const k0 = cid + ':0', k1 = cid + ':1', rk = cid ? (inc ? k1 : k0) : `${key}:${inc ? 1 : 0}`;
+      if (!by) {
+        const mA = isNum(inp?.maxAgeMs) && inp.maxAgeMs > 0 ? inp.maxAgeMs : 0;
+        if (mA) {
+          const lr = gLm().get(cid || '');
+          if (lr?.snap && !isLE(lr.snap) && (!inc || lr.inc) && now() - lr.at < mA) return Promise.resolve(syQG(lr.snap, !1));
+        }
+        const hk = sf.has(k1) ? k1 : !inc && sf.has(k0) ? k0 : sf.has(rk) ? rk : '', h = hk && sf.get(hk);
+        if (h) {
+          return new Promise((r) => {
+            let d = 0, tm = null;
+            const fin = (v, dl) => { if (d) return; d = 1; clrT(tm); if (dl && sf.get(hk) === h) sf.delete(hk); r(v || gFb(cid, scN)); };
+            tm = setTimeout(() => fin(0, 1), iCd(cid) && !mA ? 16500 : 4600);
+            Promise.resolve(h).then((v) => fin(v, !v), () => fin(0, 1));
+          });
+        }
+      }
+      let st = !1, p = null;
+      const dn = () => { if (!st) { st = !0; if (p && sf.get(rk) === p) sf.delete(rk); } };
+      p = rSn(inp, scN, dn, sUi);
+      if (!st) { sf.set(rk, p); p.finally(dn); }
+      return p;
+    };
+
+    const rCL = () => { const a = gA(gDE(), AG + 'lang'); return normLang((a && a !== 'auto' ? a : '') || (eLng && eLng !== 'auto' ? eLng : ''), gW()); };
+    const gStr = () => { const d = skinOf(gW())?.FB_I18N; return d?.[rCL()] || d?.en || {}; };
+    const sLb = (sr) => skinOf(gW())?.applyFbLabels?.(sr, gStr());
+    const ownSnap = (it) => (it && it.snapCid === it.cid ? it.snap : null);
+    const fSn = (it) => ownSnap(it) || (it?.cid ? SC.get(it.cid) || null : IS.size > 1 || iSP(it?.host) ? null : lS);
+    const apM = (it, m, s5, sW) => {
+      const h = it.host, m0 = m === void 0 ? parseMet(mStr) : m, sK = !!(m0 && m0.has('tokens')), sC = !m0 || m0.has('cache');
+      if (it.sC) it.sC.hidden = !(!m0 || m0.has('speed'));
+      if (it.tC) it.tC.hidden = !(m0 && m0.has('ttft'));
+      if (it.cC) it.cC.hidden = !sC && !sK;
+      if (it.xC) it.xC.hidden = !(!m0 || m0.has('context'));
+      togA(h, 'data-show-speed', m0 && m0.has('speed'));
+      togA(h, 'data-show-tok', sK);
+      togA(h, 'data-hide-cache', m0 && !sC);
+      if (s5 !== void 0) togA(h, 'data-no-q', !s5 && !sW);
+    };
+    const sySC = (it, sn) => {
+      const h = scOn && it?.sD && gSC();
+      if (!h) return;
+      const d = gD(), l = { ...gStr(), lang: rCL() };
+      try { h.ensureSpeedCardRows?.(d, it.sD, l); if (sn) h.syncSpeedCard?.(it.sr, sn, l, { doc: d }); } catch {}
+    };
+    const clrUI = (it) => { if (it) { it.snap = it.snapCid = null; it.pAt = 0; apSn(it, null, 1); } };
+    const swIt = (it, nC) => { it.cid = nC; it.rG++; const c = nC ? gCS(nC) : null; if (c) apSn(it, c); else clrUI(it); };
+
+    const apSn = (it, sn, clr = 0) => {
+      if (!it?.sr || !it.host || (!clr && (!sn || !isValidSnap(it.cid, sn, ownSnap(it))))) return;
+      if (clr) sn = { groups: [] };
+      else {
+        sn = syQG(sn, !1);
+        it.pAt = now(); it.snap = sn; it.snapCid = it.cid;
+        if (it.cid) pCS(it.cid, sn);
+        const act = actIn();
+        if (!lS || !act || act === it) lS = sn;
+      }
+      const mSet = parseMet(mStr);
+      const qRes = skinOf(gW())?.paintFallbackDom?.(it, sn, clr, { win: gW(), str: gStr(), mSet, qm, isLe: isLE(sn), cardOpen: iCO(it) });
+      apM(it, mSet, qRes?.s5 ?? !1, qRes?.sW ?? !1);
+      sySC(it, clr ? null : sn);
+      if (!clr) emitBridge(gW(), { event: 'render', data: sn, host: it.host, [CK]: it.cid });
+    };
+
+    const tCd = (it, c) => {
+      const k = gA(c, 'data-card') || (c === it.sC ? 'speed' : c === it.tC ? 'ttft' : '');
+      return gSC()?.resolveChipTargetCard?.(k, scOn, it.sD, it.xD) || it.xD;
+    };
+    const aCh = (it) => [it.fC, it.wC, it.sC, it.tC, it.cC, it.xC].filter(Boolean);
+    const clC = (it, nt = !1) => {
+      if (!it) return !1;
+      cHv(it); it.pn = null; it.hV = !1;
+      if (!iCO(it)) return !1;
+      [it.xD, it.sD].forEach((cd) => { if (cd) { cd.hidden = !0; clrCF(cd); } });
+      aCh(it).forEach((c) => sA(c, AE_A, 'false'));
+      if (nt) emitBridge(gW(), { event: 'card', host: it.host, open: !1 });
+      if (pTm !== null) sPl();
+      return !0;
+    };
+    const opC = (it, cd, b, pn) => {
+      if (!it || !cd) return;
+      if (cd === it.sD && !scOn) cd = it.xD;
+      cHv(it); aH = it.host; it.nT = !0; rA(it.fC, 'title'); rA(it.wC, 'title');
+      for (const o of iV()) if (o !== it) clC(o, !1);
+      if (it.sD) it.sD.hidden = !0;
+      if (it.xD) it.xD.hidden = !0;
+      aCh(it).forEach((c) => sA(c, AE_A, 'false'));
+      if (cd === it.sD && scOn) sySC(it, ownSnap(it));
+      cd.hidden = !1;
+      if (b) sA(b, AE_A, 'true');
+      it.pn = pn ? cd : null; it.hV = !pn;
+      void rIn(it);
+      emitBridge(gW(), { event: 'card', host: it.host, open: !0, [CK]: it.cid, data: ownSnap(it) });
+      const rf = gW()?.requestAnimationFrame;
+      if (isFn(rf)) rf(() => fitC(it, cd)); else { fitC(it, cd); later(() => fitC(it, cd), 0); }
+      if (pTm !== null) sPl();
+    };
+    const eDC = (d) => {
+      if (!dOff && d && isFn(d.addEventListener)) {
+        dOff = on(d, 'click', (ev) => {
+          const t = ev?.target;
+          for (const it of iV()) if (t !== it.host && !it.host.contains?.(t)) clC(it, !0);
+          if (cl(t, '[data-side-panel-strip]') && !chkSw(d, gW(), !1) && swTm === null) {
+            swTm = later(() => { swTm = null; if (md !== 'off') chkSw(d, gW(), !1); }, 60);
           }
         });
       }
-      return Promise.resolve(estSnap(scopeNode));
+    };
+    const iSR = (it, rC, rG, nE) => IS.get(it.anc) !== it || !isConn(gD(), it.host) || rG !== it.rG || (nE !== void 0 && nE !== nav.nEp) || it.cid !== rC || dCd(it.host, IS.size > 1) !== rC;
+    const apF = (it, sn) => !(sn && sn === it.snap && it.pAt && now() - it.pAt < 30000) && apSn(it, sn);
+    const rIn = async (it) => {
+      const d = gD();
+      if (!it || !d || !isConn(d, it.host) || md === 'off') return null;
+      const ml = IS.size > 1;
+      syPN(gW(), ml);
+      const nE = nav.nEp, cid = dCd(it.host, ml);
+      if (cid !== it.cid) { it.cid = cid; it.rG++; }
+      const rg = it.rG, sn = await rSF(cid || `__inst_${rg}`, { [CK]: cid, force: !1, [IK]: iCO(it) }, it.host);
+      if (!iSR(it, cid, rg, nE)) apF(it, sn);
+      return sn;
     };
 
-    const resolveCurLang = () => {
-      const attr = gD()?.documentElement?.getAttribute?.('data-ag-cs-lang');
-      const cand = (attr && attr !== 'auto' ? attr : '') || (expLang && expLang !== 'auto' ? expLang : '');
-      return normFbLang(cand, gW());
-    };
-    const gStr = () => FB_I18N[resolveCurLang()] || FB_I18N.en;
-    const syncLblsFor = (sr) => {
-      if (!sr) return;
-      const t = gStr(), ns = sr.querySelectorAll?.('[data-fb-i18n]') || [];
-      for (let i = 0; i < ns.length; i++) {
-        const k = ns[i].getAttribute('data-fb-i18n');
-        if (k && typeof t[k] === 'string' && ns[i].textContent !== t[k]) ns[i].textContent = t[k];
-      }
-    };
-
-    const applySnapToInst = (it, snap) => {
-      if (!it || !it.sr || !it.host) return;
-      if (snap && typeof snap === 'object') {
-        it.snap = snap;
-        if (it.cid) {
-          snapByCid.set(it.cid, snap);
-          if (snapByCid.size > 32) snapByCid.delete(snapByCid.keys().next().value);
-        }
-        const act = resolveActiveInst();
-        if (!lastSnap || !act || act === it) lastSnap = snap;
-      }
-      const sr = it.sr, fbEl = it.host;
-      const sp = snap?.speed || {}, ctx = sp.context || {};
-      const maxTok = ctx.maxTokens > 0 ? ctx.maxTokens : 512000;
-      const uf = isFin(ctx.usedFraction) ? Math.max(0, Math.min(1, ctx.usedFraction)) : 0.04;
-      const uTok = isFin(ctx.usedTokens) ? ctx.usedTokens : Math.round(uf * maxTok);
-      const pct = Math.round(uf * 100), rem = Math.max(0, 100 - pct);
-      const model = ctx.model || sp.model || 'Antigravity Model';
-      const tot = sp.taskUsage?.total?.totalTokens ?? sp.tokens?.totalTokens ?? sp.cache?.totalTokens ?? sp.totalTokens ?? 0;
-      const hit = isFin(sp.cache?.hitRate) ? sp.cache.hitRate : sp.cacheHitRate;
-      const subs = Number(sp.taskUsage?.subagents || 0);
-      const proc = snap?.collection?.state === 'processing';
-
-      if (proc) fbEl.setAttribute('data-collection', 'processing');
-      else fbEl.removeAttribute('data-collection');
-
-      const t = gStr();
-      syncLblsFor(sr);
-      const sT = (id, v) => { const e = sr.getElementById(id), s = String(v); if (e && e.textContent !== s) e.textContent = s; };
-      sT('rounds', sp.rounds > 0 ? `${sp.rounds}r` : '—');
-      sT('tps', isFin(sp.tps) && sp.tps > 0 ? sp.tps.toFixed(1) : '—');
-      sT('cache-total', `${fmtTok(tot > 0 ? tot : uTok)} tok`);
-      sT('cache-rate', isFin(hit) ? `${(hit * 100).toFixed(1)}%` : '—');
-
-      const sb = sr.getElementById('subagent-badge');
-      if (sb) {
-        if (subs > 0) {
-          sb.hidden = false;
-          const bt = t.agents(subs);
-          if (sb.textContent !== bt) sb.textContent = bt;
-        } else sb.hidden = true;
-      }
-
-      sT('context-percent', `${pct}%`);
-      const tf = sp.ttftSeconds, ht = isFin(tf) && tf > 0;
-      for (const e of sr.querySelectorAll('.tf')) e.hidden = !ht;
-      if (ht) sT('tf', `${tf.toFixed(tf >= 10 ? 1 : 2)}s`);
-      sT('ttft', isFin(tf) ? `${tf.toFixed(2)}s` : '—');
-      sT('latest-rate', typeof sp.latestTps === 'number' ? `${sp.latestTps.toFixed(1)} tok/s` : '—');
-      sT('context-summary', t.summary(pct, rem));
-      sT('context-tokens', `${fmtTok(uTok)} / ${fmtTok(maxTok)} tok`);
-      sT('context-model', model);
-      const noteEl = sr.getElementById('context-note');
-      if (noteEl) {
-        noteEl.hidden = true;
-        if (noteEl.textContent) noteEl.textContent = '';
-      }
-
-      const fl = sr.getElementById('context-fill');
-      if (fl?.style) fl.style.width = `${pct}%`;
-      const rg = sr.getElementById('context-ring');
-      rg?.style?.setProperty?.('--used-angle', `${Math.round(uf * 360)}deg`);
-      try { gW()?.__agPulseExternalBridge?.({ event: 'render', data: snap, host: fbEl, conversationId: it.cid }); } catch {}
-    };
-
-    const isHidAnc = (el) =>
-      !el ||
-      el.hidden === true ||
-      el.style?.display === 'none' ||
-      !!(el.closest?.('.agy-home, aside, [data-testid="conversation-list-sidebar"], [data-testid="conversation-row-sidebar"], [hidden], [inert]'));
-    const isTopWrap = (p) => {
-      if (!p) return true;
-      const c = String(p.className || '').trim();
-      return !!(c && /\bmin-w-0\b/.test(c) && !/\b(?:flex|inline-flex|agy-composer-footer)\b/.test(c));
-    };
-
-    const findAnchors = (doc, knownConv = false) => {
-      if (!doc) return [];
-      const w = gW();
-      if (!knownConv && !isConv(doc, w)) return [];
-      const out = [], seen = new Set();
-      let rawFts = isFn(doc.querySelectorAll) ? Array.from(doc.querySelectorAll(FT_SEL)) : [];
-      if (rawFts.length === 0 && isFn(doc.querySelector)) {
-        const oneFt = doc.querySelector(FT_SEL);
-        if (oneFt) rawFts = [oneFt];
-      }
-      const boxMap = new Map();
-      for (let i = 0; i < rawFts.length; i++) {
-        const ft = rawFts[i];
-        if (!ft || seen.has(ft) || isHidAnc(ft) || (!knownConv && !isConv(doc, w, ft))) continue;
-        const box = ft.closest?.('[data-testid="agent-input-box"]') || null;
-        if (box) {
-          const prev = boxMap.get(box);
-          if (prev) {
-            if (/\bagy-composer-footer\b/.test(String(ft.className || '')) && !/\bagy-composer-footer\b/.test(String(prev.className || ''))) {
-              const idx = out.indexOf(prev);
-              if (idx >= 0) out[idx] = ft;
-              seen.delete(prev);
-              seen.add(ft);
-              boxMap.set(box, ft);
-            }
-            continue;
-          }
-          boxMap.set(box, ft);
-        }
-        seen.add(ft);
-        out.push(ft);
-      }
-      if (out.length > 0) return out;
-      let mbs = isFn(doc.querySelectorAll) ? Array.from(doc.querySelectorAll('[data-testid="model-selector-trigger"]')) : [];
-      if (mbs.length === 0 && isFn(doc.querySelector)) {
-        const oneMb = doc.querySelector('[data-testid="model-selector-trigger"]');
-        if (oneMb) mbs = [oneMb];
-      }
-      for (let i = 0; i < mbs.length; i++) {
-        const mb = mbs[i], anc = mb?.parentElement;
-        if (anc && !seen.has(anc) && !isHidAnc(mb) && !isTopWrap(anc) && (knownConv || isConv(doc, w, mb))) {
-          seen.add(anc);
-          out.push(anc);
-        }
-      }
-      return out;
-    };
-
-    const hasAnyAnchor = (doc, knownConv = false) => {
-      if (!doc) return false;
-      const w = gW();
-      if (!knownConv && !isConv(doc, w)) return false;
-      const ft = doc.querySelector?.(FT_SEL);
-      if (ft && !isHidAnc(ft) && (knownConv || isConv(doc, w, ft))) return true;
-      const mb = doc.querySelector?.('[data-testid="model-selector-trigger"]');
-      const anc = mb?.parentElement;
-      return !!(anc && !isHidAnc(mb) && !isTopWrap(anc) && (knownConv || isConv(doc, w, mb)));
-    };
-
-    const seatIn = (anc, el) => {
-      if (!anc || !el) return false;
-      const kids = anc.children || [];
-      if (/\bagy-composer-footer\b/.test(String(anc.className || '')) && kids.length >= 2 && isFn(anc.insertBefore)) {
-        const last = kids[kids.length - 1];
-        if (last && last !== el) { anc.insertBefore(el, last); return true; }
-      }
-      anc.appendChild(el);
-      return true;
-    };
-
-    const closeCards = (it, notify = false) => {
-      if (!it || (!it.xCard || it.xCard.hidden) && (!it.sCard || it.sCard.hidden)) return false;
-      if (it.xCard) it.xCard.hidden = true;
-      if (it.sCard) it.sCard.hidden = true;
-      it.xChip?.setAttribute('aria-expanded', 'false');
-      it.sChip?.setAttribute('aria-expanded', 'false');
-      if (notify) {
-        try { gW()?.__agPulseExternalBridge?.({ event: 'card', host: it.host, open: false }); } catch {}
-      }
-      return true;
-    };
-
-    const ensDocClick = (doc) => {
-      if (docOff || !doc || typeof doc.addEventListener !== 'function') return;
-      const onDoc = (ev) => {
-        for (const it of insts.values()) {
-          if (ev?.target === it.host || it.host.contains?.(ev?.target)) continue;
-          closeCards(it, true);
+    const cBI = (d, anc) => {
+      const sk = hasSkin(gW()) ? skinOf(gW()) : null;
+      const parts = sk?.createFallbackDom?.(d, HOST_ATTRS, gStr());
+      const srK = parts?.sr?.children || parts?.sr?.childNodes;
+      if (!parts || !parts.host || !parts.sr || (srK && srK.length === 0)) return null;
+      const { host, sr, fC, wC, xD, sD } = parts;
+      const it = { ...mkTier(anc, host), ...parts, sr, pn: null, hV: !1, hO: null, hC: null, hT: null, nT: !1, cid: null, snap: null, lG: null, rG: 0 };
+      const mA = () => { aH = host; };
+      const tg = (cd, b) => (cd && !cd.hidden && it.pn === cd ? clC(it, !0) : opC(it, cd, b, !0));
+      const oE = (b) => {
+        if (b === fC || b === wC) { it.nT = !0; rA(fC, 'title'); rA(wC, 'title'); }
+        it.hC = clrT(it.hC);
+        const cd = tCd(it, b);
+        if (cd && !it.pn && cd.hidden && md !== 'off' && (it.hO === null || it.hT !== cd)) {
+          it.hO = clrT(it.hO); it.hT = cd;
+          it.hO = later(() => {
+            it.hO = it.hT = null;
+            const tc = tCd(it, b);
+            if (tc && md !== 'off' && isConn(gD(), it.host) && !it.pn && tc.hidden) opC(it, tc, b, !1);
+          }, HOM);
         }
       };
-      doc.addEventListener('click', onDoc);
-      docOff = () => doc.removeEventListener('click', onDoc);
-    };
-
-    const refreshInst = async (it) => {
-      const doc = gD();
-      if (!it || !doc || !isConn(doc, it.host) || mode === 'off') return null;
-      const cid = detCid(it.host, insts.size > 1);
-      it.cid = cid;
-      const snap = await reqSnap({ conversationId: cid, force: false }, it.host);
-      if (insts.get(it.anc) === it && isConn(gD(), it.host)) applySnapToInst(it, snap);
-      return snap;
-    };
-
-    const createBarInst = (doc, anc) => {
-      const w = gW();
-      const E = (t, a, k) => mk(doc, t, a, k);
-      const host = E('div', {
-        [FALLBACK_ATTR]: '1',
-        [PRISM_BAR_ATTR]: 'true',
-        'data-ag-owned': '1',
-        'data-ag-no-i18n': '',
-        translate: 'no',
-        'data-no-translate': 'true',
-        'data-ag-localization-skip': 'true',
-        'data-agy-no-translate': 'true',
-        'data-antigravity-zh-skip': '1',
-      });
-      if (typeof host.attachShadow !== 'function') return null;
-      const sr = host.attachShadow({ mode: 'open' });
-      sr.appendChild(E('style', { text: SHADOW_CSS }));
-
-      const t0 = gStr();
-      const sChip = E('button', { type: 'button', cls: 'chip', 'data-card': 'speed' }, [
-        E('span', { cls: 'rounds dim', id: 'rounds', text: '—' }),
-        E('strong', { id: 'tps', text: '—' }),
-        E('span', { cls: 'dim', text: 'tok/s' }),
-        E('span', { cls: 'dim tf', hidden: 1, text: '· TTFT' }),
-        E('strong', { cls: 'tf', id: 'tf', hidden: 1, text: '—' }),
-      ]);
-      const cChip = E('button', { type: 'button', cls: 'chip', 'data-card': 'cache' }, [
-        E('span', { cls: 'cache-total', id: 'cache-total', text: '—' }),
-        E('span', { cls: 'sub-badge', id: 'subagent-badge', hidden: 1, text: '' }),
-        E('span', { cls: 'dim', text: '·' }),
-        E('span', { 'data-i18n': 'cache', 'data-fb-i18n': 'cache', text: t0.cache }),
-        E('strong', { id: 'cache-rate', text: '—' }),
-      ]);
-      const xChip = E('button', { type: 'button', cls: 'chip', 'data-card': 'context', 'aria-expanded': 'false' }, [
-        E('span', { cls: 'context-ring', id: 'context-ring' }),
-        E('span', { cls: 'context-label dim', 'data-i18n': 'contextShort', text: 'Ctx' }),
-        E('strong', { id: 'context-percent', text: '0%' }),
-      ]);
-      const sCard = E('section', { cls: 'card', id: 'speed-card', hidden: 1 }, [
-        E('div', { cls: 'heading' }, [E('span', { 'data-fb-i18n': 'speedHeading', text: t0.speedHeading })]),
-        E('dl', null, [
-          E('dt', { 'data-fb-i18n': 'ttft', text: t0.ttft }),
-          E('dd', { id: 'ttft', text: '—' }),
-          E('dt', { 'data-fb-i18n': 'latestRate', text: t0.latestRate }),
-          E('dd', { id: 'latest-rate', text: '—' }),
-        ]),
-      ]);
-      const xCard = E('section', { cls: 'card context-card', id: 'context-card', hidden: 1 }, [
-        E('div', { cls: 'heading' }, [E('span', { 'data-fb-i18n': 'ctxHeading', text: t0.ctxHeading })]),
-        E('strong', { id: 'context-summary', text: t0.summary(0, 100) }),
-        E('p', { id: 'context-tokens', text: '— / 512K tok' }),
-        E('div', { cls: 'track', id: 'context-track' }, [E('i', { id: 'context-fill' })]),
-        E('dl', null, [
-          E('dt', { 'data-fb-i18n': 'curModel', text: t0.curModel }),
-          E('dd', { id: 'context-model', text: '—' }),
-        ]),
-        E('p', { cls: 'footnote', id: 'context-note', hidden: 1, text: '' }),
-      ]);
-
-      sr.appendChild(E('div', { cls: 'bar' }, [sChip, cChip, xChip]));
-      sr.appendChild(sCard);
-      sr.appendChild(xCard);
-
-      const it = {
-        anc, host, sr, sChip, cChip, xChip, sCard, xCard,
-        ro: null, raf: 0, curTier: 0, pendW: 0, hasPendW: false, lastTv: '', cid: null, snap: null,
-      };
-
-      const markAct = () => { activeHost = host; };
-      host.addEventListener?.('pointerdown', markAct);
-      host.addEventListener?.('focusin', markAct);
-
-      const tog = (card, btn) => {
-        const nx = !!(card.hidden);
-        activeHost = host;
-        for (const other of insts.values()) {
-          if (other !== it) closeCards(other, false);
+      const oL = () => {
+        it.hO = clrT(it.hO); it.hT = null;
+        if (!it.pn && it.hV && iCO(it) && it.hC === null) {
+          it.hC = later(() => { it.hC = null; if (!it.pn && it.hV && iCO(it)) clC(it, !0); }, HCM);
         }
-        sCard.hidden = xCard.hidden = true;
-        sChip.setAttribute('aria-expanded', 'false');
-        xChip.setAttribute('aria-expanded', 'false');
-        card.hidden = !nx;
-        btn.setAttribute('aria-expanded', String(nx));
-        if (nx) void refreshInst(it);
-        try { w.__agPulseExternalBridge?.({ event: 'card', host, open: nx, data: it.snap || lastSnap }); } catch {}
       };
-      xChip.addEventListener('click', (e) => { e?.stopPropagation?.(); tog(xCard, xChip); });
-      sChip.addEventListener('click', (e) => { e?.stopPropagation?.(); tog(sCard, sChip); });
-
-      seatIn(anc, host);
-      insts.set(anc, it);
-      instByHost.set(host, it);
-      attachTierRec(it);
+      const EV = ['pointerenter', 'mouseenter'], LV = ['pointerleave', 'mouseleave'];
+      on(host, 'pointerdown', mA); on(host, 'focusin', mA);
+      for (const c of aCh(it)) {
+        onM(c, EV, () => oE(c)); onM(c, LV, oL);
+        on(c, 'click', (e) => { e?.stopPropagation?.(); tg(tCd(it, c), c); });
+      }
+      for (const cd of [xD, sD].filter(Boolean)) {
+        onM(cd, EV, () => { it.hC = clrT(it.hC); }); onM(cd, LV, oL);
+        on(cd, 'pointerdown', () => { if (it.hV && !cd.hidden) { cHv(it); it.pn = cd; it.hV = !1; } });
+        on(cd, 'click', () => later(() => fitC(it, cd), 0));
+      }
+      safeInsertBar(anc, host); IS.set(anc, it); IH.set(host, it);
+      syH(host); apM(it); atT(it);
+      const iCid = dCd(host, IS.size > 1);
+      if (iCid) { it.cid = iCid; const c = gCS(iCid); if (c) apSn(it, c); }
       return it;
     };
-
-    const reconcileBars = (doc) => {
+    const recB = (d) => {
       const w = gW();
-      if (!doc || !w) return { mounted: false, added: [], reseated: [] };
-      const anchors = findAnchors(doc, true);
-      const ancSet = new Set(anchors);
-      for (const [anc, it] of Array.from(insts.entries())) {
-        if (!ancSet.has(anc) || !isConn(doc, anc)) disposeInst(it, true);
-      }
+      if (!d || !w) return { mounted: !1, added: [], reseated: [] };
+      const ancs = findAnchors(d, w, !0), aS = new Set(ancs);
+      for (const [a, it] of [...IS.entries()]) if (!aS.has(a) || !isConn(d, a)) dIn(it, !0);
       const added = [], reseated = [];
-      for (let i = 0; i < anchors.length; i++) {
-        const anc = anchors[i];
-        const existing = insts.get(anc);
-        if (existing) {
-          if (!isConn(doc, existing.host) || existing.host.parentElement !== anc) {
-            try {
-              seatIn(anc, existing.host);
-              reseated.push(existing);
-            } catch {}
+      for (const a of ancs) {
+        const ex = IS.get(a);
+        if (ex) {
+          if (!isConn(d, ex.host) || ex.host.parentElement !== a) try { safeInsertBar(a, ex.host); reseated.push(ex); } catch {}
+          atT(ex);
+        } else { const cr = cBI(d, a); if (cr) added.push(cr); }
+      }
+      syPI(); pOr(d);
+      if (IS.size) { cET(); eDC(d); enCW(d); yld = !1; }
+      else { if (dOff) dOff = cTry(dOff); clCW(); cBs(); cPl(); }
+      [...added, ...reseated].forEach((x) => emitBridge(w, { event: 'mount', host: x.host }));
+      return { mounted: IS.size > 0, added, reseated };
+    };
+
+    const aChg = (d) => {
+      const a = findAnchors(d, gW(), !0);
+      if (a.length !== IS.size) return !0;
+      for (const x of a) { const it = IS.get(x); if (!it || !isConn(d, it.host) || it.host.parentElement !== x) return !0; }
+      return !1;
+    };
+    const armB = (sc = null, cH = null, ds = null) => {
+      if (md === 'off' || iBl() || !IS.size) return !1;
+      const b = sc ? gBV(sc) : null, ins = (b && IH.get(b)) || actIn();
+      const cid = (isStr(cH) && GRE.test(cH) ? cH : null) || dCd(sc || ins?.host, IS.size > 1) || ins?.cid || null;
+      const p = ins?.snap?.speed?.context || (cid && SC.get(cid)?.speed?.context) || lS?.speed?.context, sq = ds?.length ? ds : BST;
+      cBs();
+      const gn = bGen; bCid = cid; bBase = gSC()?.readCtxState?.(p) || null;
+      const tk = () => {
+        if (gn !== bGen) return;
+        bTm = null;
+        if (md === 'off' || iBl() || !IS.size) return cBs();
+        const tg = bCid;
+        void refresh({ immediate: !0, freshContext: !0, cascadeId: tg }).then((s) => {
+          if (gn !== bGen || bCid !== tg) return;
+          if (gSC()?.isCompactDrop?.(bBase, s) || bIdx >= sq.length) return cBs();
+          bTm = later(tk, sq[bIdx++]);
+        }).catch(() => { if (gn === bGen) cBs(); });
+      };
+      bTm = later(tk, sq[bIdx++]);
+      return !0;
+    };
+    const enCW = (d) => {
+      const w = gW();
+      if (cOff || !d || md === 'off') return;
+      wBsy = hasBs(d);
+      const hP = () => pCmAt && now() - pCmAt < 4000, rdIn = (n) => gSC()?.readInputText?.(n, IB_S) || '';
+      const u = [
+        on(d, 'keydown', (ev) => {
+          if (md !== 'off' && ev?.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !ev.isComposing && cl(ev.target, IB_S + ',[contenteditable="true"],textarea')) {
+            const x = rdIn(ev.target);
+            if (CMP_RE.test(x) || (hP() && (!x || CMP_RE.test(x)))) { pCmAt = 0; armB(ev.target); }
           }
-          attachTierRec(existing);
-        } else {
-          const created = createBarInst(doc, anc);
-          if (created) added.push(created);
-        }
-      }
-      syncPrimaryId();
-      purgeOrphans(doc);
-      if (insts.size > 0) {
-        clrExtTiers();
-        ensDocClick(doc);
-        yielded = false;
-      } else {
-        if (docOff) { try { docOff(); } catch {} docOff = null; }
-        clrPoll();
-      }
-      for (let i = 0; i < added.length; i++) {
-        try { w.__agPulseExternalBridge?.({ event: 'mount', host: added[i].host }); } catch {}
-      }
-      for (let i = 0; i < reseated.length; i++) {
-        try { w.__agPulseExternalBridge?.({ event: 'mount', host: reseated[i].host }); } catch {}
-      }
-      return { mounted: insts.size > 0, added, reseated };
+        }, !0),
+        on(d, 'click', (ev) => {
+          const t = ev?.target;
+          if (md === 'off' || !t?.closest) return;
+          const o = t.closest(SLO_S);
+          if (o && /^\s*\/?compact(?:\s|$)/i.test(String(o.textContent || ''))) { pCmAt = now(); armB(t, null, [700, 1100, 1500, 2000]); return; }
+          const b = t.closest(SND_S);
+          if (b && (CMP_RE.test(rdIn(b)) || hP())) { pCmAt = 0; armB(b); }
+        }, !0),
+        on(w, 'ag-prism:compact', (ev) => { if (md !== 'off') armB(null, ev?.detail?.conversationId || null, ev?.detail?.delays || null); }),
+      ];
+      cOff = () => { u.forEach(cTry); };
     };
-
-    let lastHealAt = 0;
-    const HC_A = 'data-hover-card-popup';
-    const SB_SEL = 'aside,[data-testid="sidebar-split"]>div:first-child,[data-testid="conversation-row-sidebar"],[data-testid="project-header"],[data-hover-card-popup]';
-    const IGN_STREAM_SEL =
-      '[data-testid="autoscroll-viewport"],[data-testid="planner-response-text"],[data-testid="agent-response"],[data-markdown-root],[data-testid="background-task-command"],[data-testid="running-items-card"],' + SB_SEL + ',[data-op-thought="1"],.ag-prism-thought-overlay,.ag-cs-conv-aura-host,.ag-cs-crab,.ag-cs-prism-rim-cv,.ag-anim-icon,.ag-cs-thinking-spark,[data-agy-hans-ui],#agy-theme-switcher,#agy-theme-menu,#antigravity-quota-widget,#antigravity-translation-audit';
-    const isHcPortal = (el) => {
-      if (!el || el.tagName === 'BODY' || el.tagName === 'HTML') return false;
-      const h = (n, k) => !!n?.hasAttribute?.(k), f = el.firstElementChild;
-      return h(el, HC_A) || h(f, HC_A) || h(f?.firstElementChild, HC_A) || (h(el, 'data-base-ui-portal') && !!el.querySelector?.('[data-hover-card-popup]'));
+    const sSR = (tC) => {
+      cPl(); cSw(); cBs();
+      swTm = later(() => { swTm = null; if (md !== 'off' && IS.size) void refresh({ immediate: !0, cascadeId: tC }).finally(rPoll); }, SWM);
     };
-    const isIgnoredStreamNode = (t) => {
-      const el = t?.nodeType === 1 ? t : t?.parentElement;
-      return !!(el && (isHcPortal(el) || (el.closest && !el.closest('.agy-composer-footer,[data-testid="input-box-bottom-toolbar"]') && el.closest(IGN_STREAM_SEL))));
-    };
-
-    const anchorsChanged = (doc) => {
-      const ancs = findAnchors(doc, true);
-      if (ancs.length !== insts.size) return true;
-      for (let i = 0; i < ancs.length; i++) {
-        const it = insts.get(ancs[i]);
-        if (!it || !isConn(doc, it.host) || it.host.parentElement !== ancs[i]) return true;
+    const chkSw = (d, w, fR = !1) => {
+      const { uC, cU, uU } = syPN(w, IS.size > 1);
+      if (!IS.size) return !1;
+      const ml = IS.size > 1;
+      let sw = !1, tC = null;
+      for (const it of lvI(d)) {
+        const nC = !ml && (fR || uU) && cU && !iSP(it.host) ? cU : dCd(it.host, ml);
+        if (nC !== it.cid) { sw = !0; tC = nC; swIt(it, nC); }
+        else if (fR && uC) { sw = !0; tC = nC; it.rG++; }
       }
-      return false;
+      if (sw) sSR(tC);
+      return sw;
     };
-
-    const ensSeatObs = () => {
-      const w = gW(), doc = gD();
-      if (!w || !doc || mode === 'off') return;
-      const runHeal = () => {
-        healTm = null;
-        lastHealAt = Date.now();
-        if (mode === 'off') return;
-        const d = gD(), wn = gW();
-        if (!d || !wn) return;
-        if (!isConv(d, wn)) {
-          yielded = false;
-          if (insts.size > 0) unmountFb(true);
-          hideExt(false);
-          return;
-        }
-        if (mode === 'on') {
-          hideExt(true);
-        } else {
-          showExt();
-          if (hasExt(null, true)) { yielded = true; if (insts.size > 0) unmountFb(true); ensTierObs(); return; }
-        }
-        if (insts.size > 0) {
-          const res = reconcileBars(d);
-          if (res.added.length > 0) void refresh();
-          else if (insts.size > 0) ensTierObs();
-        } else if ((mode === 'on' || waitTm === null) && findAnchors(d, true).length > 0) {
-          mountFb();
-        }
+    const clrH = (f, u) => { yld = !1; if (u || IS.size) uFb(!0); setExt(md !== 'auto' && md !== 'off', f); };
+    const handleExtMode = (unmountTiered = !0) => {
+      if (md === 'on') { setExt(!0, !0); return !1; }
+      setExt(!1, !1);
+      if (!hEx(null, !0)) return !1;
+      yld = !0;
+      if (unmountTiered || IS.size) uFb(!0);
+      eTO();
+      return !0;
+    };
+    const eSO = () => {
+      const w = gW(), d = gD();
+      if (!w || !d || md === 'off') return;
+      lHrSync();
+      const rH = () => {
+        hTm = null; lHlAt = now();
+        if (md === 'off') return;
+        const dc = gD(), wn = gW();
+        if (!dc || !wn) return;
+        if (!isConv(dc, wn)) { clrH(!1, 0); return; }
+        if (handleExtMode(!1)) return;
+        if (IS.size) { const r = recB(dc), sw = chkSw(dc, wn, !1); if (r.added.length && !sw) void refresh(); else if (IS.size) eTO(); }
+        else if ((md === 'on' || wTm === null) && findAnchors(dc, wn, !0).length) mFb();
       };
-      const schedHeal = (fast = false) => {
-        if (mode === 'off' || healTm !== null) return;
-        const wait = fast || Date.now() - lastHealAt >= 180 ? 45 : 180;
-        healTm = setTimeout(runHeal, wait);
-        healTm?.unref?.();
-      };
-      if (!seatObs && isFn(w.MutationObserver) && (doc.body || doc.documentElement)) {
-        seatObs = new w.MutationObserver((recs) => {
-          if (mode === 'off' || healTm !== null) return;
-          if (Array.isArray(recs) && recs.length > 0) {
-            const ignAll = (l) => { if (l) for (let j = 0; j < l.length; j++) if (!isIgnoredStreamNode(l[j])) return false; return true; };
-            let rel = false;
-            for (let i = 0; i < recs.length; i++) {
-              const r = recs[i], a = r?.addedNodes, rm = r?.removedNodes;
-              if (isIgnoredStreamNode(r?.target) || (((a?.length || 0) + (rm?.length || 0)) && ignAll(a) && ignAll(rm))) continue;
-              rel = true; break;
+      const sH = (f = !1) => { if (md !== 'off' && hTm === null) hTm = later(rH, f || now() - lHlAt >= 180 ? 45 : 180); };
+      if (!sObs && (d.body || gDE())) {
+        sObs = subMo('pulse-seat', d.body || gDE(), { childList: !0, subtree: !0, attributes: !0, attributeFilter: AF }, (rs) => {
+          if (md === 'off') return;
+          if (isArr(rs) && rs.length) {
+            const iA0 = (l) => { if (l) for (let j = 0; j < l.length; j++) if (!ignNd(l[j])) return !1; return !0; };
+            let rl = !1;
+            for (const r of rs) {
+              const a = r?.addedNodes, rm = r?.removedNodes;
+              if ((r?.type === 'attributes' && AF.includes(r?.attributeName)) || (!ignNd(r?.target) && !(((a?.length || 0) + (rm?.length || 0)) && iA0(a) && iA0(rm)))) { rl = !0; break; }
             }
-            if (!rel) return;
+            if (!rl) return;
           }
-          const inC = isConv(doc, w);
-          let bars = null;
-          const gB = () => bars || (bars = findExtBars(doc)), visB = (b) => b && b.getAttribute?.(HID_ATTR) !== '1';
-          if (!inC) {
-            if (insts.size > 0 || gB().some(visB)) schedHeal(true);
-            return;
-          }
-          if (insts.size > 0) {
-            if (anchorsChanged(doc)) { schedHeal(false); return; }
-          } else if (waitTm === null && !hasExt(gB(), true) && hasAnyAnchor(doc, true)) {
-            schedHeal(true); return;
-          }
-          const extMissingTier = gB().some((b) => visB(b) && b.shadowRoot && !b.shadowRoot.querySelector?.(`style[${TIER_STYLE_ATTR}="1"]`));
-          let deadExtTier = false;
-          for (const anc of extTiers.keys()) { if (!isConn(doc, anc)) { deadExtTier = true; break; } }
-          if (deadExtTier || extMissingTier || (mode === 'on' && gB().some((b) => visB(b) && b.getAttribute?.(FALLBACK_ATTR) !== '1'))) {
-            schedHeal(false);
-          }
-        });
-        try { seatObs.observe(doc.body || doc.documentElement, { childList: true, subtree: true }); } catch {}
+          const dc = gD(), wn = gW(), inC = isConv(dc, wn);
+          let bs = null;
+          const gB = () => bs || (bs = findExtBars(dc)), vB = (b) => b && gA(b, HA) !== '1';
+          if (!inC) { if (IS.size || gB().some(md === 'auto' ? (b) => b && gA(b, HA) === '1' : vB)) sH(!0); return; }
+          if (IS.size) {
+            if (md === 'auto' && hEx(gB(), !0)) { sH(!0); return; }
+            const nB = hasBs(dc);
+            if (wBsy && !nB) { wBsy = !1; armB(null, null, [180, 650, 1100]); } else wBsy = nB;
+            const sw = chkSw(dc, wn, !1);
+            if (aChg(dc)) { sH(sw); return; }
+            if (sw) return;
+          } else if (wTm === null && !hEx(gB(), !0) && hasAnyAnchor(dc, wn, !0)) { sH(!0); return; }
+          if (hTm !== null) return;
+          const eMT = gB().some((b) => vB(b) && b.shadowRoot && !qs(b.shadowRoot, `style[${TSA}="1"]`));
+          let dE = !1;
+          for (const a of ET.keys()) if (!isConn(dc, a)) { dE = !0; break; }
+          if (dE || eMT || (md === 'on' && gB().some((b) => vB(b) && gA(b, FA) !== '1'))) sH(!1);
+        }, 'low');
       }
-      if (!popOff && isFn(w.addEventListener)) {
-        const onPop = () => schedHeal(true);
-        w.addEventListener('popstate', onPop);
-        popOff = () => w.removeEventListener?.('popstate', onPop);
+      if (!pOff) {
+        const oR = () => {
+          if (md === 'off') return;
+          const dc = gD(), wn = gW();
+          if (!dc || !wn) return;
+          if (!isConv(dc, wn) || !IS.size) { sH(!0); return; }
+          chkSw(dc, wn, !0);
+          if (aChg(dc)) sH(!0);
+        };
+        const hk = skinOf(w)?.hookHistory?.(w, oR);
+        const os = [isFn(w.addEventListener) ? onM(w, ['popstate', 'hashchange'], oR) : null, hk].filter(Boolean);
+        if (os.length) pOff = () => { os.forEach(cTry); };
       }
     };
+    const lHrSync = () => { const w = gW(), sc = gSC(); if (!nav.lHr && sc?.routeKey) nav.lHr = sc.routeKey(w); if (!nav.lUC && sc?.extractUrlCid) nav.lUC = sc.extractUrlCid(w) || ''; };
 
-    async function refresh() {
-      const w = gW(), doc = gD();
-      if (!envOpts && w?.__agPrismTelemetry && w.__agPrismTelemetry !== api) { unmountFb(); return null; }
-      if (!isConv(doc, w)) {
-        yielded = false;
-        unmountFb(true);
-        if (mode !== 'off') hideExt();
-        return null;
-      }
-      if (mode === 'on') hideExt(true);
-      else {
-        showExt();
-        if (hasExt(null, true)) { yielded = true; unmountFb(true); ensTierObs(); return null; }
-      }
-      if (mode !== 'off') {
-        if (insts.size > 0 || ((mode === 'on' || !hasExt(null, true)) && waitTm === null && findAnchors(doc, true).length > 0)) {
-          reconcileBars(doc);
+    async function refresh(opts) {
+      const w = gW(), d = gD();
+      if (!envOpts && w?.__agPrismTelemetry && w.__agPrismTelemetry !== api) { uFb(); return null; }
+      if (!isConv(d, w)) { clrH(!1, 1); return null; }
+      if (handleExtMode(!0)) return null;
+      if (md !== 'off' && (IS.size || ((md === 'on' || !hEx(null, !0)) && wTm === null && findAnchors(d, w, !0).length))) recB(d);
+      if (!IS.size) return null;
+      if (opts?.immediate) cSw();
+      eTO();
+      const lv = lvI(d);
+      if (!lv.length) return null;
+      wBsy = hasBs(d);
+      const ml = lv.length > 1;
+      syPN(w, ml);
+      const nE = nav.nEp, fc0 = !!opts?.force, fc = !!opts?.freshContext, iP = !!opts?.poll;
+      const hC = !ml && isStr(opts?.cascadeId) && GRE.test(opts.cascadeId) ? opts.cascadeId : null, rBK = new Map(), pl = [];
+      for (let i = 0; i < lv.length; i++) {
+        const it = lv[i], nC = hC && !iSP(it.host) ? hC : dCd(it.host, ml);
+        if (nC !== it.cid) swIt(it, nC); else if (fc) it.rG++;
+        const key = it.cid || `__pane_${i}`, op = iCO(it);
+        pl.push({ it, rC: it.cid, rG: it.rG, nE, key });
+        if (!rBK.has(key)) {
+          rBK.set(key, rSF(key, {
+            [CK]: it.cid, force: fc0, [IK]: op, ...(fc ? { freshContext: !0 } : {}),
+            ...(iP && !fc0 && !fc ? { maxAgeMs: iRm() ? ((op || wBsy) ? 14000 : 18000) : ((op || wBsy) ? 2400 : (pxM ? 5500 : 4500)) } : {}),
+          }, it.host));
         }
       }
-      if (insts.size === 0) return null;
-      ensTierObs();
-      const live = Array.from(insts.values()).filter((it) => isConn(doc, it.host));
-      if (live.length === 0) return null;
-      const multi = live.length > 1;
-      const reqByKey = new Map();
-      for (let i = 0; i < live.length; i++) {
-        const it = live[i];
-        it.cid = detCid(it.host, multi);
-        const key = it.cid || `__pane_${i}`;
-        if (!reqByKey.has(key)) reqByKey.set(key, reqSnap({ conversationId: it.cid, force: false }, it.host));
+      const sns = new Map();
+      await Promise.all([...rBK.entries()].map(async ([k, p]) => { sns.set(k, await p); }));
+      let aS = null;
+      const act = actIn();
+      for (let i = 0; i < pl.length; i++) {
+        const { it, rC, rG, nE: rE, key } = pl[i], sn = sns.get(key) || null;
+        if (iSR(it, rC, rG, rE)) continue;
+        apF(it, sn);
+        if (it === act || (!act && i === 0)) aS = sn;
       }
-      const snaps = new Map();
-      await Promise.all(Array.from(reqByKey.entries()).map(async ([k, p]) => { snaps.set(k, await p); }));
-      let actSnap = null;
-      const act = resolveActiveInst();
-      for (let i = 0; i < live.length; i++) {
-        const it = live[i];
-        const key = it.cid || `__pane_${i}`;
-        const snap = snaps.get(key) || null;
-        if (insts.get(it.anc) === it && isConn(gD(), it.host)) applySnapToInst(it, snap);
-        if (it === act || (!act && i === 0)) actSnap = snap;
-      }
-      return actSnap ?? lastSnap;
+      return aS ?? lS;
     }
 
-    function mountFb() {
-      const w = gW(), doc = gD();
-      if (!w || !doc || (typeof doc.attachShadow === 'undefined' && typeof doc.createElement !== 'function')) return false;
-      if (!envOpts && w.__agPrismTelemetry && w.__agPrismTelemetry !== api) { unmountFb(); return false; }
-      if (mode === 'off') return false;
-      if (!isConv(doc, w)) {
-        yielded = false;
-        unmountFb(true);
-        hideExt();
-        ensSeatObs();
-        return false;
-      }
-      if (mode === 'on') hideExt(true);
-      else if (hasExt(null, true)) { yielded = true; unmountFb(true); ensSeatObs(); return false; }
-
-      const res = reconcileBars(doc);
-      ensSeatObs();
-      if (!res.mounted) return false;
-      ensHost();
-      ensTierObs();
-      ensBlur();
-      if (res.added.length > 0 || pollTm === null) {
-        void refresh();
-        startPoll();
-      }
-      return true;
+    function mFb() {
+      const w = gW(), d = gD();
+      if (!w || !d || (typeof d.attachShadow === 'undefined' && !isFn(d.createElement))) return !1;
+      if (!envOpts && w.__agPrismTelemetry && w.__agPrismTelemetry !== api) { uFb(); return !1; }
+      if (md === 'off' || !hasSkin(w)) { if (!hasSkin(w)) uFb(); return !1; }
+      if (!isConv(d, w)) { clrH(!1, 1); eSO(); return !1; }
+      if (md === 'on') setExt(!0, !0);
+      else if (hEx(null, !0)) { yld = !0; uFb(!0); eSO(); return !1; }
+      const r = recB(d);
+      eSO();
+      if (!r.mounted) return !1;
+      eHs(); eTO(); eBl();
+      const sc = gSC();
+      if (sc?.routeKey) nav.lHr = sc.routeKey(w);
+      if (sc?.extractUrlCid) nav.lUC = sc.extractUrlCid(w) || '';
+      if (r.added.length || pTm === null) { void refresh(); sPl(); }
+      return !0;
     }
 
-    const getBars = () => {
-      const doc = gD(), out = [];
-      for (const it of insts.values()) if (isConn(doc, it.host)) out.push(it.host);
-      return out;
-    };
-
-    const getBarForView = (node) => {
-      const doc = gD();
-      if (!node || !doc) return null;
-      const direct = instByHost.get(node);
-      if (direct && isConn(doc, direct.host)) return direct.host;
-      const cvSel = '[data-testid="conversation-view"],[data-testid="agent-input-box"],.agy-composer-footer';
-      const cv = node.matches?.(cvSel) ? node : node.closest?.(cvSel);
+    const getBars = () => lvI().map((it) => it.host);
+    const gBV = (n) => {
+      const d = gD();
+      if (!n || !d) return null;
+      const x = IH.get(n);
+      if (x && isConn(d, x.host)) return x.host;
+      const s = CV_S + ',' + SQ_S + ',' + IB_S + ',' + SPB + ',.agy-composer-footer', cv = n.matches?.(s) ? n : cl(n, s);
       if (cv) {
-        for (const it of insts.values()) {
-          if (isConn(doc, it.host) && (cv === it.anc || cv.contains?.(it.anc) || it.anc.contains?.(cv))) return it.host;
-        }
-        const ext = cv.querySelector?.('#' + BAR_ID + ',[data-ag-pulse-bar="true"]');
-        if (ext && usableExt(doc, ext)) return ext;
+        for (const it of lvI(d)) if (cv === it.anc || cv.contains?.(it.anc) || it.anc.contains?.(cv)) return it.host;
+        const ex = qs(cv, `#${BI},[data-ag-pulse-bar="true"]`);
+        if (ex && usableExtBar(d, ex)) return ex;
       }
       return null;
     };
-
-    const setActiveBar = (target) => {
-      const doc = gD();
-      if (!target) { activeHost = null; return null; }
-      const h = instByHost.has(target) ? target : getBarForView(target);
-      if (!h || !isConn(doc, h)) return null;
-      activeHost = h;
-      const it = instByHost.get(h);
-      try { gW()?.__agPulseExternalBridge?.({ event: 'focus', host: h, data: it?.snap || lastSnap }); } catch {}
+    const setActiveBar = (t) => {
+      const d = gD();
+      if (!t) { aH = null; return null; }
+      const h = IH.has(t) ? t : gBV(t);
+      if (!h || !isConn(d, h)) return null;
+      const it = IH.get(h);
+      aH = h;
+      emitBridge(gW(), { event: 'focus', host: h, [CK]: it?.cid, data: ownSnap(it) });
       return h;
     };
-
-    const getSnapshotForBar = (hostOrCid) => {
-      if (!hostOrCid) return resolveActiveInst()?.snap || lastSnap;
-      if (typeof hostOrCid === 'string') return snapByCid.get(hostOrCid) || lastSnap;
-      const it = instByHost.get(hostOrCid) || instByHost.get(getBarForView(hostOrCid));
-      return it?.snap || (it?.cid && snapByCid.get(it.cid)) || lastSnap;
-    };
-
+    const getSnapshotForBar = (x) => (!x ? (actIn()?.snap || lS) : isStr(x) ? (SC.get(x) || (lS && isValidSnap(x, lS, null) && lS.speed?.[CK] === x ? lS : null)) : fSn(IH.get(x) || IH.get(gBV(x))));
     const getState = () => {
-      const doc = gD();
-      let mountedCount = 0;
-      for (const it of insts.values()) if (isConn(doc, it.host)) mountedCount++;
-      const mounted = mountedCount > 0;
-      const blurred = isBlur();
-      if (mounted && blurred && pollTm !== null) { pollSusp = true; clrPoll(); }
+      const n = lvI().length, m = n > 0 && hasSkin(gW()), bl = iBl();
+      if (m && bl && pTm !== null) { pSp = !0; cPl(); }
       return {
-        mode,
-        mountedFallback: mounted,
-        mountedCount,
-        waitingForExternal: waitTm !== null,
-        yieldedToExternal: !!(mode === 'auto' && (yielded || hasExt())),
-        hasExternal: hasExt(),
-        pollSuspended: !!(mounted && (pollSusp || blurred)),
+        mode: md, quotaMode: qm, telemetryMetrics: mStr, telemetrySpeedCard: scOn, telemetryCardOrder: ordStr,
+        mountedFallback: m, mountedCount: n, waitingForExternal: wTm !== null,
+        yieldedToExternal: !!(md === 'auto' && (yld || hEx())), hasExternal: hEx(),
+        pollSuspended: !!(m && (pSp || bl)), pollIntervalMs: m && pTm !== null ? gPM() : 0,
       };
     };
 
     function sync(cfg) {
-      if (cfg && typeof cfg.language === 'string' && cfg.language) {
-        expLang = cfg.language.trim().toLowerCase() === 'auto' ? '' : normFbLang(cfg.language, gW());
-      }
-      const raw = cfg && cfg.telemetryModule;
-      mode = raw === 'on' || raw === 'off' ? raw : 'auto';
-      if (insts.size > 0 && mode !== 'off') {
-        for (const it of insts.values()) {
-          syncLblsFor(it.sr);
-          if (it.snap || lastSnap) applySnapToInst(it, it.snap || lastSnap);
+      const g = (v) => (isArr(v) ? v.join(',') : String(v || '')).trim();
+      if (cfg && isStr(cfg.language) && cfg.language) eLng = cfg.language.trim().toLowerCase() === 'auto' ? '' : normLang(cfg.language, gW());
+      const pQm = qm, pMs = mStr, pOr = ordStr, ho = (k) => cfg && Object.hasOwn(cfg, k), de = gDE();
+      if (ho('telemetryQuotaMode')) qm = cfg.telemetryQuotaMode === 'both' ? 'both' : 'compact'; else { const a = rdQm(); if (a) qm = a; }
+      if (ho('telemetryMetrics')) mStr = g(cfg.telemetryMetrics); else if (gA(de, MET_ATTR) !== null) mStr = rdMet();
+      if (ho('telemetrySpeedCard')) scOn = cfg.telemetrySpeedCard === !0; else if (gA(de, SC_ATTR) !== null) scOn = rdSc();
+      if (ho('telemetryCardOrder')) ordStr = g(cfg.telemetryCardOrder); else if (gA(de, ORD_ATTR) !== null) ordStr = String(gA(de, ORD_ATTR) || '').trim();
+      if (!scOn) for (const it of iV()) if (it.sD && !it.sD.hidden) clC(it, !0);
+      const raw = cfg?.telemetryModule;
+      md = raw === 'on' || raw === 'off' ? raw : 'auto';
+      if (IS.size && md !== 'off') {
+        for (const it of iV()) {
+          sLb(it.sr); const sn = fSn(it);
+          if (sn) apSn(it, sn); else apM(it);
+          if (ordStr !== pOr) emitBridge(gW(), { event: 'render', data: sn || lS, host: it.host });
         }
       }
-      if (mode === 'off') {
-        yielded = false;
-        unmountFb();
-        hideExt();
-        return getState();
-      }
-      ensBridge();
-      ensSeatObs();
-      const doc = gD(), w = gW();
-      if (!isConv(doc, w)) {
-        yielded = false;
-        unmountFb(true);
-        hideExt();
-        ensHost();
-        return getState();
-      }
-      if (mode === 'on') {
-        yielded = false;
-        clrWait();
-        hideExt(true);
-        ensHost();
-        mountFb();
-        return getState();
-      }
-      showExt();
-      if (hasExt()) {
-        yielded = true;
-        unmountFb(true);
-        ensHost();
-        ensTierObs();
-        if (detAt > 0 && rescTm === null) {
-          rescTm = setTimeout(() => {
-            rescTm = null;
-            if (mode !== 'off' && !hasExt()) mountFb();
-          }, GRACE_MS + 60);
-          rescTm?.unref?.();
-        }
-        return getState();
-      }
-      if (insts.size > 0) {
-        reconcileBars(doc);
-        if (insts.size > 0) return getState();
-      }
-      if (findExtBars(doc).some((b) => b && b.getAttribute?.(FALLBACK_ATTR) !== '1' && isConn(doc, b) && !usableExt(doc, b))) {
-        clrWait();
-        mountFb();
-        return getState();
-      }
-      if (waitTm === null) {
-        const ms = isFin(cfg?.__fallbackDelayMs) && cfg.__fallbackDelayMs >= 0 ? cfg.__fallbackDelayMs : WAIT_MS;
-        waitTm = setTimeout(waitTimerDone, ms);
-        waitTm?.unref?.();
-      }
+      if ((qm !== pQm || mStr !== pMs) && md !== 'off' && (IS.size || ET.size)) reT();
+      if (md === 'off') { yld = !1; uFb(); setExt(!1); return getState(); }
+      eBr(); eSO();
+      const d = gD(), w = gW();
+      if (!isConv(d, w)) { clrH(!1, 1); eHs(); return getState(); }
+      if (md === 'on') { yld = !1; cWt(); if (hasSkin(w)) { setExt(!0, !0); eHs(); mFb(); } else { uFb(); setExt(!1); } return getState(); }
+      setExt(!1);
+      if (hEx()) { yld = !0; uFb(!0); eHs(); eTO(); if (dAt > 0 && rTm === null) rTm = later(() => { rTm = null; if (md !== 'off' && !hEx()) mFb(); }, GM + 60); return getState(); }
+      if (IS.size) { recB(d); if (IS.size) return getState(); }
+      if (findExtBars(d).some((b) => b && gA(b, FA) !== '1' && isConn(d, b) && !usableExtBar(d, b))) { cWt(); mFb(); return getState(); }
+      if (wTm === null) wTm = later(wTD, isNum(cfg?.__fallbackDelayMs) && cfg.__fallbackDelayMs >= 0 ? cfg.__fallbackDelayMs : WM);
       return getState();
     }
-
-    function waitTimerDone() {
-      waitTm = null;
-      if (mode !== 'auto') return;
-      if (!isConv(gD(), gW())) { unmountFb(true); hideExt(); return; }
-      if (hasExt()) { yielded = true; unmountFb(true); ensHost(); ensTierObs(); return; }
-      mountFb();
+    function wTD() {
+      wTm = null;
+      if (md !== 'auto') return;
+      if (!isConv(gD(), gW())) { clrH(!1, 1); return; }
+      if (hEx()) { yld = !0; uFb(!0); eHs(); eTO(); return; }
+      mFb();
     }
-
     function destroy() {
-      clrWait();
-      clrSeat();
-      unmountFb();
-      showExt();
-      snapByCid.clear();
+      cWt(); cSw(); cBs(); clCW(); cSt(); uFb(); setExt(!1);
+      SC.clear(); LT.clear(); IF.clear(); LM.clear();
       const w = gW();
       if (w) {
+        w.__agPrismMetricsLast?.clear?.();
         if (mApi && w.__agPrismMetricsBridge === mApi) delete w.__agPrismMetricsBridge;
         if (mRes && w.__agPrismMetricsResolve === mRes) delete w.__agPrismMetricsResolve;
       }
-      yielded = false;
-      lastSig = '';
-      detAt = 0;
+      yld = !1; lSg = ''; dAt = 0; lS = null; nav.lHr = nav.lUC = ''; qBox.q = null; pxM = !1; cPN(); nav.nEp = 0;
     }
 
+    const notifyCompact = (cid = null, delays = null) => armB(null, cid, delays);
     const api = {
-      BAR_ID,
-      PRISM_BAR_ID,
-      PRISM_BAR_ATTR,
-      FALLBACK_ATTR,
-      METRICS_BINDING,
-      sync,
-      destroy,
-      refresh,
-      getLatestSnapshot: () => resolveActiveInst()?.snap || lastSnap,
-      getSnapshotForBar,
-      getBars,
-      getPrimaryBar: () => getPrimaryInst()?.host || null,
-      getActiveBar: () => resolveActiveInst()?.host || null,
-      setActiveBar,
-      getBarForView,
-      getState,
-      createTelemetryController,
+      BAR_ID: BI, PRISM_BAR_ID: PI, PRISM_BAR_ATTR: PA, FALLBACK_ATTR: FA, METRICS_BINDING: MB,
+      sync, destroy, refresh, notifyCompact, qKind, chooseQuotaGroupFallback,
+      getLatestSnapshot: () => actIn()?.snap || lS,
+      getSnapshotForBar, getBars,
+      getPrimaryBar: () => gPI()?.host || null,
+      getActiveBar: () => actIn()?.host || null,
+      setActiveBar, getBarForView: gBV, getState, createTelemetryController,
     };
     return api;
   }

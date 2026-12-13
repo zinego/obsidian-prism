@@ -6,8 +6,10 @@ import { spawnSync } from 'node:child_process';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const args = new Set(process.argv.slice(2));
-const fastMode = args.has('--fast');
-const gatesOnly = args.has('--gates');
+const allMode = args.has('--all');
+const fastMode = !allMode && args.has('--fast');
+const gatesOnly = !allMode && args.has('--gates');
+const skipGates = !allMode && args.has('--no-gates');
 
 // Heavy integration / installer-build / long-timer suites skipped in --fast local dev loop
 // (always included in full `npm test` and CI).
@@ -38,7 +40,7 @@ function collectTests(dir, filterFn = () => true) {
     .sort();
 }
 
-const gateFiles = collectTests(path.join(ROOT, 'test', 'gates'));
+const gateFiles = skipGates ? [] : collectTests(path.join(ROOT, 'test', 'gates'));
 const rootTestFiles = gatesOnly
   ? []
   : collectTests(path.join(ROOT, 'test'), (name) => !fastMode || !SLOW_INTEGRATION_TESTS.has(name));

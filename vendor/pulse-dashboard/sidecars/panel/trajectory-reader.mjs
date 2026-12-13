@@ -9,31 +9,97 @@ export class TrajectoryReader {
  // Serialized statistics budget, not transcript/response size. Local resource
  // experiments cover 1K/8K/32K records; 8 MiB bounds retained objects well below
  // the 32K-record case (~100 MiB extra heap). See docs/LONG_CONVERSATIONS.md.
- constructor(client,{budgetBytes=4*1024*1024,idleRecheckMs=30000,maxSummaryEntries=1024,maxPages=4096}={}){this.client=client;this.budgetBytes=budgetBytes;this.idleRecheckMs=idleRecheckMs;this.maxSummaryEntries=maxSummaryEntries;this.maxPages=maxPages;}
+ constructor(client,{budgetBytes=4*1024*1024,idleRecheckMs=30000,maxSummaryEntries=512,maxPages=4096,includeSubtrajectories=false}={}){this.client=client;this.budgetBytes=budgetBytes;this.idleRecheckMs=idleRecheckMs;this.maxSummaryEntries=maxSummaryEntries;this.maxPages=maxPages;this.includeSubtrajectories=Boolean(includeSubtrajectories);}
  failures=new Map();
- entries=new Map();epoch=0;endpoint=null;summaries=null;summaryAt=-Infinity;summaryPending=null;cachedBytes=0;
- reset(){this.epoch++;this.entries.clear();this.failures.clear();this.summaries=null;this.summaryAt=-Infinity;this.summaryPending=null;this.cachedBytes=0;}
+ entries=new Map();epoch=0;endpoint=null;summaryBuckets=new Map();summaries=null;summaryAt=-Infinity;summaryPending=null;cachedBytes=0;
+ reset(){this.epoch++;this.entries.clear();this.failures.clear();this.summaryBuckets.clear();this.subOnlyIds?.clear();this.summaries=null;this.summaryAt=-Infinity;this.summaryPending=null;this.cachedBytes=0;}
  trim(keep){for(const [key,e]of this.entries){if(this.cachedBytes<=this.budgetBytes)break;if(key===keep||e.pending)continue;this.cachedBytes-=e.bytes;this.entries.delete(key);}}
- async summary(id,provided,force){
+ _summaryBucketKey(wantSub){
+  const epKey=this.endpoint?`${this.endpoint.pid||''}:${this.endpoint.port||''}:${this.endpoint.csrf||''}`:'default';
+  return `${epKey}::${wantSub?'sub':'nosub'}`;
+ }
+ _summaryBucket(wantSub){
+  const k=this._summaryBucketKey(wantSub);
+  let b=this.summaryBuckets.get(k);
+  if(!b){b={summaries:null,rawKeys:null,summaryAt:-Infinity,summaryPending:null,requestedIds:new Set()};this.summaryBuckets.set(k,b);}
+  return b;
+ }
+ _peekSubSummary(id){
+  const subB=this.summaryBuckets.get(this._summaryBucketKey(true));
+  if(!subB?.summaries||!Object.hasOwn(subB.summaries,id))return null;
+  if(this.client.now()-subB.summaryAt<6000)return subB.summaries[id];
+  return null;
+ }
+ async summary(id,provided,force,freshContext=false,includeSubtrajectories=undefined){
   if(provided)return provided;
-    if(force&&this.summaries&&this.client.now()-this.summaryAt<30000)force=false;
-   if(force||!this.summaries||this.client.now()-this.summaryAt>=6000){
-   if(!this.summaryPending){const epoch=this.epoch;
-    const pending=this.client.call('GetAllCascadeTrajectories',{excludeSubtrajectories:false}).then(r=>{
+  const wantSub=includeSubtrajectories!==undefined?Boolean(includeSubtrajectories):this.includeSubtrajectories;
+  const now=this.client.now();
+  if(!wantSub&&!force&&!freshContext&&this.subOnlyIds?.has(id)){
+   const cachedSub=this._peekSubSummary(id);
+   if(cachedSub)return cachedSub;
+  }
+  const b=this._summaryBucket(wantSub);
+  const missingFromCache=Boolean(b.summaries&&!Object.hasOwn(b.summaries,id));
+  const wantFreshSummary=Boolean((freshContext||missingFromCache)&&(!b.summaries||b.summaryPending||b.rawKeys?.has(id)||now-b.summaryAt>=400));
+  if(force&&!wantFreshSummary&&!missingFromCache&&b.summaries&&now-b.summaryAt<30000)force=false;
+  if(force||wantFreshSummary||!b.summaries||now-b.summaryAt>=6000){
+   if(!b.requestedIds)b.requestedIds=new Set();
+   b.requestedIds.add(id);
+   if(!b.summaryPending){const epoch=this.epoch;
+    const pending=this.client.call('GetAllCascadeTrajectories',{excludeSubtrajectories:!wantSub}).then(r=>{
      if(epoch!==this.epoch)throw unavailable();
      const all=r.trajectorySummaries||{},entries=Object.entries(all);
-     // Keep the requested conversation even when the host returns more than
-     // the retained summary budget; ordinary entries are capped deterministically.
-     const kept=entries.slice(0,this.maxSummaryEntries);
-     if(all[id]&&!Object.hasOwn(Object.fromEntries(kept),id))kept.splice(Math.max(0,this.maxSummaryEntries-1),1,[id,all[id]]);
-     this.summaries=Object.fromEntries(kept);this.summaryAt=this.client.now();
-    }).finally(()=>{if(this.summaryPending===pending)this.summaryPending=null;});this.summaryPending=pending;
+     const rawKeys=new Set(Object.keys(all));
+     // Prioritize concurrently requested conversations in long-term cache up to maxSummaryEntries,
+     // while resolving all in-flight callers from the raw un-truncated response below.
+     const kept=[];
+     const keptKeys=new Set();
+     for(const reqId of b.requestedIds){
+      if(Object.hasOwn(all,reqId)&&!keptKeys.has(reqId)){
+       if(kept.length>=this.maxSummaryEntries)break;
+       kept.push([reqId,all[reqId]]);
+       keptKeys.add(reqId);
+      }
+     }
+     for(const [k,v]of entries){
+      if(kept.length>=this.maxSummaryEntries)break;
+      if(!keptKeys.has(k)){
+       kept.push([k,v]);
+       keptKeys.add(k);
+      }
+     }
+     b.rawKeys=rawKeys;
+     b.summaries=Object.fromEntries(kept);b.summaryAt=this.client.now();
+     this.summaries=b.summaries;this.summaryAt=b.summaryAt;
+     if(wantSub){
+      if(!this.subOnlyIds)this.subOnlyIds=new Set();
+      const nosubB=this.summaryBuckets.get(this._summaryBucketKey(false));
+      if(nosubB?.rawKeys){
+       for(const k of rawKeys){
+        if(!nosubB.rawKeys.has(k))this.subOnlyIds.add(k);
+        else this.subOnlyIds.delete(k);
+       }
+      }
+     }else if(this.subOnlyIds?.size){
+      for(const k of rawKeys)this.subOnlyIds.delete(k);
+     }
+     return all;
+    }).finally(()=>{b.requestedIds?.clear();if(b.summaryPending===pending)b.summaryPending=null;if(this.summaryPending===pending)this.summaryPending=null;});b.summaryPending=pending;this.summaryPending=pending;
    }
-   await this.summaryPending;
+   const rawSummaries=await b.summaryPending;
+   if(rawSummaries&&Object.hasOwn(rawSummaries,id))return rawSummaries[id];
   }
-  const s=this.summaries[id];if(!s)throw new Error('会话暂时没有可用统计');return s;
+  const s=b.summaries?.[id];
+  if(!s){
+   if(!wantSub){
+    const cachedSub=this._peekSubSummary(id);
+    if(cachedSub)return cachedSub;
+   }
+   throw new Error('会话暂时没有可用统计');
+  }
+  return s;
  }
- async read(id,{summary:provided,force=false,isCurrent=()=>true}={}){
+ async read(id,{summary:provided,force=false,freshContext=false,isCurrent=()=>true,includeSubtrajectories=undefined}={}){
   if(!isCurrent())throw unavailable();
   if(this.isBackgroundManaged?.(id))throw this.failures.get(id)?.error||new Error('会话统计正在后台处理');
   const endpoint=await this.client.discover();
@@ -47,7 +113,27 @@ export class TrajectoryReader {
    const failure=this.failures.get(id),now=this.client.now();
    if(failure&&now<(failure.mark===null&&!force?failure.retryAt:failure.at+10000))throw failure.error;
    attempted=true;
-   const summary=await this.summary(id,provided,force);assertCurrent();
+   const knownSub=includeSubtrajectories===undefined&&!this.includeSubtrajectories&&this.subOnlyIds?.has(id);
+   let summary, summaryMissing = false;
+   try {
+    summary=await this.summary(id,provided,force,freshContext,knownSub?true:includeSubtrajectories);
+   } catch (err) {
+    if(!provided&&err?.message==='会话暂时没有可用统计'&&current()){
+     if(includeSubtrajectories===undefined&&!this.includeSubtrajectories&&!knownSub){
+      const nosubB=this.summaryBuckets.get(this._summaryBucketKey(false));
+      if(nosubB?.rawKeys?.has(id))throw err;
+      try {
+       summary=await this.summary(id,null,force,freshContext,true);
+       if(!this.subOnlyIds)this.subOnlyIds=new Set();
+       if(!nosubB?.rawKeys?.has(id))this.subOnlyIds.add(id);
+      } catch (retryErr) {
+       if(retryErr?.message==='会话暂时没有可用统计'&&current()){summary={};summaryMissing=true;}
+       else throw retryErr;
+      }
+     } else {summary={};summaryMissing=true;}
+    } else throw err;
+   }
+   assertCurrent();
    const count=summary.stepCount===undefined?null:Number(summary.stepCount);if(count!==null&&(!Number.isSafeInteger(count)||count<0))throw new Error('会话统计分页数量无效');
    const mark=JSON.stringify([count,summary.lastModifiedTime,summary.status,summary.lastUserInputStepIndex]);
    attemptMark=mark;
@@ -58,7 +144,8 @@ export class TrajectoryReader {
    attempted=true;
    const old=entry.data;
    const same=old&&entry.mark===mark;
-   if(!failure&&!force&&same&&settled(summary.status)&&summary.lastModifiedTime&&this.client.now()-entry.verifiedAt<this.idleRecheckMs){this.entries.delete(id);this.entries.set(id,entry);return old;}
+   const recheckWindow=freshContext?1200:this.idleRecheckMs;
+   if(!failure&&!force&&same&&settled(summary.status)&&summary.lastModifiedTime&&this.client.now()-entry.verifiedAt<recheckWindow){this.entries.delete(id);this.entries.set(id,entry);return old;}
    // A changed settled history with no append may have been edited/compacted.
    const incremental=old&&!force&&count!==null&&count>=old.trajectory.steps.length&&(count>old.trajectory.steps.length||!settled(entry.summary?.status)||same);
    let stepOffset=0,metadataOffset=0;
@@ -73,10 +160,14 @@ export class TrajectoryReader {
      const associated=(gs.at(-1)?.stepIndices||[]).filter(i=>Number.isInteger(i)&&i>=0&&i<old.trajectory.steps.length&&!/USER_INPUT/.test(String(old.trajectory.steps[i]?.type||'')));
      stepOffset=associated.length?Math.min(...associated):old.trajectory.steps.length;
     }
-    // Background tools can finish after newer model requests have started.
-    // Refresh from the earliest unresolved timed tool as well as the last model.
-    const pendingTool=old.trajectory.steps.findIndex(s=>s?.metadata&&(s.metadata.startedAt||s.metadata.createdAt)&&!s.metadata.completedAt&&
-     (/SEARCH_WEB|BROWSE|RUN_COMMAND|COMMAND|READ|WRITE|EDIT|CODE_ACTION|TOOL|MCP|LIST|GREP|VIEW|FIND|TERMINAL|INVOKE_SUBAGENT/i.test(String(s.type||''))||s.metadata.toolCall));
+    // Background tools & in-progress compaction checkpoints can finish after newer steps start.
+    const pendingTool=old.trajectory.steps.findIndex(s=>{
+     const t=String(s?.type||'');
+     const isPendingCp=(/CHECKPOINT|COMPACT/i.test(t)||Boolean(s?.checkpoint))&&(!s?.metadata?.completedAt||/PENDING|RUNNING|GENERATING|WAITING|QUEUED/i.test(String(s?.status||'')));
+     if(isPendingCp)return true;
+     return s?.metadata&&(s.metadata.startedAt||s.metadata.createdAt)&&!s.metadata.completedAt&&
+      (/SEARCH_WEB|BROWSE|RUN_COMMAND|COMMAND|READ|WRITE|EDIT|CODE_ACTION|TOOL|MCP|LIST|GREP|VIEW|FIND|TERMINAL|INVOKE_SUBAGENT/i.test(t)||s.metadata.toolCall);
+    });
     if(pendingTool>=0)stepOffset=Math.min(stepOffset,pendingTool);
     if(gs.some(g=>!Array.isArray(g.stepIndices)||!g.stepIndices.length))metadataOffset=0;
    }
@@ -127,6 +218,7 @@ export class TrajectoryReader {
    // A growing host may return newer metadata than the step-count snapshot.
    // Do not cache or persist a mixed/incomplete revision.
    if(generators.some(g=>(g.stepIndices||[]).some(i=>Number.isInteger(i)&&i>=steps.length)))throw new Error('会话仍在更新，请等待下一次刷新');
+   if(summaryMissing&&!steps.length&&!generators.length)throw new Error('会话暂时没有可用统计');
    const value={trajectory:{cascadeId:id,steps,generatorMetadata:generators},numTotalSteps:steps.length,numTotalGeneratorMetadata:generators.length,status:summary.status};
    assertCurrent();this.cachedBytes-=entry.bytes;entry.bytes=bytes;this.cachedBytes+=bytes;
    entry.data=value;entry.summary=summary;entry.mark=mark;entry.stepSizes=nextStepSizes;entry.genSizes=nextGenSizes;entry.verifiedAt=this.client.now();this.entries.delete(id);this.entries.set(id,entry);

@@ -16,7 +16,8 @@ import {
   normalizeRendererTrajectory,
 } from '../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
 import { AntigravityClient } from '../vendor/pulse-dashboard/sidecars/panel/client.mjs';
-import { MetricsStore } from '../vendor/pulse-dashboard/sidecars/panel/store.mjs';
+import { serverFromEnv } from '../vendor/pulse-dashboard/sidecars/panel/discovery.mjs';
+import { MetricsStore, fallbackQuotaFromUserStatus } from '../vendor/pulse-dashboard/sidecars/panel/store.mjs';
 import { quotaMetrics, trajectoryMetrics } from '../vendor/pulse-dashboard/sidecars/panel/metrics.mjs';
 import { quotaModelFamily } from '../vendor/pulse-dashboard/sidecars/panel/usage.mjs';
 import { formatModelName } from '../vendor/pulse-dashboard/sidecars/panel/context.mjs';
@@ -62,7 +63,7 @@ test('v2.34.0 Effort Slider: normalizes kebab-case slug effortIndex and unlocks 
     assert.equal(neonProf.baseName, 'Gemini 4 Neon');
     assert.deepEqual(neonProf.levels.map((l) => l.effort), ['low', 'medium', 'high', 'xhigh']);
     assert.equal(neonProf.currentEffort, 'xhigh');
-    assert.equal(neonProf.currentLabel, 'Extra');
+    assert.equal(neonProf.currentLabel, 'Extra High');
 
     const opusProf = effortSlider.resolveModelEffortProfile(ctx, 'Claude Opus 5.5');
     assert.equal(opusProf.locked, false);
@@ -269,10 +270,18 @@ test('v2.34.0 Telemetry adapter: enforces read-only allowlist, UUID guard, Proto
   const tm = trajectoryMetrics(normTraj);
   assert.equal(tm.rounds, 1);
   assert.equal(tm.model, 'Gemini 4 Carbon (High)');
-  assert.equal(tm.tps, 100);
+  assert.equal(tm.tps, 160);
+  assert.equal(tm.sessionTps, 160);
+  assert.equal(tm.windowTps, 160);
+  assert.equal(tm.responseTps, 100);
+  assert.equal(tm.rateBasis, 'total-output');
   assert.equal(tm.ttftSeconds, 2.5);
+  assert.equal(tm.latestTtftSeconds, 2.5);
   assert.equal(tm.toolSeconds, 5);
   assert.equal(tm.cache.hitRate, 0.9);
+  assert.equal(tm.cache.latestHitRate, 0.9);
+  assert.equal(tm.cache.breakCount, 0);
+  assert.equal(tm.cache.latestBreak, false);
   assert.equal(tm.cache.complete, true);
   assert.equal(tm.context.usedTokens, 128000);
   assert.equal(tm.context.maxTokens, 512000);
@@ -449,6 +458,9 @@ test('v2.34.0 follow-up fixes: usage-core stepCount/hours, renderer-proxy 120s d
   assert.equal(processScans, 1);
   nowMs += 70_000;
   await client.discover();
+  assert.equal(processScans, 1);
+  nowMs += 800_000;
+  await client.discover();
   assert.equal(processScans, 2);
   client.dispose();
 
@@ -523,6 +535,15 @@ test('v2.34.0 Orchestrator patch: Claude planner shows Claude icon & tunable Orc
   assert.equal(cssSrc.includes('32px circle at var(--knob-px'), true);
   assert.equal(cssSrc.includes('.ces-tick.is-on'), true);
   assert.equal(cssSrc.includes('.ces-knob-notch'), true);
+
+  // 5) Legacy BRAND_PATHS is retired in 2.38.0+ while ZCode / GLM / Z.ai & DeepSeek label classification stays intact
+  assert.equal(mgc.BRAND_PATHS, undefined);
+  const glmRow = mgc.parseModelLabelInfo('GLM 5.3 · Mistral');
+  assert.deepEqual(glmRow, { brand: 'zcode', tier: 'medium', isOrchestrator: false, camp: 'gemini' });
+  const zcodeRow = mgc.parseModelLabelInfo('GLM-5.4 · ZCode (高)');
+  assert.deepEqual(zcodeRow, { brand: 'zcode', tier: 'high', isOrchestrator: false, camp: 'gemini' });
+  const dsRow = mgc.parseModelLabelInfo('DeepSeek V4.1 Flash · routing group Max');
+  assert.deepEqual(dsRow, { brand: 'deepseek', tier: 'high', isOrchestrator: false, camp: 'gemini' });
 });
 
 test('v2.34.0 renderer-proxy perf: WeakRef LS cache, stale fallback rescan, in-flight coalescing & settled/summary TTL avoid redundant full trajectory deserializations', async () => {
@@ -588,6 +609,13 @@ test('v2.34.0 renderer-proxy perf: WeakRef LS cache, stale fallback rescan, in-f
   assert.equal(r3.ok, true);
   assert.equal(r3.data.userStatus.email, 'rebound@example.com');
   assert.ok(fiberVisits > visitsAfterFirst, 'Failed cached LS call must fall back to Fiber rescan');
+
+  const forced = [];
+  ls2.retrieveUserQuotaSummary = async body => { forced.push(body.forceRefresh); throw Error('stale'); };
+  ls1.retrieveUserQuotaSummary = async body => { forced.push(body.forceRefresh); return {}; };
+  mountedLs = ls1;
+  assert.equal((await vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }), sandbox)).ok, true);
+  assert.deepEqual(forced, [true, undefined]);
 
   let nowMs = 2_000_000;
   let trajCalls = 0;
@@ -899,10 +927,10 @@ test('v2.34.0 Effort Slider: switching from Gemini 4 Neon (XHigh) to Gemini 4 Ca
   try {
     ctrl.sync({ effortSliderModule: 'auto' });
 
-    // 1) User selects Neon Extra (XHigh): trigger shows "Gemini 4 Neon Extra" while keeping exact React HostText nodes!
+    // 1) User selects Neon Extra High (XHigh): trigger shows "Gemini 4 Neon Extra High" while keeping exact React HostText nodes!
     currentSelected = neonXHigh;
     win.__agCodexEffortSliderInstance.rescan();
-    assert.equal(outerSpan.textContent, 'Gemini 4 Neon Extra');
+    assert.equal(outerSpan.textContent, 'Gemini 4 Neon Extra High');
     assert.equal(outerSpan.firstChild, reactModelText, 'Model base TextNode reference must be preserved');
     assert.equal(effortSpan.firstChild, reactEffortText, 'Effort Span HostText reference must NEVER be replaced via textContent');
     assert.equal(effortSpan.style.color, '#8b5cf6', 'Neon Extra should display max-tier purple');
@@ -1191,10 +1219,10 @@ test('Issue #11: multi-HostText effortSpan (React 19 [" ", "Medium"]) & extra sp
   try {
     ctrl.sync({ effortSliderModule: 'auto' });
 
-    // 1) 滑块开启态：切到 Argon Extra (XHigh) -> 两枚 React HostText 均保持挂载且额外原生 span 不被删除
+    // 1) 滑块开启态：切到 Argon Extra High (XHigh) -> 两枚 React HostText 均保持挂载且额外原生 span 不被删除
     currentSelected = argonXHigh;
     win.__agCodexEffortSliderInstance.rescan();
-    assert.equal(outerSpan.textContent, 'Gemini 4 Argon Extra');
+    assert.equal(outerSpan.textContent, 'Gemini 4 Argon Extra High');
     assert.equal(reactSpaceText.isConnected, true, 'Leading space HostText must remain connected');
     assert.equal(reactEffortText.isConnected, true, 'Effort HostText must NEVER be detached by _setTxt');
     assert.equal(extraNativeSpan.isConnected, true, 'Extra native <span> inside outerSpan must NEVER be removed');
@@ -1571,12 +1599,12 @@ test('Issue #16 + PR #12 + Issue #11: React 19 multi-HostText [" ", "Medium"] ->
     assert.equal(reactEffortText.isConnected, true);
     assert.equal(extraNativeSpan.isConnected, true);
 
-    // Real tier change Medium -> Extra updates all 3 sites while keeping React 19 HostText nodes intact
+    // Real tier change Medium -> Extra High updates all 3 sites while keeping React 19 HostText nodes intact
     currentSelected = argonXHigh;
     win.__agCodexEffortSliderInstance.rescan();
-    assert.equal(outerSpan.textContent, 'Gemini 4 Argon Extra');
-    assert.equal(sibSpan.textContent, 'Extra');
-    assert.equal(valEl.textContent, 'Extra');
+    assert.equal(outerSpan.textContent, 'Gemini 4 Argon Extra High');
+    assert.equal(sibSpan.textContent, 'Extra High');
+    assert.equal(valEl.textContent, 'Extra High');
     assert.equal(reactSpaceText.nodeValue, ' ');
     assert.equal(reactSpaceText.isConnected, true);
     assert.equal(reactEffortText.isConnected, true);
@@ -1902,6 +1930,38 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
       );
     }
 
+    // An old document's finally must leave the new scope's pending refresh intact.
+    {
+      const { doc, storage } = makeQuotaDom();
+      globalThis.document = doc;
+      globalThis.localStorage = storage;
+      const pending = [];
+      globalThis.window = { __agPrismMetricsBridge: { getMetrics: () => new Promise(resolve => pending.push(resolve)) } };
+      const ctl = makeCtl();
+      const tick = () => new Promise(resolve => setImmediate(resolve));
+      const local = ctl.refreshLiveTelemetrySnapshot(true);
+      await tick();
+      globalThis.window.__agPrismScopeKey = 'ssh:host';
+      const rollup = ctl.refreshUsageRollup(true);
+      await tick();
+      assert.equal(pending.length, 2);
+      pending[0]({ quotaContext: 'old', groups: liveGroups });
+      assert.equal(await local, null);
+      const remote = ctl.refreshLiveTelemetrySnapshot(true);
+      await Promise.resolve();
+      assert.equal(pending.length, 2);
+      pending[1]({ quotaContext: 'new', groups: liveGroups });
+      assert.equal((await remote).quotaContext, 'new');
+      await rollup;
+      const switched = ctl.refreshLiveTelemetrySnapshot(true);
+      await tick();
+      pending[2]({ quotaContext: 'next-account', groups: [] });
+      assert.equal(await switched, null);
+      assert.equal(typeof ctl.clearQuota, 'function', 'home-studio-panel must export clearQuota');
+      ctl.clearQuota('explicit-reset');
+      ctl.dispose();
+    }
+
     // 2) Healthy external agPulseHost returning valid groups -> adopted directly with 0 fallback calls
     {
       const { doc, home, storage } = makeQuotaDom();
@@ -2064,6 +2124,7 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         const { doc, home, storage } = makeQuotaDom();
         let bridgeCalls = 0;
         let pendingResolve = null;
+        let mockBridgeSnap = { connection: 'offline', groups: [] };
         globalThis.document = doc;
         globalThis.localStorage = storage;
         globalThis.window = {
@@ -2073,7 +2134,7 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
               if (pendingResolve === 'HOLD') {
                 return new Promise((resolve) => { pendingResolve = resolve; });
               }
-              return Promise.resolve({ connection: 'offline', groups: [] });
+              return Promise.resolve(mockBridgeSnap);
             },
           },
         };
@@ -2105,7 +2166,8 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         await new Promise((r) => origSetTimeout(r, 15));
         assert.equal(bridgeCalls, 4, 'Quotas tab switch after 20s cooldown may retry');
 
-        // 5c) Refresh button manual cooldown (5s)
+        // 5c) Refresh button manual cooldown (5s) after successful live refresh
+        mockBridgeSnap = { connection: 'live', groups: liveGroups };
         const getRefreshBtn = () => home.querySelector('.ag-cs-quota-refresh');
         getRefreshBtn().click();
         await new Promise((r) => origSetTimeout(r, 15));
@@ -2113,11 +2175,14 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         fakeNow += 4999;
         getRefreshBtn().click();
         await new Promise((r) => origSetTimeout(r, 15));
-        assert.equal(bridgeCalls, 5, 'Rapid manual refresh button clicks within 5s must be throttled');
+        assert.equal(bridgeCalls, 5, 'Rapid manual refresh button clicks within 5s after success must be throttled');
         fakeNow += 1;
         getRefreshBtn().click();
         await new Promise((r) => origSetTimeout(r, 15));
         assert.equal(bridgeCalls, 6, 'Manual refresh button after 5s cooldown proceeds');
+
+        mockBridgeSnap = { connection: 'offline', groups: [] };
+        ctl.clearQuota();
 
         // 5d) Direct programmatic refreshLiveTelemetrySnapshot(true) is NOT blocked by 5s UI button cooldown
         await ctl.refreshLiveTelemetrySnapshot(true);
@@ -2260,6 +2325,104 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         fs.rmSync(tmpDataDir, { recursive: true, force: true });
       }
     }
+
+    // 7) Issue #335: Quotas refresh button penetrates 45s live cache, degraded snaps, and failed manual click locks
+    {
+      let fakeNow = 500_000;
+      Date.now = () => fakeNow;
+      try {
+        const { doc, home, storage } = makeQuotaDom();
+        const reqs = [];
+        const makeGroupSnap = (rem, extra = {}) => ({
+          connection: 'live',
+          ...extra,
+          groups: [{
+            id: 'gemini',
+            name: 'Gemini',
+            windows: { '5h': { available: true, remaining: rem, resetAt: future5h } },
+          }],
+        });
+        let nextSnap = makeGroupSnap(0.8);
+        globalThis.document = doc;
+        globalThis.localStorage = storage;
+        globalThis.window = {
+          __agPrismMetricsBridge: {
+            getMetrics: async (req) => {
+              reqs.push(req);
+              if (nextSnap instanceof Error) throw nextSnap;
+              return nextSnap;
+            },
+          },
+        };
+        const ctl = makeCtl();
+        ctl.renderHomePanel(true);
+
+        // 7a) Switch to Quotas tab (80%), then inside 45s cooldown click Refresh -> penetrates 45s and renders 42%
+        home.querySelector('[data-tab="quotas"]').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('80%'), true);
+        fakeNow += 5_500;
+        nextSnap = makeGroupSnap(0.42);
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(reqs.at(-1)?.force, true);
+        assert.equal(reqs.at(-1)?.quotaRefresh, true);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('42%'), true);
+
+        // 7b) Degraded snapshot sets data-quota-stale="1", clears 45s/5s locks, and allows immediate refresh + tab re-warm
+        fakeNow += 6_000;
+        nextSnap = makeGroupSnap(0.61, { connection: 'degraded', stale: true });
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(home.querySelector('.ag-cs-quota-wrap')?.getAttribute('data-quota-stale'), '1');
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('61%'), true);
+
+        fakeNow += 100;
+        nextSnap = makeGroupSnap(0.77, { connection: 'live', stale: false });
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(home.querySelector('.ag-cs-quota-wrap')?.getAttribute('data-quota-stale'), null);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('77%'), true);
+
+        // 7c) Degraded snapshot also allows non-force refresh & tab re-warm without 45s short-circuit
+        fakeNow += 6_000;
+        nextSnap = makeGroupSnap(0.55, { connection: 'degraded', stale: true });
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        const beforeWarmCalls = reqs.length;
+        fakeNow += 20_500;
+        nextSnap = makeGroupSnap(0.93, { connection: 'live', stale: false });
+        home.querySelector('[data-tab="overview"]').click();
+        home.querySelector('[data-tab="quotas"]').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(reqs.length, beforeWarmCalls + 1);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('93%'), true);
+
+        // 7d) Failed manual click immediately unlocks 5s manual cooldown + penetrates 15s fail cooldown on immediate retry
+        fakeNow += 6_000;
+        nextSnap = { connection: 'offline', groups: [] };
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        const failCount = reqs.length;
+        fakeNow += 100;
+        nextSnap = makeGroupSnap(0.88, { connection: 'live', stale: false });
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(reqs.length, failCount + 1, 'Failed manual refresh must not lock 5s retry');
+        assert.equal(reqs.at(-1)?.force, true);
+        assert.equal(reqs.at(-1)?.quotaRefresh, true);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('88%'), true);
+
+        // 7e) Programmatic { forceRefresh: true } penetrates 45s live cache even when force=false
+        fakeNow += 1_000;
+        nextSnap = makeGroupSnap(0.67, { connection: 'live', stale: false });
+        await ctl.refreshLiveTelemetrySnapshot(false, { forceRefresh: true });
+        assert.equal(reqs.at(-1)?.force, true);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('67%'), true);
+      } finally {
+        Date.now = origDateNow;
+      }
+    }
   } finally {
     Date.now = origDateNow;
     globalThis.setTimeout = origSetTimeout;
@@ -2269,5 +2432,330 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
     else globalThis.document = prevDoc;
     if (prevStorage === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = prevStorage;
+  }
+});
+
+test('Issue #372 (v2.39.0): missing activeLs.retrieveUserQuotaSummary returns nonTransport error, avoids OS rescan, and falls back to GetUserStatus quota', async () => {
+  // 1) In-renderer dispatcher guard when activeLs has getUserStatus/getCascadeTrajectory but lacks retrieveUserQuotaSummary
+  const futureReset = { seconds: '1795228894', nanos: 0 };
+  const ls239 = {
+    getUserStatus: async () => ({
+      userStatus: {
+        email: 'v239@example.com',
+        cascadeModelConfigData: {
+          clientModelConfigs: [
+            {
+              label: 'Gemini 4 Neon (XHigh)',
+              modelOrAlias: { choice: { case: 'model', value: 1535 } },
+              quotaInfo: { remainingFraction: 0.64, resetTime: futureReset },
+            },
+          ],
+        },
+      },
+    }),
+    getCascadeTrajectory: async () => ({ trajectory: { steps: [], generatorMetadata: [] } }),
+  };
+  const fiberRoot = {
+    child: {
+      memoizedProps: { value: ls239 },
+      child: null,
+      sibling: null,
+    },
+    sibling: null,
+  };
+  const domRoot = { '__reactContainer$v239': fiberRoot };
+  const sandbox = vm.createContext({
+    document: { getElementById: (id) => (id === 'root' ? domRoot : null), body: domRoot },
+    WeakRef: globalThis.WeakRef,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const quotaRes = await vm.runInContext(
+    buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }),
+    sandbox
+  );
+  assert.equal(quotaRes?.ok, false);
+  assert.equal(quotaRes?.error, 'renderer_quota_summary_unavailable');
+  assert.equal(quotaRes?.nonTransport, true);
+
+  // 2) AntigravityClient propagates non-transport error without redundant OS processes() rescan,
+  //    and MetricsStore.refreshQuota() falls back cleanly to GetUserStatus quota buckets
+  let processScans = 0;
+  const rpcCalls = [];
+  const client = new AntigravityClient({
+    paths: () => ({ log: '/nonexistent/ls.log', logCandidates: ['/nonexistent/ls.log'] }),
+    readLog: async () => 'Language server listening on http://127.0.0.1:11244\n',
+    processes: async () => {
+      processScans += 1;
+      return [{ ProcessId: 2390, CommandLine: 'language_server.exe --standalone --read_host_bridge_token_from_stdin', Ports: [11244] }];
+    },
+    rendererRpc: async (method) => {
+      rpcCalls.push(method);
+      if (method === 'Probe') return { available: true };
+      if (method === 'GetUserStatus') {
+        const raw = await ls239.getUserStatus();
+        return normalizeRendererUserStatus(raw);
+      }
+      if (method === 'RetrieveUserQuotaSummary') {
+        const r = await vm.runInContext(
+          buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }),
+          sandbox
+        );
+        if (!r || r.ok !== true) throw new Error(String(r?.error || 'renderer_ls_unavailable'));
+        return normalizeRendererQuotaSummary(r.data);
+      }
+      throw new Error(`Unexpected RPC: ${method}`);
+    },
+  });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-v239-quota-'));
+  const store = new MetricsStore(client, { dataDir: tmpDir });
+  try {
+    await assert.rejects(
+      () => client.call('RetrieveUserQuotaSummary', { forceRefresh: true }),
+      /renderer_quota_summary_unavailable/
+    );
+    assert.equal(processScans, 1, 'Initial discovery scans processes once');
+    assert.deepEqual(rpcCalls, ['Probe', 'RetrieveUserQuotaSummary'], 'client.call must not retry or rescan on renderer_quota_summary_unavailable');
+
+    rpcCalls.length = 0;
+    await store.refreshQuota(true);
+    assert.equal(processScans, 1, 'refreshQuota fallback must NOT trigger an extra OS processes() rescan');
+    assert.deepEqual(rpcCalls, ['GetUserStatus', 'RetrieveUserQuotaSummary']);
+    assert.equal(store.quotaDegraded, true);
+    assert.equal(store.quotaStaleReason, 'renderer_quota_summary_unavailable');
+    assert.ok(Array.isArray(store.quota) && store.quota.length === 1);
+    assert.equal(store.quota[0].id, 'gemini');
+    assert.equal(store.quota[0].windows['5h'].available, true);
+    assert.equal(store.quota[0].windows['5h'].remaining, 0.64);
+  } finally {
+    store.dispose();
+    client.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #374: AntigravityClient env LS discovery (loopback-only + stale fallback), GetUserStatus window forwarding & fallbackQuotaFromUserStatus resetTime classification', async () => {
+  // 1) serverFromEnv accepts loopback http endpoints and rejects remote/non-http/invalid values
+  assert.deepEqual(
+    { port: serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-1' })?.port, csrf: serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-1' })?.csrf, mode: serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-1' })?.mode },
+    { port: 49410, csrf: 'tok-1', mode: 'env' },
+  );
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'http://127.0.0.1:49411', ANTIGRAVITY_CSRF_TOKEN: 'tok-2' })?.port, 49411);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: '[::1]:49412', ANTIGRAVITY_CSRF_TOKEN: 'tok-3' })?.port, 49412);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'example.com:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: '192.168.1.10:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'https://127.0.0.1:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: '' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:70000', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'http://user:pass@localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'http://localhost:49410/extra', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'bad\r\ntok' }), null);
+
+  // 2) AntigravityClient uses env LS for local scope, isolates remote scopes, and falls back to renderer-proxy if env endpoint goes stale
+  let processScans = 0;
+  const client = new AntigravityClient({
+    env: { ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-live' },
+    readLog: async () => '',
+    processes: async () => { processScans++; return []; },
+    rendererRpc: async (method) => (method === 'Probe' ? { available: true } : {}),
+  });
+  try {
+    const localSrv = await client.discover(false, 'local');
+    assert.equal(localSrv.mode, 'env');
+    assert.equal(localSrv.port, 49410);
+    assert.equal(localSrv.csrf, 'tok-live');
+    assert.equal(processScans, 0, 'env discovery should bypass OS process scan');
+
+    const remoteSrv = await client.discover(false, 'ssh:remote-box');
+    assert.equal(remoteSrv.mode, 'renderer-proxy', 'remote scope must never use local env LS');
+
+    // Simulating stale env endpoint: forced rediscovery skips the failed port:csrf and falls back to renderer-proxy
+    const fallbackSrv = await client.discover(true, 'local');
+    assert.equal(fallbackSrv.mode, 'renderer-proxy');
+    assert.equal(processScans, 1);
+  } finally {
+    client.dispose();
+  }
+
+  // 3) renderer-rpc-adapter forwards quotaInfo.window, supports cloudCodeService.retrieveUserQuotaSummary, and guards missing retrieveUserQuotaSummary with renderer_quota_summary_unavailable
+  const getStatusExpr = buildRendererRpcExpression('GetUserStatus', {});
+  assert.match(getStatusExpr, /quotaInfo\.window/, 'GetUserStatus adapter must forward quotaInfo.window');
+  const quotaExpr = buildRendererRpcExpression('RetrieveUserQuotaSummary', {});
+  assert.match(quotaExpr, /renderer_quota_summary_unavailable/, 'Missing retrieveUserQuotaSummary must return non-transport renderer_quota_summary_unavailable error');
+  assert.match(quotaExpr, /cloudCodeService\.retrieveUserQuotaSummary/, 'RetrieveUserQuotaSummary must support cloudCodeService.retrieveUserQuotaSummary');
+
+  const normWithWindow = normalizeRendererUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          {
+            label: 'Claude Sonnet 5.5',
+            modelOrAlias: { model: 'claude-sonnet-5-5' },
+            quotaInfo: { remainingFraction: 0.5, window: 'weekly', resetTime: '2026-12-09T04:00:00.000Z' },
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(normWithWindow.userStatus.cascadeModelConfigData.clientModelConfigs[0].quotaInfo.window, 'weekly');
+
+  const cloudCodeQuotaLs = {
+    getUserStatus: async () => ({ userStatus: {} }),
+    getCascadeTrajectory: async () => ({ trajectory: { steps: [], generatorMetadata: [] } }),
+    cloudCodeService: {
+      retrieveUserQuotaSummary: async (req) => ({
+        response: {
+          groups: [{
+            displayName: 'Gemini Models',
+            buckets: [{ bucketId: 'gemini-weekly', window: req?.forceRefresh ? 'weekly' : '5h', remaining: { case: 'remainingFraction', value: 0.77 } }],
+          }],
+        },
+      }),
+    },
+  };
+  const ccDomRoot = {
+    '__reactContainer$cc374': { child: { memoizedProps: { value: cloudCodeQuotaLs }, child: null, sibling: null }, sibling: null },
+  };
+  const ccSandbox = vm.createContext({
+    document: { getElementById: (id) => (id === 'root' ? ccDomRoot : null), body: ccDomRoot },
+    WeakRef: globalThis.WeakRef,
+    Promise,
+  });
+  ccSandbox.window = ccSandbox;
+  ccSandbox.globalThis = ccSandbox;
+  const ccQuotaRes = await vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }), ccSandbox);
+  assert.equal(ccQuotaRes?.ok, true);
+  assert.equal(ccQuotaRes?.data?.response?.groups?.[0]?.buckets?.[0]?.window, 'weekly');
+
+  // 4) fallbackQuotaFromUserStatus classifies weekly buckets via explicit window OR >12h resetTime horizon
+  const now = Date.parse('2026-12-09T01:00:00.000Z');
+  const groups = fallbackQuotaFromUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          {
+            label: 'Gemini 4 Neon (Medium)',
+            modelOrAlias: { model: 'gemini-4-neon-medium' },
+            quotaInfo: { remainingFraction: 0.21, resetTime: '2026-12-14T01:17:31.000Z' },
+          },
+          {
+            label: 'Claude Opus 5.5',
+            modelOrAlias: { model: 'claude-opus-5-5' },
+            quotaInfo: { remainingFraction: 0.92, resetTime: '2026-12-09T05:55:50.000Z' },
+          },
+          {
+            label: 'Claude Sonnet 5.5',
+            modelOrAlias: { model: 'claude-sonnet-5-5' },
+            quotaInfo: { remainingFraction: 0.5, window: 'weekly', resetTime: '2026-12-09T04:00:00.000Z' },
+          },
+        ],
+      },
+    },
+  }, now);
+
+  const gemini = groups.find((g) => g.id === 'gemini');
+  assert.ok(gemini, 'gemini group present');
+  assert.equal(gemini.windows.weekly?.available, true, '>12h resetTime without window must classify as weekly');
+  assert.equal(gemini.windows.weekly?.remaining, 0.21);
+  assert.equal(gemini.windows['5h']?.available, false, 'weekly-only fallback must not masquerade as 5h');
+
+  const claude = groups.find((g) => g.id === 'claude');
+  assert.ok(claude, 'claude group present');
+  assert.equal(claude.windows['5h']?.available, true, '<=12h resetTime without window must classify as 5h');
+  assert.equal(claude.windows['5h']?.remaining, 0.92);
+  assert.equal(claude.windows.weekly?.available, true, 'explicit window=weekly must override short resetTime');
+  assert.equal(claude.windows.weekly?.remaining, 0.5);
+
+  // 5) ensureMetricsCollector unlocks _usageScopeVerified on local disk match both via pre-snapshot conversationId check
+  //    AND via post-snapshot base.conversations upgrade when initial isolated proxy quota is degraded
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-374-home-'));
+  try {
+    const convId = '11111111-2222-4333-8444-555555555555';
+    const convDir = path.join(tmpHome, '.gemini', 'antigravity', 'conversations');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.writeFileSync(path.join(convDir, `${convId}.pb`), 'stub');
+
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const daemon = new PrismDaemon({
+      rootDir: repoRoot,
+      enableAutoUpdateTimer: false,
+      enableStorageGuardTimer: false,
+      silent: true,
+    });
+    const tel = daemon.telemetrySubsystem;
+    tel._localConversationHomeDir = tmpHome;
+    const futureWeeklyIso = new Date(Date.now() + 5 * 86400_000).toISOString();
+    let isolatedSummaryCalls = 0;
+    tel.invokeRendererLsRpc = async (method) => {
+      if (method === 'Probe') return { available: true };
+      if (method === 'GetUserStatus') {
+        return {
+          userStatus: {
+            email: 'local@example.test',
+            cascadeModelConfigData: {
+              clientModelConfigs: [{
+                label: 'Gemini 4 Neon (Medium)',
+                modelOrAlias: { model: 'gemini-4-neon-medium' },
+                quotaInfo: { remainingFraction: 0.21, resetTime: futureWeeklyIso },
+              }],
+            },
+          },
+        };
+      }
+      if (method === 'RetrieveUserQuotaSummary') throw new Error('renderer_quota_summary_unavailable');
+      if (method === 'GetAllCascadeTrajectories') {
+        isolatedSummaryCalls += 1;
+        return { trajectorySummaries: { [convId]: { summary: 'Local conv', stepCount: 2, status: 1 } } };
+      }
+      return {};
+    };
+    let lazyCalls = 0;
+    // Pre-seed shared local store returning live data to verify immediate upgrade without flashing degraded first frame
+    tel._lazyStore = {
+      client: { server: { mode: 'direct' } },
+      snapshot: async () => {
+        lazyCalls += 1;
+        return { connection: 'live', stale: false, groups: [{ label: 'Gemini Models' }], conversations: [] };
+      },
+    };
+
+    // 5a) With conversationId: f50f1ad pre-snapshot disk check routes straight to _lazyStore with 0 isolated summary calls
+    const entryPre = {
+      pageId: 'local-1',
+      sidebarDocument: 1,
+      _usageScopeVerified: false,
+      detectedScopeKey: 'local',
+      session: { closed: false },
+    };
+    const collectorPre = await tel.ensureMetricsCollector(entryPre);
+    const snapPre = await collectorPre({ conversationId: convId, force: true });
+    assert.equal(snapPre.connection, 'live');
+    assert.equal(entryPre._usageScopeVerified, true);
+    assert.equal(tel._entryStores.has(entryPre), false);
+    assert.equal(isolatedSummaryCalls, 0);
+    assert.equal(lazyCalls, 1);
+
+    // 5b) Without conversationId: isolated proxy runs, hits degraded quota, and post-snapshot base.conversations disk check upgrades to live
+    const entryPost = {
+      pageId: 'local-2',
+      sidebarDocument: 1,
+      _usageScopeVerified: false,
+      detectedScopeKey: 'local',
+      session: { closed: false },
+    };
+    const collectorPost = await tel.ensureMetricsCollector(entryPost);
+    const snapPost = await collectorPost({ force: true });
+    assert.equal(snapPost.connection, 'live', 'local-verified degraded first frame must immediately upgrade to live local store');
+    assert.equal(entryPost._usageScopeVerified, true, 'local disk-verified entry must unlock out of isolated proxy even when quota is degraded');
+    assert.equal(tel._entryStores.has(entryPost), false, 'isolated entry store must be disposed once local scope is verified');
+    assert.equal(isolatedSummaryCalls, 1);
+    assert.equal(lazyCalls, 2);
+
+    await daemon.stop?.(false, { skipAutoArchive: true });
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });

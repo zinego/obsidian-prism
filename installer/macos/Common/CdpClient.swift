@@ -28,16 +28,9 @@ enum InstallerI18n {
     private static var cachedLang: String? = nil
 
     static func normalizeLangCode(_ raw: String?) -> String? {
-        guard let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !s.isEmpty else {
-            return nil
-        }
-        if s == "zh" || s.hasPrefix("zh-") || s.hasPrefix("zh_") || s == "cn" {
-            return "zh"
-        }
-        if s == "en" || s.hasPrefix("en-") || s.hasPrefix("en_") {
-            return "en"
-        }
+        guard let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !s.isEmpty else { return nil }
+        if s == "zh" || s.hasPrefix("zh-") || s.hasPrefix("zh_") || s == "cn" { return "zh" }
+        if s == "en" || s.hasPrefix("en-") || s.hasPrefix("en_") { return "en" }
         return nil
     }
 
@@ -46,18 +39,10 @@ enum InstallerI18n {
         while i < args.count {
             let a = args[i]
             if a == "--lang", i + 1 < args.count {
-                if let norm = normalizeLangCode(args[i + 1]) {
-                    return norm
-                }
-                i += 2
-                continue
+                if let norm = normalizeLangCode(args[i + 1]) { return norm }
+                i += 2; continue
             }
-            if a.hasPrefix("--lang=") {
-                let val = String(a.dropFirst("--lang=".count))
-                if let norm = normalizeLangCode(val) {
-                    return norm
-                }
-            }
+            if a.hasPrefix("--lang="), let norm = normalizeLangCode(String(a.dropFirst("--lang=".count))) { return norm }
             i += 1
         }
         return nil
@@ -68,45 +53,27 @@ enum InstallerI18n {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         preferredLanguages: [String] = Locale.preferredLanguages
     ) -> String {
-        if let cli = parseCliLang(args) {
-            return cli
-        }
-        if let envVal = normalizeLangCode(environment["AG_PRISM_LANG"]) {
-            return envVal
-        }
-        if let first = preferredLanguages.first?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-           first.hasPrefix("zh") {
-            return "zh"
-        }
+        if let cli = parseCliLang(args) { return cli }
+        if let envVal = normalizeLangCode(environment["AG_PRISM_LANG"]) { return envVal }
+        if let first = preferredLanguages.first?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), first.hasPrefix("zh") { return "zh" }
         return "en"
     }
 
     static func setExplicitLanguage(_ raw: String?) {
         guard let norm = normalizeLangCode(raw) else { return }
-        lock.lock()
-        cachedLang = norm
-        lock.unlock()
+        lock.lock(); cachedLang = norm; lock.unlock()
     }
 
     static var currentLanguage: String {
         lock.lock()
-        if let existing = cachedLang {
-            lock.unlock()
-            return existing
-        }
+        if let existing = cachedLang { lock.unlock(); return existing }
         let resolved = detectLanguage()
-        cachedLang = resolved
-        lock.unlock()
+        cachedLang = resolved; lock.unlock()
         return resolved
     }
 
-    static var isChinese: Bool {
-        return currentLanguage == "zh"
-    }
-
-    static func tr(_ zh: String, _ en: String) -> String {
-        return isChinese ? zh : en
-    }
+    static var isChinese: Bool { currentLanguage == "zh" }
+    static func tr(_ zh: String, _ en: String) -> String { isChinese ? zh : en }
 }
 
 final class PluginManifest {
@@ -118,50 +85,26 @@ final class PluginManifest {
     let validators: [String: JsonValue]
     let removeExpression: String
 
-    init(
-        version: String,
-        styleId: String,
-        settingBinding: String,
-        parts: [String],
-        defaultConfig: [String: JsonValue],
-        validators: [String: JsonValue],
-        removeExpression: String
-    ) {
-        self.version = version
-        self.styleId = styleId
-        self.settingBinding = settingBinding
-        self.parts = parts
-        self.defaultConfig = defaultConfig
-        self.validators = validators
-        self.removeExpression = removeExpression
+    init(version: String, styleId: String, settingBinding: String, parts: [String], defaultConfig: [String: JsonValue], validators: [String: JsonValue], removeExpression: String) {
+        self.version = version; self.styleId = styleId; self.settingBinding = settingBinding; self.parts = parts
+        self.defaultConfig = defaultConfig; self.validators = validators; self.removeExpression = removeExpression
     }
 
     static func load(baseDir: String) throws -> PluginManifest {
-        let manifestPath = (baseDir as NSString).appendingPathComponent("manifest.json")
-        let text = try String(contentsOfFile: manifestPath, encoding: .utf8)
-        let raw = try MiniJson.parseObject(text)
-        let version = raw["version"]?.stringValue ?? "1.0.8-beta.3"
-        let styleId = raw["styleId"]?.stringValue ?? "ag-prism-css"
-        let settingBinding = raw["settingBinding"]?.stringValue ?? "__agPrismSetting"
-        let removeExpression = raw["removeExpression"]?.stringValue ?? ""
+        let raw = try MiniJson.parseObject(try String(contentsOfFile: (baseDir as NSString).appendingPathComponent("manifest.json"), encoding: .utf8))
         var parts: [String] = []
-        if let arr = raw["parts"]?.arrayValue {
-            for item in arr {
-                if let s = item.stringValue, !s.isEmpty {
-                    parts.append(s)
-                }
-            }
-        }
-        let defaultConfig = raw["defaultConfig"]?.objectValue ?? [:]
-        let validators = raw["validators"]?.objectValue ?? [:]
+        if let arr = raw["parts"]?.arrayValue { for item in arr { if let s = item.stringValue, !s.isEmpty { parts.append(s) } } }
+        var defaultConfig = CdpHelper.createDefaultConfig()
+        if let rawDef = raw["defaultConfig"]?.objectValue { for (k, v) in rawDef { if case .null = v { continue }; defaultConfig[k] = v } }
+        var validators = CdpHelper.createDefaultValidators()
+        if let rawVal = raw["validators"]?.objectValue { for (k, v) in rawVal { if case .null = v { continue }; validators[k] = v } }
+        let version = raw["version"]?.stringValue ?? "1.0.9"
         return PluginManifest(
             version: version,
-            styleId: styleId,
-            settingBinding: settingBinding,
-            parts: parts,
-            defaultConfig: defaultConfig,
-            validators: validators,
-            removeExpression: removeExpression
+            styleId: raw["styleId"]?.stringValue ?? "ag-prism-css",
+            settingBinding: raw["settingBinding"]?.stringValue ?? "__agPrismSetting",
+            parts: parts, defaultConfig: defaultConfig, validators: validators,
+            removeExpression: raw["removeExpression"]?.stringValue ?? ""
         )
     }
 }
@@ -177,17 +120,12 @@ final class CdpSession: NSObject, URLSessionWebSocketDelegate {
     private var closed = false
     private var opened = false
     private var openCallback: ((Error?) -> Void)?
-
     var onClose: (() -> Void)?
 
-    private override init() {
-        super.init()
-    }
+    private override init() { super.init() }
 
     static func connect(wsUrl: String, timeoutMs: Int = 3000) throws -> CdpSession {
-        guard let url = URL(string: wsUrl) else {
-            throw CdpError("Invalid WebSocket URL: \(wsUrl)")
-        }
+        guard let url = URL(string: wsUrl) else { throw CdpError("Invalid WebSocket URL: \(wsUrl)") }
         let session = CdpSession()
         let cfg = URLSessionConfiguration.ephemeral
         cfg.connectionProxyDictionary = [:]
@@ -195,36 +133,23 @@ final class CdpSession: NSObject, URLSessionWebSocketDelegate {
         let delegateQueue = OperationQueue()
         delegateQueue.maxConcurrentOperationCount = 1
         delegateQueue.name = "io.github.rmvdesi.obsidian-prism.cdp.ws"
-
         let sem = DispatchSemaphore(value: 0)
         var connectErr: Error?
-
         session.lock.lock()
-        session.openCallback = { err in
-            connectErr = err
-            sem.signal()
-        }
+        session.openCallback = { err in connectErr = err; sem.signal() }
         session.lock.unlock()
-
         let urlSession = URLSession(configuration: cfg, delegate: session, delegateQueue: delegateQueue)
         let task = urlSession.webSocketTask(with: url)
         task.maximumMessageSize = 64 * 1024 * 1024
         session.urlSession = urlSession
         session.wsTask = task
         task.resume()
-
-        let waitResult = sem.wait(timeout: .now() + .milliseconds(timeoutMs))
-        if waitResult == .timedOut {
-            session.lock.lock()
-            session.openCallback = nil
-            session.lock.unlock()
+        if sem.wait(timeout: .now() + .milliseconds(timeoutMs)) == .timedOut {
+            session.lock.lock(); session.openCallback = nil; session.lock.unlock()
             session.close()
             throw CdpError("CDP connect timeout")
         }
-        if let err = connectErr {
-            session.close()
-            throw err
-        }
+        if let err = connectErr { session.close(); throw err }
         return session
     }
 
@@ -238,27 +163,15 @@ final class CdpSession: NSObject, URLSessionWebSocketDelegate {
 
     func send(_ method: String, params: [String: JsonValue]? = nil, timeoutMs: Int = 5000) throws -> [String: JsonValue] {
         lock.lock()
-        if closed {
-            lock.unlock()
-            throw CdpError("CDP connection closed")
-        }
+        if closed { lock.unlock(); throw CdpError("CDP connection closed") }
         nextId += 1
         let id = nextId
         let sem = DispatchSemaphore(value: 0)
         var outcome: Result<[String: JsonValue], Error>?
-        pending[id] = { res in
-            outcome = res
-            sem.signal()
-        }
+        pending[id] = { res in outcome = res; sem.signal() }
         lock.unlock()
-
-        let payload: JsonValue = .object([
-            "id": .int(Int64(id)),
-            "method": .string(method),
-            "params": .object(params ?? [:])
-        ])
+        let payload: JsonValue = .object(["id": .int(Int64(id)), "method": .string(method), "params": .object(params ?? [:])])
         let json = MiniJson.stringify(payload, pretty: false)
-
         sendQueue.async { [weak self] in
             guard let self = self else { return }
             self.lock.lock()
@@ -267,64 +180,35 @@ final class CdpSession: NSObject, URLSessionWebSocketDelegate {
             self.lock.unlock()
             if isClosed || task == nil { return }
             task!.send(.string(json)) { [weak self] err in
-                if let err = err {
-                    self?.failPending(id: id, error: err)
-                }
+                if let err = err { self?.failPending(id: id, error: err) }
             }
         }
-
-        let waitRes = sem.wait(timeout: .now() + .milliseconds(timeoutMs))
-        if waitRes == .timedOut {
+        if sem.wait(timeout: .now() + .milliseconds(timeoutMs)) == .timedOut {
             lock.lock()
             pending.removeValue(forKey: id)
             let wasClosed = closed
             lock.unlock()
-            if wasClosed {
-                throw CdpError("CDP connection closed")
-            }
-            throw CdpError("CDP \(method) timeout")
+            throw CdpError(wasClosed ? "CDP connection closed" : "CDP \(method) timeout")
         }
-
         switch outcome {
-        case .success(let val):
-            return val
-        case .failure(let err):
-            throw err
-        case .none:
-            throw CdpError("CDP \(method) failed")
+        case .success(let val): return val
+        case .failure(let err): throw err
+        case .none: throw CdpError("CDP \(method) failed")
         }
     }
 
     func evaluate(_ expression: String, awaitPromise: Bool = false) throws -> JsonValue {
-        let res = try send("Runtime.evaluate", params: [
-            "expression": .string(expression),
-            "returnByValue": .bool(true),
-            "awaitPromise": .bool(awaitPromise)
-        ], timeoutMs: 15000)
-
+        let res = try send("Runtime.evaluate", params: ["expression": .string(expression), "returnByValue": .bool(true), "awaitPromise": .bool(awaitPromise)], timeoutMs: 15000)
         if let exDetails = res["exceptionDetails"]?.objectValue {
             var msg = exDetails["exception"]?.objectValue?["description"]?.stringValue
-            if msg == nil || msg!.isEmpty {
-                msg = exDetails["text"]?.stringValue
-            }
+            if msg == nil || msg!.isEmpty { msg = exDetails["text"]?.stringValue }
             throw CdpError(msg ?? "Runtime.evaluate exception")
         }
-
-        if let resultObj = res["result"]?.objectValue, let val = resultObj["value"] {
-            return val
-        }
+        if let resultObj = res["result"]?.objectValue, let val = resultObj["value"] { return val }
         return .null
     }
 
-    func close() {
-        markClosed()
-        lock.lock()
-        let task = wsTask
-        let session = urlSession
-        lock.unlock()
-        task?.cancel(with: .normalClosure, reason: nil)
-        session?.invalidateAndCancel()
-    }
+    func close() { markClosed() }
 
     private func failPending(id: Int, error: Error) {
         lock.lock()
@@ -381,7 +265,6 @@ final class CdpSession: NSObject, URLSessionWebSocketDelegate {
             lock.unlock()
             guard let callback = cb else { return }
             if let errVal = msg["error"], case .null = errVal {
-                // error is null -> treat as success
             } else if let errVal = msg["error"] {
                 let errMsg = errVal.objectValue?["message"]?.stringValue ?? MiniJson.stringify(errVal, pretty: false)
                 callback(.failure(CdpError(errMsg)))
@@ -393,27 +276,14 @@ final class CdpSession: NSObject, URLSessionWebSocketDelegate {
     }
 
     private func markClosed() {
-        lock.lock()
-        if closed {
-            lock.unlock()
-            return
-        }
-        closed = true
-        let pendingCallbacks = pending
-        pending.removeAll()
-        let closeHandler = onClose
-        let openCb = openCallback
-        openCallback = nil
+        lock.lock(); if closed { lock.unlock(); return }; closed = true
+        let s = urlSession, t = wsTask, ps = pending, ch = onClose, oc = openCallback
+        urlSession = nil; wsTask = nil; onClose = nil; openCallback = nil; pending.removeAll(); listeners.removeAll()
         lock.unlock()
-
-        openCb?(CdpError("CDP connection closed"))
-        for (_, cb) in pendingCallbacks {
-            cb(.failure(CdpError("CDP connection closed")))
-        }
-        closeHandler?()
+        t?.cancel(with: .normalClosure, reason: nil); s?.invalidateAndCancel()
+        let e = CdpError("CDP connection closed")
+        oc?(e); for (_, cb) in ps { cb(.failure(e)) }; ch?()
     }
-
-    // MARK: - URLSessionWebSocketDelegate
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
         lock.lock()
@@ -465,50 +335,43 @@ enum CdpHelper {
         return nil
     }
 
+    // Shared ephemeral session for /json/list probes.
+    private static let listPagesSession: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.connectionProxyDictionary = [:]
+        cfg.urlCache = nil
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.timeoutIntervalForRequest = 2.0
+        cfg.timeoutIntervalForResource = 2.0
+        return URLSession(configuration: cfg)
+    }()
+
     static func listPages(port: Int) throws -> [CdpPageInfo] {
         guard let url = URL(string: "http://127.0.0.1:\(port)/json/list") else {
             throw CdpError("Invalid CDP HTTP URL")
         }
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.connectionProxyDictionary = [:]
-        cfg.timeoutIntervalForRequest = 2.0
-        cfg.timeoutIntervalForResource = 2.0
-        let session = URLSession(configuration: cfg)
-        defer { session.finishTasksAndInvalidate() }
 
         let sem = DispatchSemaphore(value: 0)
         var fetchedData: Data?
         var fetchedError: Error?
 
-        let task = session.dataTask(with: url) { data, _, err in
+        let task = listPagesSession.dataTask(with: url) { data, _, err in
             fetchedData = data
             fetchedError = err
             sem.signal()
         }
         task.resume()
 
-        if sem.wait(timeout: .now() + .milliseconds(2500)) == .timedOut {
-            task.cancel()
-            throw CdpError("CDP /json/list timeout")
-        }
-        if let err = fetchedError {
-            throw err
-        }
-        guard let data = fetchedData, let jsonText = String(data: data, encoding: .utf8) else {
-            throw CdpError("Empty response from /json/list")
-        }
-
+        if sem.wait(timeout: .now() + .milliseconds(2500)) == .timedOut { task.cancel(); throw CdpError("CDP /json/list timeout") }
+        if let err = fetchedError { throw err }
+        guard let data = fetchedData, let jsonText = String(data: data, encoding: .utf8) else { throw CdpError("Empty response from /json/list") }
         let targets = try MiniJson.parseArray(jsonText)
         var pages: [CdpPageInfo] = []
         for targetVal in targets {
             guard let t = targetVal.objectValue else { continue }
-            let type = t["type"]?.stringValue ?? ""
-            let wsUrl = t["webSocketDebuggerUrl"]?.stringValue ?? ""
-            let pageUrl = t["url"]?.stringValue ?? ""
-            let title = t["title"]?.stringValue ?? ""
+            let type = t["type"]?.stringValue ?? "", wsUrl = t["webSocketDebuggerUrl"]?.stringValue ?? "", pageUrl = t["url"]?.stringValue ?? "", title = t["title"]?.stringValue ?? ""
             if isEligibleTarget(type: type, wsUrl: wsUrl, title: title, pageUrl: pageUrl) {
-                let id = t["id"]?.stringValue ?? wsUrl
-                pages.append(CdpPageInfo(id: id, title: title, url: pageUrl, webSocketDebuggerUrl: wsUrl))
+                pages.append(CdpPageInfo(id: t["id"]?.stringValue ?? wsUrl, title: title, url: pageUrl, webSocketDebuggerUrl: wsUrl))
             }
         }
         return pages
@@ -516,27 +379,19 @@ enum CdpHelper {
 
     static func isBareAuxiliaryTarget(title: String, pageUrl: String) -> Bool {
         let ttl = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if ttl.caseInsensitiveCompare("Untitled") == .orderedSame ||
-           ttl.caseInsensitiveCompare("launchpad") == .orderedSame {
-            return true
-        }
+        if ttl.caseInsensitiveCompare("Untitled") == .orderedSame || ttl.caseInsensitiveCompare("launchpad") == .orderedSame { return true }
         let url = pageUrl.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanEnd = url.firstIndex(where: { $0 == "?" || $0 == "#" }) ?? url.endIndex
         let cleanLower = String(url[..<cleanEnd]).lowercased()
-        if cleanLower.hasSuffix("/launchpad") || cleanLower.hasSuffix("/launchpad.html") {
-            return true
-        }
-        return false
+        return cleanLower.hasSuffix("/launchpad") || cleanLower.hasSuffix("/launchpad.html")
     }
 
     static func isEligibleTarget(type: String, wsUrl: String, title: String, pageUrl: String) -> Bool {
         if type != "page" || wsUrl.isEmpty { return false }
-        let url = pageUrl.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ttl = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = pageUrl.trimmingCharacters(in: .whitespacesAndNewlines), ttl = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if url.isEmpty { return false }
         let lowerUrl = url.lowercased()
-        let blockedPrefixes = ["devtools://", "data:", "about:", "chrome:", "chrome-extension:", "edge:", "blob:", "plugin:"]
-        for pfx in blockedPrefixes {
+        for pfx in ["devtools://", "data:", "about:", "chrome:", "chrome-extension:", "edge:", "blob:", "plugin:"] {
             if lowerUrl.hasPrefix(pfx) { return false }
         }
         if isBareAuxiliaryTarget(title: ttl, pageUrl: url) { return false }
@@ -544,128 +399,302 @@ enum CdpHelper {
         if lowerUrl.hasPrefix("file://") {
             return lowerUrl.contains("workbench") || lowerUrl.contains("antigravity") || ttl.lowercased().contains("antigravity")
         }
-        guard let parsed = URL(string: url), let scheme = parsed.scheme?.lowercased(), (scheme == "http" || scheme == "https") else {
-            return false
-        }
+        guard let parsed = URL(string: url), let scheme = parsed.scheme?.lowercased(), (scheme == "http" || scheme == "https") else { return false }
         let host = (parsed.host ?? "").lowercased()
         if host != "127.0.0.1" && host != "localhost" && host != "::1" && host != "[::1]" { return false }
         let lowerPath = parsed.path.lowercased()
-        if lowerPath == "/viewer" || lowerPath.hasPrefix("/viewer/") ||
-           lowerPath == "/sandbox" || lowerPath.hasPrefix("/sandbox/") ||
-           lowerPath == "/stream" || lowerPath.hasPrefix("/stream/") ||
-           lowerPath == "/api" || lowerPath.hasPrefix("/api/") {
-            return false
+        for p in ["/viewer", "/sandbox", "/stream", "/api"] {
+            if lowerPath == p || lowerPath.hasPrefix(p + "/") { return false }
         }
         if ttl.lowercased().contains("antigravity") { return true }
-        if scheme == "https" && (ttl.isEmpty || ttl.lowercased().hasPrefix("127.0.0.1")) { return true }
-        return false
+        return scheme == "https" && (ttl.isEmpty || ttl.lowercased().hasPrefix("127.0.0.1"))
     }
 
     static func computeHash(_ str: String) -> String {
         var h: UInt32 = 2166136261
-        for unit in str.utf16 {
-            h ^= UInt32(unit)
-            h = h &* 16777619
-        }
+        for unit in str.utf16 { h ^= UInt32(unit); h = h &* 16777619 }
         return String(h, radix: 36)
     }
 
-    private static func toBoolOnOff(_ val: JsonValue?) -> Bool {
-        guard let v = val else { return true }
-        if case .bool(let b) = v { return b }
-        if let s = v.stringValue?.lowercased() {
-            return s != "off" && s != "false"
-        }
-        return true
+    private static let canonicalLangValues = ["auto","zh-CN","zh-TW","en","ja","ko","es","fr","de","tr"]
+    private static let onOffValues = ["on","off"]
+    private static let autoOnOffValues = ["auto","on","off"]
+    private static let strictOnBoolKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]
+    private static let notOffBoolKeys = ["homeGlow","smoothCaret","contextMenu","showDownloadableContent"]
+
+    // Schema (83 keys)
+    private static let enumSchemaSpecs: [(String, String, String)] = [
+    ("language","auto","L"),("lang","auto","L"),("palette","obsidian","host,obsidian,warm,claude,iris-md,ember-md,grove-md,ocean-md,t3-chat-md,t3-code-md"),("themeOverride","auto","auto,dark,light"),("lightPreset","crystal","crystal,alabaster"),("darkAuraStyle","prism","prism,neon"),
+    ("motionLevel","ultra","off,subtle,standard,ultra"),("performanceMode","balanced","balanced,performance,quality,auto,eco"),("targetFps","180","60,120,180,native"),("telemetryModule","auto","A"),("telemetryQuotaMode","compact","compact,both"),
+    ("effortSliderModule","auto","A"),("effortMemory","on","O"),("periodicModelPicker","standard","standard,keyboard3d,off"),("thoughtTranslate","off","off,machine,ai"),("thoughtTrigger","preload","preload,expand"),
+    ("homeLayout","studio","studio,classic,off"),("homeMode","studio","studio,classic,off"),("convRipple","off","off,subtle,medium,full"),("ripple","on","O"),("composer","on","O"),("placeholderStyle","studio","studio,host"),("promptStyle","studio","studio,host"),
+    ("mascot","crab","crab,minis,quad,quad-minis,dual,off"),("logoInk","accent","accent,foreground"),("sidebar","on","O"),("sidebarNavFold","off","off,on"),("projectPartitions","off","O"),("scrollBottomMotion","smooth","smooth,instant"),
+    ("accentTone","follow","follow,cobalt,iris,amber,mono"),("userBubbleStyle","classic","classic,prism,aura"),("permissionIconTone","off","off,duotone"),("cornerStyle","balanced","sharp,balanced,soft"),
+    ("chatFont","default","default,system-sans,noto-sans,inter,harmony,custom"),("uiFontSize","default","default,12px,14px,16px"),("codeFont","default","default,jetbrains,cascadia,sfmono,custom"),("ambientIntensity","100","0,35,70,100"),
+    ("darkAura","subtle","subtle,balanced,vivid"),("thoughtView","immersive","immersive,bilingual"),("omniModule","on","O"),("linkTarget","builtin","builtin,external"),("sidebarStudio","off","O"),("hostLocalization","auto","A"),
+    ("autoUpdate","off","O"),("updateChannel","stable","stable,beta"),("sidePanelVerticalTabs","off","O"),("customCss","off","O"),("uiFont","default","default,system-sans,noto-sans,inter,harmony,custom"),
+    ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),
+    ]
+    private static let boolSchemaDefaultTrueKeys = ["homeRipple","homeGlow","composerRestyle","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent"]
+    private static let boolSchemaDefaultFalseKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]
+    private static let stringSchemaKeys = ["chatFontCustom","codeFontCustom","themeId","hiddenDockTabs","uiFontCustom","terminalFontCustom","telemetryMetrics","telemetryCardOrder"]
+
+    private static func expandEnumSpec(_ spec: String) -> JsonValue {
+        let items = spec == "L" ? canonicalLangValues : (spec == "A" ? autoOnOffValues : (spec == "O" ? onOffValues : spec.split(separator: ",").map(String.init)))
+        return .array(items.map { .string($0) })
     }
 
+    static func createDefaultConfig() -> [String: JsonValue] {
+        var d: [String: JsonValue] = [:]
+        for (k, def, _) in enumSchemaSpecs { d[k] = .string(def) }
+        for k in boolSchemaDefaultTrueKeys { d[k] = .bool(true) }
+        for k in boolSchemaDefaultFalseKeys { d[k] = .bool(false) }
+        for k in stringSchemaKeys { d[k] = .string("") }
+        d["themeId"] = .string("classic")
+        d["pollIntervalMs"] = .int(2500)
+        d["configVersion"] = .int(1)
+        return d
+    }
+
+    static func createFreshInstallConfig() -> [String: JsonValue] {
+        var d = createDefaultConfig()
+        d["configVersion"] = .int(2); d["mascot"] = .string("off"); d["homeGlow"] = .bool(false); d["homeRipple"] = .bool(false); d["ripple"] = .string("off")
+        d["convRipple"] = .string("off"); d["hiddenDockTabs"] = .string("wallpaper,mascot,ai")
+        d["features"] = .object(["wallpaper": .bool(false), "mascot": .bool(false), "ai": .bool(false)])
+        return d
+    }
+
+    static func createDefaultValidators() -> [String: JsonValue] {
+        var v: [String: JsonValue] = [:]
+        for (k, _, spec) in enumSchemaSpecs { v[k] = expandEnumSpec(spec) }
+        for k in boolSchemaDefaultTrueKeys { v[k] = .string("boolean") }
+        for k in boolSchemaDefaultFalseKeys { v[k] = .string("boolean") }
+        for k in stringSchemaKeys { v[k] = .string("string") }
+        return v
+    }
+
+    private static let builtinValidators: [String: JsonValue] = createDefaultValidators()
+
+    static func normalizeMascotConfigValue(_ raw: String?) -> String? {
+        guard let s = raw else { return nil }
+        if s == "dual" { return "crab" }
+        if s == "off" || s == "crab" || s == "minis" || s == "quad" || s == "quad-minis" { return s }
+        guard s.hasPrefix("r:"), s.count > 2 else { return nil }
+        var body = String(s.dropFirst(2))
+        let minis = body.hasSuffix("+m")
+        if minis { body = String(body.dropLast(2)) }
+        var counts = [0, 0, 0, 0]
+        var seen = [false, false, false, false]
+        var rawTotal = 0
+        var total = 0
+        if !body.isEmpty {
+            for tok in body.split(separator: ",", omittingEmptySubsequences: false) {
+                let chars = Array(tok.unicodeScalars)
+                guard chars.count == 2 else { return nil }
+                let idx: Int
+                switch chars[0] {
+                case "c": idx = 0
+                case "k": idx = 1
+                case "d": idx = 2
+                case "w": idx = 3
+                default: return nil
+                }
+                let digit = Int(chars[1].value) - 48
+                guard digit >= 0 && digit <= 4 && !seen[idx] else { return nil }
+                seen[idx] = true
+                rawTotal += digit
+                let clamped = digit > 0 ? 1 : 0
+                counts[idx] = clamped
+                total += clamped
+            }
+        }
+        if rawTotal > 6 || total > 4 { return nil }
+        if total == 0 && !minis { return "off" }
+        if counts[0] == 1 && counts[1] == 1 && counts[2] == 0 && counts[3] == 0 { return minis ? "minis" : "crab" }
+        if counts[0] == 1 && counts[1] == 1 && counts[2] == 1 && counts[3] == 1 { return minis ? "quad-minis" : "quad" }
+        let names = ["c", "k", "d", "w"]
+        var parts: [String] = []
+        for i in 0..<4 where counts[i] > 0 { parts.append("\(names[i])\(counts[i])") }
+        return "r:" + parts.joined(separator: ",") + (minis ? "+m" : "")
+    }
+
+    static func extractSchemaInteger(_ value: JsonValue) -> Int64? {
+        switch value {
+        case .int(let n): return n
+        case .double(let d):
+            guard d.isFinite, d.rounded(.towardZero) == d,
+                  d >= -9007199254740991.0, d <= 9007199254740991.0 else { return nil }
+            return Int64(d)
+        default: return nil
+        }
+    }
+
+    private static func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private static func sanitizeCustomFont(_ v: JsonValue) -> String {
+        guard let raw = v.stringValue else { return "" }
+        var out = "", n = 0
+        for c in raw.unicodeScalars where c != "\0" && c != "\r" && c != "\n" {
+            let w = c.utf16.count; if n + w > 160 { break }; out.unicodeScalars.append(c); n += w
+        }
+        return out
+    }
+    private static func normListStr(_ v: JsonValue) -> String {
+        if case .string = v { return sanitizeCustomFont(v) }
+        guard let a = v.arrayValue else { return "" }
+        return sanitizeCustomFont(.string(a.compactMap { x -> String? in
+            let r: String
+            switch x {
+            case .string(let t): r = t
+            case .bool(let b): r = b ? "true" : ""
+            case .int(let n): r = n == 0 ? "" : "\(n)"
+            case .double(let d): r = d == 0 ? "" : "\(d)"
+            default: return nil
+            }
+            let t = trim(r).lowercased(); return t.isEmpty ? nil : t
+        }.joined(separator: ",")))
+    }
+    static func isValidThemeId(_ raw: String?) -> Bool {
+        guard let s = raw, !s.isEmpty, s.count <= 64 else { return false }
+        let sc = Array(s.unicodeScalars), az: (UnicodeScalar) -> Bool = { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") }
+        return az(sc[0]) && sc.dropFirst().allSatisfy { az($0) || $0 == "-" }
+    }
+    static func normalizeHiddenDockTabs(_ raw: JsonValue) -> String? {
+        let bad: (String) -> Bool = { $0.utf16.count > 64 || $0.unicodeScalars.contains(where: { c in c == "\0" || c == "\r" || c == "\n" }) }
+        var parts: [String] = []
+        if let a = raw.arrayValue {
+            guard a.count <= 16 else { return nil }
+            for x in a { guard let s = x.stringValue, !bad(s) else { return nil }; parts.append(s) }
+        } else if let s = raw.stringValue {
+            guard !bad(s) else { return nil }
+            let t = trim(s); if t.isEmpty { return "" }
+            parts = t.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        } else { return nil }
+        if parts.isEmpty { return "" }
+        let ord = ["wallpaper","mascot","ai"]; var seen = Set<String>()
+        for p in parts { let t = trim(p); guard ord.contains(t) else { return nil }; seen.insert(t) }
+        return ord.filter { seen.contains($0) }.joined(separator: ",")
+    }
+    static func validateFeaturesConfig(_ value: JsonValue) -> [String: JsonValue]? {
+        guard case .object(let d) = value else { return nil }
+        var out: [String: JsonValue] = [:]
+        for (k, v) in d {
+            if k == "__proto__" || k == "constructor" || k == "prototype" { return nil }
+            if k == "wallpaper" {
+                if case .bool(let b) = v { out[k] = .bool(b) }
+                else if let s = v.stringValue, s == "on" || s == "true" || s == "off" || s == "false" { out[k] = .bool(s == "on" || s == "true") }
+                else { return nil }
+            } else if k == "dockWidthPx" {
+                guard let iv = extractSchemaInteger(v), iv >= 380 && iv <= 560 else { return nil }; out[k] = .int(iv)
+            } else if case .bool = v { out[k] = v } else { return nil }
+        }
+        return out
+    }
+    private static func toBoolOnOff(_ val: JsonValue?) -> Bool {
+        if let b = val?.boolValue { return b }
+        if let s = val?.stringValue?.lowercased() { return s != "off" && s != "false" }
+        return true
+    }
+    private static func toStrictOnBool(_ val: JsonValue?) -> Bool {
+        if let b = val?.boolValue { return b }
+        if let s = val?.stringValue?.lowercased() { return s == "on" || s == "true" }
+        return false
+    }
     static func reconcileConfigAliases(_ raw: [String: JsonValue]) -> [String: JsonValue] {
         var out = raw
-        if let lang = out["language"] { out["lang"] = lang }
-        else if let lang = out["lang"] { out["language"] = lang }
-
-        if let hl = out["homeLayout"] { out["homeMode"] = hl }
-        else if let hm = out["homeMode"] { out["homeLayout"] = hm }
-
-        if out["homeRipple"] != nil || out["ripple"] != nil {
-            let on = out["homeRipple"] != nil ? toBoolOnOff(out["homeRipple"]) : toBoolOnOff(out["ripple"])
-            out["homeRipple"] = .bool(on)
-            out["ripple"] = .string(on ? "on" : "off")
+        if case .object(var f) = out["features"] {
+            if let w = f["wallpaper"]?.stringValue.map({ trim($0).lowercased() }), w == "on" || w == "true" || w == "off" || w == "false" { f["wallpaper"] = .bool(w == "on" || w == "true") }
+            out["features"] = .object(f)
         }
-        if out["composerRestyle"] != nil || out["composer"] != nil {
-            let on = out["composerRestyle"] != nil ? toBoolOnOff(out["composerRestyle"]) : toBoolOnOff(out["composer"])
-            out["composerRestyle"] = .bool(on)
-            out["composer"] = .string(on ? "on" : "off")
+        for (a, b) in [("language","lang"),("homeLayout","homeMode"),("placeholderStyle","promptStyle")] {
+            if let v = out[a] { out[b] = v } else if let v = out[b] { out[a] = v }
         }
-        if let ps = out["placeholderStyle"] { out["promptStyle"] = ps }
-        else if let pr = out["promptStyle"] { out["placeholderStyle"] = pr }
-
-        if out["sidebarRestyle"] != nil || out["sidebar"] != nil {
-            let on = out["sidebarRestyle"] != nil ? toBoolOnOff(out["sidebarRestyle"]) : toBoolOnOff(out["sidebar"])
-            out["sidebarRestyle"] = .bool(on)
-            out["sidebar"] = .string(on ? "on" : "off")
+        if let s = out["language"]?.stringValue {
+            let l = trim(s).lowercased().replacingOccurrences(of: "_", with: "-")
+            if l == "yue" || l.hasPrefix("yue-") || l == "zh-yue" || l.contains("cantonese") { out["language"] = .string("zh-CN"); out["lang"] = .string("zh-CN") }
         }
-        if out["sidebarCompact"] != nil {
-            out["sidebarCompact"] = .bool(toBoolOnOff(out["sidebarCompact"]))
-        }
-        if out["smoothCaret"] != nil {
-            out["smoothCaret"] = .bool(toBoolOnOff(out["smoothCaret"]))
-        }
-        if out["contextMenu"] != nil {
-            out["contextMenu"] = .bool(toBoolOnOff(out["contextMenu"]))
+        for (bk, sk) in [("homeRipple","ripple"),("composerRestyle","composer"),("sidebarRestyle","sidebar")] {
+            if out[bk] != nil || out[sk] != nil { let on = toBoolOnOff(out[bk] ?? out[sk]); out[bk] = .bool(on); out[sk] = .string(on ? "on" : "off") }
         }
         if let cr = out["convRipple"] {
-            if case .bool(let b) = cr {
-                out["convRipple"] = .string(b ? "medium" : "off")
-            } else if let s = cr.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-                if s == "on" || s == "true" {
-                    out["convRipple"] = .string("medium")
-                } else if s == "off" || s == "false" {
-                    out["convRipple"] = .string("off")
-                } else if s == "subtle" || s == "medium" || s == "full" {
-                    out["convRipple"] = .string(s)
-                }
+            if case .bool(let b) = cr { out["convRipple"] = .string(b ? "medium" : "off") }
+            else if let s = cr.stringValue.map({ trim($0).lowercased() }) {
+                if s == "on" || s == "true" { out["convRipple"] = .string("medium") }
+                else if s == "off" || s == "false" { out["convRipple"] = .string("off") }
+                else if s == "subtle" || s == "medium" || s == "full" { out["convRipple"] = .string(s) }
             }
         }
-        if let cl = out["codeLigatures"] {
-            if case .bool(let b) = cl {
-                out["codeLigatures"] = .bool(b)
-            } else if let s = cl.stringValue?.lowercased() {
-                out["codeLigatures"] = .bool(s == "on" || s == "true")
+        if let pp = out["periodicModelPicker"] {
+            if case .bool(let b) = pp { out["periodicModelPicker"] = .string(b ? "standard" : "off") }
+            else if let s = pp.stringValue.map({ trim($0).lowercased() }) {
+                if s == "on" || s == "true" || s == "2d" || s == "lowpower" || s == "standard" { out["periodicModelPicker"] = .string("standard") }
+                else if s == "3d" || s == "keyboard3d" { out["periodicModelPicker"] = .string("keyboard3d") }
+                else if s == "off" || s == "false" { out["periodicModelPicker"] = .string("off") }
             }
         }
-        for k in ["telemetryModule", "effortSliderModule", "omniModule", "sidebarStudio", "autoUpdate", "sidebarNavFold"] {
-            if let v = out[k], case .bool(let b) = v {
-                out[k] = .string(b ? "on" : "off")
-            }
+        for k in strictOnBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toStrictOnBool(v)) } }
+        for k in notOffBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toBoolOnOff(v)) } }
+        for k in ["telemetryModule","effortSliderModule","effortMemory","omniModule","sidebarStudio","autoUpdate","sidebarNavFold","projectPartitions","sidePanelVerticalTabs","customCss","promptEnhancer","contextGuard","storageGuard","hostPerf","composerDrafts","inlineDiff","strictInputFocus","batterySaver"] {
+            if let v = out[k], case .bool(let b) = v { out[k] = .string(b ? "on" : "off") }
         }
-        if out["palette"]?.stringValue == "claude" {
-            out["palette"] = .string("warm")
-        }
-        if out["mascot"]?.stringValue == "dual" {
-            out["mascot"] = .string("crab")
-        }
+        if out["palette"]?.stringValue == "claude" { out["palette"] = .string("warm") }
+        if let pm = out["performanceMode"]?.stringValue { if pm == "auto" { out["performanceMode"] = .string("balanced") } else if pm == "eco" { out["performanceMode"] = .string("performance") } }
+        if out["mascot"]?.stringValue == "dual" { out["mascot"] = .string("crab") }
+        else if let ms = out["mascot"]?.stringValue, let nm = normalizeMascotConfigValue(ms) { out["mascot"] = .string(nm) }
+        for fk in ["chatFontCustom","codeFontCustom","uiFontCustom","terminalFontCustom"] { if let v = out[fk] { out[fk] = .string(sanitizeCustomFont(v)) } }
+        for lk in ["telemetryMetrics","telemetryCardOrder"] { if let v = out[lk] { out[lk] = .string(normListStr(v)) } }
+        if let ht = out["hiddenDockTabs"], let nt = normalizeHiddenDockTabs(ht) { out["hiddenDockTabs"] = .string(nt) }
+        if let pv = out["pollIntervalMs"], let iv = extractSchemaInteger(pv) { out["pollIntervalMs"] = .int(iv) }
+        if let cv = out["configVersion"], let iv = extractSchemaInteger(cv) { out["configVersion"] = .int(iv) }
         return out
     }
 
     static func readConfig(baseDir: String, manifest: PluginManifest) -> [String: JsonValue] {
-        var cfg = manifest.defaultConfig
         let cfgPath = (baseDir as NSString).appendingPathComponent("config.json")
-        if let text = try? String(contentsOfFile: cfgPath, encoding: .utf8),
-           let userCfg = try? MiniJson.parseObject(text) {
-            let reconciled = reconcileConfigAliases(userCfg)
+        if !FileManager.default.fileExists(atPath: cfgPath) { return createFreshInstallConfig() }
+        var cfg = createDefaultConfig()
+        for (k, v) in manifest.defaultConfig { if case .null = v { continue }; cfg[k] = v }
+        if let text = try? String(contentsOfFile: cfgPath, encoding: .utf8), let userCfg = try? MiniJson.parseObject(text) {
+            var reconciled = reconcileConfigAliases(userCfg)
+            if reconciled["homeGlow"] == nil, reconciled["homeRipple"]?.boolValue == false { reconciled["homeGlow"] = .bool(false) }
             for (k, v) in reconciled {
-                cfg[k] = v
+                if case .null = v { continue }
+                if k == "pollIntervalMs" { if let iv = extractSchemaInteger(v), iv >= 500 && iv <= 60000 { cfg[k] = .int(iv) }; continue }
+                if k == "configVersion" { if let iv = extractSchemaInteger(v), iv >= 1 && iv <= 10 { cfg[k] = .int(iv) }; continue }
+                if k == "autoPromptCdpRelaunch" || k == "autoRelaunchOnBareLaunch" { if v.boolValue != nil { cfg[k] = v }; continue }
+                if k == "features" { if let normFeat = validateFeaturesConfig(v) { cfg[k] = .object(normFeat) }; continue }
+                if (builtinValidators[k] == nil && manifest.validators[k] == nil) || validateConfigEntry(manifest: manifest, key: k, value: v) { cfg[k] = v }
             }
         }
         return reconcileConfigAliases(cfg)
     }
 
+    static func resolvePerfModeAutoTag(baseDir: String) -> Int {
+        let cfgPath = (baseDir as NSString).appendingPathComponent("config.json")
+        guard let text = try? String(contentsOfFile: cfgPath, encoding: .utf8), let raw = try? MiniJson.parseObject(text), let pmStr = raw["performanceMode"]?.stringValue else { return 1 }
+        let norm = pmStr.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return (norm == "performance" || norm == "eco" || norm == "balanced" || norm == "quality") ? 0 : (norm == "auto" ? 2 : 1)
+    }
+
     static func validateConfigEntry(manifest: PluginManifest, key: String, value: JsonValue) -> Bool {
-        guard let rule = manifest.validators[key] else { return false }
-        if let ruleStr = rule.stringValue, ruleStr == "boolean" {
-            if case .bool = value { return true }
-            if let sv = value.stringValue, (sv == "on" || sv == "off") { return true }
+        guard !key.isEmpty else { return false }
+        if key == "features" { return validateFeaturesConfig(value) != nil }
+        if key == "mascot" { return normalizeMascotConfigValue(value.stringValue) != nil }
+        if key == "themeId" { return isValidThemeId(value.stringValue) }
+        if key == "hiddenDockTabs" { return normalizeHiddenDockTabs(value) != nil }
+        if key == "pollIntervalMs" { guard let iv = extractSchemaInteger(value) else { return false }; return iv >= 500 && iv <= 60000 }
+        if key == "configVersion" { guard let iv = extractSchemaInteger(value) else { return false }; return iv >= 1 && iv <= 10 }
+        if key == "autoPromptCdpRelaunch" || key == "autoRelaunchOnBareLaunch" { if case .bool = value { return true }; return false }
+        guard let rule = manifest.validators[key] ?? builtinValidators[key] else { return false }
+        if let ruleStr = rule.stringValue {
+            if ruleStr == "boolean" {
+                if case .bool = value { return true }
+                if let sv = value.stringValue, (sv == "on" || sv == "off") { return true }
+                return false
+            }
+            if ruleStr == "string" {
+                guard let sv = value.stringValue, sv.utf16.count <= 160 else { return false }
+                return !sv.unicodeScalars.contains { $0 == "\0" || $0 == "\r" || $0 == "\n" }
+            }
             return false
         } else if let allowed = rule.arrayValue {
             guard let strVal = value.stringValue else { return false }
@@ -688,15 +717,10 @@ enum CdpHelper {
         for (k, v) in reconciledPatch {
             next[k] = v
         }
+        next = reconcileConfigAliases(next)
         let cfgPath = (baseDir as NSString).appendingPathComponent("config.json")
-        let tmpPath = cfgPath + ".tmp"
-        let content = MiniJson.stringify(.object(next), pretty: true) + "\n"
         do {
-            try content.write(toFile: tmpPath, atomically: false, encoding: .utf8)
-            if rename(tmpPath, cfgPath) != 0 {
-                try content.write(toFile: cfgPath, atomically: true, encoding: .utf8)
-                try? FileManager.default.removeItem(atPath: tmpPath)
-            }
+            try atomicWriteJsonObject(next, toFile: cfgPath)
             return true
         } catch {
             return false
@@ -737,17 +761,29 @@ enum CdpHelper {
         return nil
     }
 
+    static func readProcessOutput(_ process: Process) throws -> Data {
+        try autoreleasepool {
+            let output = Pipe()
+            defer {
+                try? output.fileHandleForReading.close()
+                try? output.fileHandleForWriting.close()
+            }
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            // Drain stdout before waiting.
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return data
+        }
+    }
+
     private static func runPsQuery(pid: Int32, format: String) -> String {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/ps")
         proc.arguments = ["-p", "\(pid)", "-o", format]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = Pipe()
         do {
-            try proc.run()
-            proc.waitUntilExit()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let data = try CdpHelper.readProcessOutput(proc)
             return String(data: data, encoding: .utf8) ?? ""
         } catch {
             return ""
@@ -759,33 +795,15 @@ enum CdpHelper {
         let comm = runPsQuery(pid: pid, format: "comm=").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if comm.isEmpty { return false }
         let commBase = (comm as NSString).lastPathComponent
-        if commBase == "obsidian-prism-watcher" ||
-           comm.contains("obsidian-prism") ||
-           comm.contains("agy-claude-style") {
-            return true
-        }
+        if commBase == "obsidian-prism-watcher" || comm.contains("obsidian-prism") || comm.contains("agy-claude-style") { return true }
         if comm.contains("node") || comm.contains("watcher") {
-            let cmd = runPsQuery(pid: pid, format: "command=")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: "\\", with: "/")
-                .lowercased()
+            let cmd = runPsQuery(pid: pid, format: "command=").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\\", with: "/").lowercased()
             if cmd.isEmpty { return false }
-            if cmd.contains("obsidian-prism") ||
-               cmd.contains("antigravity-prism") ||
-               cmd.contains("agy-claude-style") ||
-               cmd.contains("sidecars/daemon/main.mjs") ||
-               cmd.contains("daemon/main.mjs") ||
-               cmd.contains("watch.js") {
-                return true
-            }
+            if cmd.contains("obsidian-prism") || cmd.contains("antigravity-prism") || cmd.contains("agy-claude-style") ||
+               cmd.contains("sidecars/daemon/main.mjs") || cmd.contains("daemon/main.mjs") || cmd.contains("watch.js") { return true }
             if !pluginDir.isEmpty {
-                let normPlugin = pluginDir
-                    .replacingOccurrences(of: "\\", with: "/")
-                    .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                    .lowercased()
-                if !normPlugin.isEmpty && cmd.contains(normPlugin) {
-                    return true
-                }
+                let normPlugin = pluginDir.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+                if !normPlugin.isEmpty && cmd.contains(normPlugin) { return true }
             }
             return false
         }
@@ -795,17 +813,13 @@ enum CdpHelper {
             var hasPrismOwner = args.contains("obsidian-prism") || args.contains("antigravity-prism") || args.contains("agy-claude-style")
             if !hasPrismOwner && !pluginDir.isEmpty {
                 let normPlugin = pluginDir.replacingOccurrences(of: "\\", with: "/").lowercased()
-                if !normPlugin.isEmpty && args.contains(normPlugin) {
-                    hasPrismOwner = true
-                }
+                if !normPlugin.isEmpty && args.contains(normPlugin) { hasPrismOwner = true }
             }
             let hasDaemonEntry = args.contains("sidecars/daemon/main.mjs") || args.contains("/daemon/main.mjs") || args.contains("/watch.js")
             let matchedLock = (!pluginDir.isEmpty && readNativeDaemonPid(pluginDir: pluginDir) == pid) ||
                               (readNativeDaemonPid(pluginDir: getDefaultNativePluginDir()) == pid)
             if (hasPrismOwner || matchedLock) && hasDaemonEntry { return true }
-            if matchedLock && args.contains("sidecar_sdk/register_loader.js") && args.contains("main.mjs") {
-                return true
-            }
+            if matchedLock && args.contains("sidecar_sdk/register_loader.js") && args.contains("main.mjs") { return true }
             return false
         }
         return false
@@ -878,17 +892,15 @@ enum CdpHelper {
         return clean
     }
 
-    /// 通过 lstat 检查路径是否为符号链接；除 ENOENT（目标不存在）外，所有非 ENOENT 错误均 Fail-Closed 返回 true。
+    /// Fail-closed lstat symlink check.
     static func isSymbolicLinkOrUnsafePath(_ path: String) -> Bool {
         guard !path.isEmpty else { return true }
         var st = stat()
-        if lstat(path, &st) != 0 {
-            return errno != ENOENT
-        }
+        if lstat(path, &st) != 0 { return errno != ENOENT }
         return (st.st_mode & S_IFMT) == S_IFLNK
     }
 
-    /// 检查宿主配置目录祖先链（覆盖 ~/.gemini → cfgDir 或沙盒 .gemini → cfgDir）是否含符号链接或不可验证节点（Fail-Closed）。
+    /// Fail-closed symlink check along host config chain.
     static func hasSymbolicLinkInHostConfigChain(_ cfgDir: String) -> Bool {
         let normDir = normalizeHostSystemRootPrefix(cfgDir)
         if normDir.isEmpty { return true }
@@ -900,23 +912,16 @@ enum CdpHelper {
         } else {
             var scan = normDir
             for _ in 0..<64 {
-                if (scan as NSString).lastPathComponent.caseInsensitiveCompare(".gemini") == .orderedSame {
-                    stopRoot = scan
-                    break
-                }
+                if (scan as NSString).lastPathComponent.caseInsensitiveCompare(".gemini") == .orderedSame { stopRoot = scan; break }
                 let up = (scan as NSString).deletingLastPathComponent
                 if up.isEmpty || up == scan { break }
                 scan = up
             }
         }
-        var cur = normDir
-        var reachedStop = false
+        var cur = normDir, reachedStop = false
         for _ in 0..<64 {
             if isSymbolicLinkOrUnsafePath(cur) { return true }
-            if cur == stopRoot {
-                reachedStop = true
-                break
-            }
+            if cur == stopRoot { reachedStop = true; break }
             let parent = (cur as NSString).deletingLastPathComponent
             if parent.isEmpty || parent == cur { break }
             cur = parent
@@ -1075,7 +1080,7 @@ enum CdpHelper {
                     }
                 }
             }
-            // Remove ephemeral translation cache while strictly preserving user secret file obsidian-prism-thought.json
+            // Remove thought cache; keep user secret file.
             let cacheFile = (cfgDir as NSString).appendingPathComponent("obsidian-prism-thought-cache.json")
             if !isSymbolicLinkOrUnsafePath(cacheFile) && fm.fileExists(atPath: cacheFile) {
                 try? fm.removeItem(atPath: cacheFile)
@@ -1117,32 +1122,23 @@ enum CdpHelper {
     }
 
     static func findFallbackNodeExecutable() -> String? {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser.path
+        let fm = FileManager.default, home = fm.homeDirectoryForCurrentUser.path
         var candidates: [String] = []
         if let pathEnv = ProcessInfo.processInfo.environment["PATH"], !pathEnv.isEmpty {
             for seg in pathEnv.split(separator: ":") {
                 let dir = String(seg).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !dir.isEmpty {
-                    candidates.append((dir as NSString).appendingPathComponent("node"))
-                }
+                if !dir.isEmpty { candidates.append((dir as NSString).appendingPathComponent("node")) }
             }
         }
-        candidates.append("/opt/homebrew/bin/node")
-        candidates.append("/usr/local/bin/node")
-        candidates.append((home as NSString).appendingPathComponent(".volta/bin/node"))
-        candidates.append((home as NSString).appendingPathComponent(".local/share/fnm/aliases/default/bin/node"))
-        candidates.append((home as NSString).appendingPathComponent("Library/Application Support/fnm/aliases/default/bin/node"))
-
-        for cand in candidates {
-            if fm.isExecutableFile(atPath: cand) { return cand }
-        }
-
+        candidates.append(contentsOf: ["/opt/homebrew/bin/node", "/usr/local/bin/node",
+            (home as NSString).appendingPathComponent(".volta/bin/node"),
+            (home as NSString).appendingPathComponent(".local/share/fnm/aliases/default/bin/node"),
+            (home as NSString).appendingPathComponent("Library/Application Support/fnm/aliases/default/bin/node")])
+        for cand in candidates { if fm.isExecutableFile(atPath: cand) { return cand } }
         let nvmVersions = (home as NSString).appendingPathComponent(".nvm/versions/node")
         if let dirs = try? fm.contentsOfDirectory(atPath: nvmVersions) {
             for ver in dirs.sorted().reversed() {
-                let cand = ((nvmVersions as NSString).appendingPathComponent(ver) as NSString)
-                    .appendingPathComponent("bin/node")
+                let cand = ((nvmVersions as NSString).appendingPathComponent(ver) as NSString).appendingPathComponent("bin/node")
                 if fm.isExecutableFile(atPath: cand) { return cand }
             }
         }
@@ -1150,71 +1146,40 @@ enum CdpHelper {
     }
 
     @discardableResult
-    static func ensureNativeDaemonRunning(
-        pluginDir: String,
-        cdpPort: Int? = nil,
-        preferredApp: String? = nil,
-        log: ((String) -> Void)? = nil
-    ) -> Bool {
-        if ProcessInfo.processInfo.environment["AG_PRISM_NO_NATIVE_DAEMON"] == "1" {
-            return false
-        }
-        guard !pluginDir.isEmpty else { return false }
+    static func ensureNativeDaemonRunning(pluginDir: String, cdpPort: Int? = nil, preferredApp: String? = nil, log: ((String) -> Void)? = nil) -> Bool {
+        if ProcessInfo.processInfo.environment["AG_PRISM_NO_NATIVE_DAEMON"] == "1" || pluginDir.isEmpty { return false }
         if isNativeDaemonAlive(pluginDir: pluginDir) { return true }
-
         let daemonEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/main.mjs")
         guard FileManager.default.fileExists(atPath: daemonEntry) else { return false }
-
-        let runtime: (executable: String, runAsNode: Bool)?
-        if let electronRt = findAntigravityNodeRuntime(preferredApp: preferredApp) {
-            runtime = electronRt
-        } else if let nodeBin = findFallbackNodeExecutable() {
-            runtime = (nodeBin, false)
-        } else {
-            runtime = nil
-        }
+        let runtime: (executable: String, runAsNode: Bool)? =
+            findAntigravityNodeRuntime(preferredApp: preferredApp) ?? findFallbackNodeExecutable().map { ($0, false) }
         guard let rt = runtime else { return false }
-
         var args = [daemonEntry, "--root", pluginDir]
-        if let port = cdpPort, port > 0 {
-            args.append("--port")
-            args.append(String(port))
-        }
-
+        if let port = cdpPort, port > 0 { args.append(contentsOf: ["--port", String(port)]) }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: rt.executable)
         proc.arguments = args
         proc.currentDirectoryURL = URL(fileURLWithPath: pluginDir)
         var env = ProcessInfo.processInfo.environment
-        if rt.runAsNode {
-            env["ELECTRON_RUN_AS_NODE"] = "1"
-        } else {
-            env.removeValue(forKey: "ELECTRON_RUN_AS_NODE")
-        }
+        if rt.runAsNode { env["ELECTRON_RUN_AS_NODE"] = "1" } else { env.removeValue(forKey: "ELECTRON_RUN_AS_NODE") }
         proc.environment = env
         proc.standardInput = FileHandle.nullDevice
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
-
         do {
             try proc.run()
             let rtLabel = rt.runAsNode ? "Electron RunAsNode" : "Node.js"
             let deadline = Date().addingTimeInterval(3.0)
             while Date() < deadline {
                 if isNativeDaemonAlive(pluginDir: pluginDir) {
-                    log?(InstallerI18n.tr(
-                        "已自举启动五通道原生 Sidecar Daemon (\(rtLabel))",
-                        "Bootstrapped native 5-channel Sidecar Daemon (\(rtLabel))"
-                    ))
+                    log?(InstallerI18n.tr("已自举启动五通道原生 Sidecar Daemon (\(rtLabel))", "Bootstrapped native 5-channel Sidecar Daemon (\(rtLabel))"))
                     return true
                 }
                 if !proc.isRunning { break }
                 Thread.sleep(forTimeInterval: 0.1)
             }
             return isNativeDaemonAlive(pluginDir: pluginDir)
-        } catch {
-            return false
-        }
+        } catch { return false }
     }
 
     static let cdpOptInFlag = "--remote-debugging-port=0"
@@ -1223,22 +1188,17 @@ enum CdpHelper {
         return Int64(Date().timeIntervalSince1970 * 1000.0)
     }
 
-    private static func parseBsdElapsedSeconds(_ raw: String) -> Int64 {
+    static func parseBsdElapsedSeconds(_ raw: String) -> Int64 {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isEmpty { return 0 }
-        var days: Int64 = 0
-        var timePart = s
+        var days: Int64 = 0, timePart = s
         if let dashIdx = s.firstIndex(of: "-") {
             days = Int64(s[..<dashIdx]) ?? 0
             timePart = String(s[s.index(after: dashIdx)...])
         }
         let parts = timePart.split(separator: ":").compactMap { Int64($0) }
-        if parts.count == 3 {
-            return days * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
-        }
-        if parts.count == 2 {
-            return days * 86400 + parts[0] * 60 + parts[1]
-        }
+        if parts.count == 3 { return days * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2] }
+        if parts.count == 2 { return days * 86400 + parts[0] * 60 + parts[1] }
         return Int64(timePart) ?? 0
     }
 
@@ -1255,13 +1215,8 @@ enum CdpHelper {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/ps")
         proc.arguments = ["-ax", "-o", "pid=,etime=,command="]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
         do {
-            try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
+            let data = try CdpHelper.readProcessOutput(proc)
             guard let out = String(data: data, encoding: .utf8) else { return nil }
             let nowMs = nowEpochMs()
             var candidate: BareHostAppInfo?
@@ -1276,7 +1231,7 @@ enum CdpHelper {
                 guard let appRange = lowerCmd.range(of: ".app/contents/macos/antigravity") else { continue }
                 let afterSuffix = lowerCmd[appRange.upperBound...]
                 if !afterSuffix.isEmpty && afterSuffix.first != " " && afterSuffix.first != "\"" {
-                    // Excludes "Antigravity Helper" and other helper binaries
+                    // Skip helper binaries
                     continue
                 }
                 if lowerCmd.contains("--type=") ||
@@ -1300,34 +1255,6 @@ enum CdpHelper {
         } catch {
             return nil
         }
-    }
-
-    private static func stateFileMatchesHost(filePath: String, hostPid: Int32, startTimeMs: Int64) -> Bool {
-        guard !filePath.isEmpty, hostPid > 0,
-              let raw = try? String(contentsOfFile: filePath, encoding: .utf8) else { return false }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty { return false }
-        guard let obj = try? MiniJson.parseObject(trimmed) else { return false }
-        let expectedKey = "\(hostPid):\(startTimeMs)"
-        let pidPrefix = "\(hostPid):"
-        if let hk = obj["hostKey"]?.stringValue {
-            if hk == expectedKey { return true }
-            if startTimeMs <= 0 && hk.hasPrefix(pidPrefix) { return true }
-        }
-        if let k = obj["key"]?.stringValue {
-            if k == expectedKey { return true }
-            if startTimeMs <= 0 && k.hasPrefix(pidPrefix) { return true }
-        }
-        if let savedPid = obj["hostPid"]?.intValue, Int32(savedPid) == hostPid {
-            let savedStart: Int64
-            if case .int(let s1)? = obj["hostStartMs"] { savedStart = s1 }
-            else if case .int(let s2)? = obj["startTimeMs"] { savedStart = s2 }
-            else { savedStart = 0 }
-            if savedStart <= 0 || startTimeMs <= 0 || abs(savedStart - startTimeMs) <= 15000 {
-                return true
-            }
-        }
-        return false
     }
 
     static func hasPromptedForHost(pid: Int32, startTimeMs: Int64, installDir: String, pluginDir: String) -> Bool {
@@ -1362,7 +1289,7 @@ enum CdpHelper {
         }
     }
 
-    private static func escapeAppleScriptString(_ s: String) -> String {
+    static func escapeAppleScriptString(_ s: String) -> String {
         return s
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -1462,13 +1389,8 @@ enum CdpHelper {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/ps")
         proc.arguments = ["-ax", "-o", "pid=,command="]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
         do {
-            try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
+            let data = try CdpHelper.readProcessOutput(proc)
             if let out = String(data: data, encoding: .utf8) {
                 for rawLine in out.components(separatedBy: CharacterSet.newlines) {
                     let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -1501,13 +1423,8 @@ enum CdpHelper {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/ps")
         proc.arguments = ["-ax", "-o", "pid=,command="]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
         do {
-            try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
+            let data = try CdpHelper.readProcessOutput(proc)
             guard let out = String(data: data, encoding: .utf8) else { return nil }
             for rawLine in out.components(separatedBy: CharacterSet.newlines) {
                 let line = rawLine.trimmingCharacters(in: .whitespaces)
@@ -1548,13 +1465,8 @@ enum CdpHelper {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         proc.arguments = ["-e", script]
-        let pipe = Pipe()
-        proc.standardOutput = pipe
-        proc.standardError = FileHandle.nullDevice
         do {
-            try proc.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            proc.waitUntilExit()
+            let data = try CdpHelper.readProcessOutput(proc)
             if proc.terminationStatus != 0 { return false }
             let out = String(data: data, encoding: .utf8) ?? ""
             return out.contains(relaunchBtn)
@@ -1564,31 +1476,33 @@ enum CdpHelper {
     }
 
     @discardableResult
-    static func relaunchAntigravityWithCdp(host: BareHostAppInfo, waitExitMs: Int = 15000, log: ((String) -> Void)? = nil) -> Bool {
+    static func relaunchAntigravityWithCdp(host: BareHostAppInfo, waitExitMs: Int = 15000, abortIfStillAlive: Bool = false, log: ((String) -> Void)? = nil) -> Bool {
         guard host.pid > 0 else { return false }
         let normalizedAppPath = normalizeAntigravityAppPath(host.appPath)
         let appBaseName = (normalizedAppPath as NSString).lastPathComponent
 
-        let quitScript: String
-        if normalizedAppPath == "/Applications/Antigravity.app" ||
-           appBaseName.caseInsensitiveCompare("Antigravity.app") == .orderedSame {
-            quitScript = "tell application \"Antigravity\" to quit"
-        } else {
-            let escapedPath = escapeAppleScriptString(normalizedAppPath)
-            quitScript = "tell application (POSIX file \"\(escapedPath)\" as text) to quit"
+        // Prefer native terminate(); fallback to AppleScript/SIGTERM.
+        var quitSent = requestNativeGracefulQuit(pid: host.pid)
+        if !quitSent {
+            let quitScript: String
+            if normalizedAppPath == "/Applications/Antigravity.app" ||
+               appBaseName.caseInsensitiveCompare("Antigravity.app") == .orderedSame {
+                quitScript = "tell application \"Antigravity\" to quit"
+            } else {
+                let escapedPath = escapeAppleScriptString(normalizedAppPath)
+                quitScript = "tell application (POSIX file \"\(escapedPath)\" as text) to quit"
+            }
+            let quitProc = Process()
+            quitProc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            quitProc.arguments = ["-e", quitScript]
+            quitProc.standardOutput = FileHandle.nullDevice
+            quitProc.standardError = FileHandle.nullDevice
+            do {
+                try quitProc.run()
+                quitProc.waitUntilExit()
+                quitSent = (quitProc.terminationStatus == 0)
+            } catch {}
         }
-
-        let quitProc = Process()
-        quitProc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        quitProc.arguments = ["-e", quitScript]
-        quitProc.standardOutput = FileHandle.nullDevice
-        quitProc.standardError = FileHandle.nullDevice
-        var quitSent = false
-        do {
-            try quitProc.run()
-            quitProc.waitUntilExit()
-            quitSent = (quitProc.terminationStatus == 0)
-        } catch {}
         if !quitSent && kill(host.pid, 0) == 0 {
             _ = kill(host.pid, SIGTERM)
         }
@@ -1627,13 +1541,20 @@ enum CdpHelper {
         }
 
         if !aliveFamilyPids.isEmpty || lockHeld {
+            if abortIfStillAlive {
+                log?(InstallerI18n.tr(
+                    "等待 Antigravity 退净超时（残留进程数=\(aliveFamilyPids.count)，SingletonLock占用=\(lockHeld)），已安全中止自动重开",
+                    "Timed out waiting for Antigravity to exit (remaining=\(aliveFamilyPids.count), SingletonLockHeld=\(lockHeld)); aborting auto-relaunch safely"
+                ))
+                return false
+            }
             log?(InstallerI18n.tr(
                 "等待 Antigravity 退净超时（残留进程数=\(aliveFamilyPids.count)，SingletonLock占用=\(lockHeld)），仍将尝试以新实例拉起",
                 "Timed out waiting for Antigravity to fully exit (remaining=\(aliveFamilyPids.count), SingletonLockHeld=\(lockHeld)); proceeding with new instance launch"
             ))
         }
 
-        // Wait an extra 0.5s after full exit so LaunchServices finishes unregistering the old instance.
+        // Buffer for LaunchServices unregister.
         Thread.sleep(forTimeInterval: 0.5)
 
         let launchStartedAt = Date()
@@ -1713,54 +1634,41 @@ enum CdpHelper {
         return partsContent.joined(separator: "\n")
     }
 
-    static func buildConfigRefreshExpression(baseDir: String, manifest: PluginManifest) -> String {
+    static func buildConfigRefreshExpression(baseDir: String, manifest: PluginManifest, ackEpoch: Int64 = 0) -> String {
         var nextCfg = readConfig(baseDir: baseDir, manifest: manifest)
         let codeHash = (try? readRuntimeBundle(baseDir: baseDir, manifest: manifest)).map { computeHash($0) } ?? ""
         nextCfg["binding"] = .string(manifest.settingBinding)
         if !codeHash.isEmpty { nextCfg["codeHash"] = .string(codeHash) }
         nextCfg["__fromFile"] = .bool(true)
+        if ackEpoch > 0 { nextCfg["__ackEpoch"] = .int(ackEpoch) }
+        let pmAuto = resolvePerfModeAutoTag(baseDir: baseDir)
+        if pmAuto > 0 { nextCfg["__pmAuto"] = .int(Int64(pmAuto)) }
         let cfgJson = MiniJson.stringify(.object(nextCfg), pretty: false)
         let verJson = MiniJson.stringifyString(manifest.version)
         let hashJson = MiniJson.stringifyString(codeHash)
         var sb = ""
         sb.reserveCapacity(cfgJson.count + 768)
-        sb.append("(() => {\n")
-        sb.append("    const nextCfg = ")
-        sb.append(cfgJson)
-        sb.append(";\n")
-        sb.append("    const api = window.__agPrism || window.__agClaudeStyle;\n")
-        sb.append("    if (!api || api.version !== ")
-        sb.append(verJson)
-        sb.append(" || typeof api.refreshConfig !== 'function') return { ok: false, refreshed: false };\n")
-        sb.append("    if (")
-        sb.append(hashJson)
-        sb.append(" && api.codeHash && api.codeHash !== ")
-        sb.append(hashJson)
-        sb.append(") return { ok: false, refreshed: false };\n")
-        sb.append("    api.refreshConfig(nextCfg);\n")
-        sb.append("    const liveState = typeof api.getState === 'function' ? api.getState() : null;\n")
-        sb.append("    const effectiveCfg = (liveState && liveState.cfg) || nextCfg;\n")
-        sb.append("    try { window.__agPrismTelemetry?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("    try { window.__agPrismEffortSlider?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("    try { window.__agPrismThought?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("    try { window.__agPrismInlineDiff?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("    try { if (effectiveCfg.omniModule === 'off') window.__agPrismOmni?.destroy?.(); else window.__agPrismOmni?.sync?.(effectiveCfg, window.__agPrismOmniServerMeta || null); } catch {}\n")
-        sb.append("    if (effectiveCfg && effectiveCfg.sidebarStudio !== 'on') {\n")
-        sb.append("      try { window.__agPrismSidebar?.sync?.(effectiveCfg, window.__agPrismSidebarMeta || null); } catch {}\n")
-        sb.append("      try { window.__agPrismSidebar?.destroy?.(); } catch {}\n")
-        sb.append("      try { delete window.__agPrismSidebar; } catch {}\n")
-        sb.append("      try { if (document.documentElement) ['data-ag-prism-mode', 'data-ag-prism-chat-kind', 'data-ag-prism-chat-telemetry', 'data-ag-cs-space', 'data-ag-cs-space-palette', 'data-ag-cs-space-accent'].forEach((a) => document.documentElement.removeAttribute(a)); } catch {}\n")
-        sb.append("    } else {\n")
-        sb.append("      try { window.__agPrismSidebar?.sync?.(effectiveCfg, window.__agPrismSidebarMeta || null); } catch {}\n")
-        sb.append("    }\n")
-        sb.append("    try { const hiMode = effectiveCfg.hostLocalization; const hiLang = effectiveCfg.language; const navL = String((typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '').trim(); if (hiMode === 'off') window.__agPrismHostI18n?.setMode?.('off'); else if (hiMode === 'on') window.__agPrismHostI18n?.setMode?.('on'); else if ((hiLang && hiLang !== 'zh-CN' && hiLang !== 'auto') || ((!hiLang || hiLang === 'auto') && navL && !/^zh(?:$|-(?:cn|hans|sg)(?:-|$))/i.test(navL))) window.__agPrismHostI18n?.destroy?.(); else window.__agPrismHostI18n?.setMode?.('auto'); } catch {}\n")
-        sb.append("    if (document.documentElement) {\n")
-        sb.append("      if (effectiveCfg && effectiveCfg.thoughtTranslate && effectiveCfg.thoughtTranslate !== 'off') document.documentElement.setAttribute('data-ag-prism-thought-view', effectiveCfg.thoughtView === 'bilingual' ? 'bilingual' : 'immersive');\n")
-        sb.append("      else document.documentElement.removeAttribute('data-ag-prism-thought-view');\n")
-        sb.append("      document.documentElement.setAttribute('data-ag-prism-sidebar-studio', effectiveCfg && effectiveCfg.sidebarStudio === 'on' ? 'on' : 'off');\n")
-        sb.append("    }\n")
-        sb.append("    return { ok: true, refreshed: true, state: liveState };\n")
-        sb.append("  })()")
+        sb.append("(() => {\n    const nextCfg = \(cfgJson);\n    const api = window.__agPrism || window.__agClaudeStyle;\n    if (!api || api.version !== \(verJson) || typeof api.refreshConfig !== 'function') return { ok: false, refreshed: false };\n    if (\(hashJson) && api.codeHash && api.codeHash !== \(hashJson)) return { ok: false, refreshed: false };\n" +
+            "    if (nextCfg.__pmAuto) try { (window.__agDomBus || globalThis.__agDomBus)?.resolveAutoBootPerfMode?.(nextCfg, window); } catch {}\n" +
+            "    api.refreshConfig(nextCfg);\n    const liveState = typeof api.getState === 'function' ? api.getState() : null;\n" +
+            "    const effectiveCfg = (liveState && liveState.cfg) || nextCfg;\n" +
+            "    try { window.__agPrismTelemetry?.sync?.(effectiveCfg); } catch {}\n" +
+            "    try { window.__agPrismEffortSlider?.sync?.(effectiveCfg); } catch {}\n" +
+            "    try { window.__agPrismThought?.sync?.(effectiveCfg); } catch {}\n" +
+            "    try { if (effectiveCfg && (effectiveCfg.inlineDiff === 'off' || effectiveCfg.inlineDiff === false)) window.__agPrismInlineDiff?.destroy?.(); else window.__agPrismInlineDiff?.sync?.(effectiveCfg); } catch {}\n" +
+            "    try { if (effectiveCfg.omniModule === 'off') window.__agPrismOmni?.destroy?.(); else window.__agPrismOmni?.sync?.(effectiveCfg, window.__agPrismOmniServerMeta || null); } catch {}\n" +
+            "    if (effectiveCfg && effectiveCfg.sidebarStudio !== 'on') {\n" +
+            "      try { window.__agPrismSidebar?.sync?.(effectiveCfg, window.__agPrismSidebarMeta || null); } catch {}\n" +
+            "      try { window.__agPrismSidebar?.destroy?.(); } catch {}\n      try { delete window.__agPrismSidebar; } catch {}\n" +
+            "      try { if (document.documentElement) ['data-ag-prism-mode', 'data-ag-prism-chat-kind', 'data-ag-prism-chat-telemetry', 'data-ag-cs-space', 'data-ag-cs-space-palette', 'data-ag-cs-space-accent'].forEach((a) => document.documentElement.removeAttribute(a)); } catch {}\n" +
+            "    } else { try { window.__agPrismSidebar?.sync?.(effectiveCfg, window.__agPrismSidebarMeta || null); } catch {} }\n" +
+            "    try { const hiMode = effectiveCfg.hostLocalization; const hiLang = effectiveCfg.language; const navL = String((typeof navigator !== 'undefined' && ((navigator.languages && navigator.languages[0]) || navigator.language)) || '').trim(); if (hiMode === 'off') window.__agPrismHostI18n?.setMode?.('off'); else if (hiMode === 'on') window.__agPrismHostI18n?.setMode?.('on'); else if ((hiLang && hiLang !== 'zh-CN' && hiLang !== 'tr' && hiLang !== 'auto') || ((!hiLang || hiLang === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|tr(?:$|-))/i.test(navL))) window.__agPrismHostI18n?.destroy?.(); else window.__agPrismHostI18n?.setMode?.('auto'); } catch {}\n" +
+            "    if (document.documentElement) {\n" +
+            "      if (effectiveCfg && effectiveCfg.thoughtTranslate && effectiveCfg.thoughtTranslate !== 'off') document.documentElement.setAttribute('data-ag-prism-thought-view', effectiveCfg.thoughtView === 'bilingual' ? 'bilingual' : 'immersive');\n" +
+            "      else document.documentElement.removeAttribute('data-ag-prism-thought-view');\n" +
+            "      document.documentElement.setAttribute('data-ag-prism-sidebar-studio', effectiveCfg && effectiveCfg.sidebarStudio === 'on' ? 'on' : 'off');\n" +
+            "    }\n    return { ok: true, refreshed: true, state: liveState };\n  })()"
+        )
         return sb
     }
 
@@ -1774,35 +1682,32 @@ enum CdpHelper {
         let hashJson = MiniJson.stringifyString(computeHash(clientSource))
         var sb = ""
         sb.reserveCapacity(clientSource.count + cfgJson.count + 1024)
-        sb.append("(() => {\n")
-        sb.append("  const href = String((typeof location !== 'undefined' && location && location.href) || '');\n")
-        sb.append("  const ttl = String((typeof document !== 'undefined' && document && document.title) || '').trim();\n")
-        sb.append("  if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(href)) return { ok: false, skipped: true };\n")
-        sb.append("  if (/^(devtools:|chrome:|chrome-extension:|edge:|about:|data:|blob:|plugin:)/i.test(href)) return { ok: false, skipped: true };\n")
-        sb.append("  if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?\\/(?:viewer|sandbox|stream|api)(?:[/?#]|$)/i.test(href)) return { ok: false, skipped: true };\n")
-        sb.append("  const bootCfg = ")
+        sb.append(
+            "(() => {\n" +
+            "  const href = String((typeof location !== 'undefined' && location && location.href) || '');\n" +
+            "  const ttl = String((typeof document !== 'undefined' && document && document.title) || '').trim();\n" +
+            "  if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(href)) return { ok: false, skipped: true };\n" +
+            "  if (/^(devtools:|chrome:|chrome-extension:|edge:|about:|data:|blob:|plugin:)/i.test(href)) return { ok: false, skipped: true };\n" +
+            "  if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?\\/(?:viewer|sandbox|stream|api)(?:[/?#]|$)/i.test(href)) return { ok: false, skipped: true };\n" +
+            "  const bootCfg = "
+        )
         sb.append(cfgJson)
-        sb.append(";\n")
-        sb.append("  const nextHash = ")
+        sb.append(";\n  const nextHash = ")
         sb.append(hashJson)
-        sb.append(";\n")
-        sb.append("  const liveCfg = (window.__agPrism && typeof window.__agPrism.getState === 'function' && window.__agPrism.getState()?.cfg) || bootCfg;\n")
-        sb.append("  const serverMeta = window.__agPrismOmniServerMeta || null;\n")
-        sb.append("  const prev = window.__agPrismOmni;\n")
-        sb.append("  const reused = Boolean(prev && prev.codeHash === nextHash && typeof prev.sync === 'function');\n")
-        sb.append("  if (!reused) {\n")
-        sb.append("    try { prev?.destroy?.(); } catch {}\n")
-        sb.append("    ")
+        sb.append(
+            ";\n  const liveCfg = (window.__agPrism && typeof window.__agPrism.getState === 'function' && window.__agPrism.getState()?.cfg) || bootCfg;\n" +
+            "  const serverMeta = window.__agPrismOmniServerMeta || null;\n" +
+            "  const prev = window.__agPrismOmni;\n" +
+            "  const reused = Boolean(prev && prev.codeHash === nextHash && typeof prev.sync === 'function');\n" +
+            "  if (!reused) {\n    try { prev?.destroy?.(); } catch {}\n    "
+        )
         sb.append(clientSource)
-        sb.append("\n")
-        sb.append("    if (window.__agPrismOmni && typeof window.__agPrismOmni === 'object') {\n")
-        sb.append("      try { window.__agPrismOmni.codeHash = nextHash; } catch {}\n")
-        sb.append("    }\n")
-        sb.append("  }\n")
-        sb.append("  try { window.__agPrismOmni?.sync?.(liveCfg, serverMeta); } catch {}\n")
-        sb.append("  if (liveCfg && liveCfg.omniModule === 'off') return { ok: true, status: 'disabled' };\n")
-        sb.append("  return { ok: true, status: reused ? 'synced' : (window.__agPrismOmni ? 'mounted' : 'ready') };\n")
-        sb.append("})()")
+        sb.append(
+            "\n    if (window.__agPrismOmni && typeof window.__agPrismOmni === 'object') { try { window.__agPrismOmni.codeHash = nextHash; } catch {} }\n" +
+            "  }\n  try { window.__agPrismOmni?.sync?.(liveCfg, serverMeta); } catch {}\n" +
+            "  if (liveCfg && liveCfg.omniModule === 'off') return { ok: true, status: 'disabled' };\n" +
+            "  return { ok: true, status: reused ? 'synced' : (window.__agPrismOmni ? 'mounted' : 'ready') };\n})()"
+        )
         return sb
     }
 
@@ -1810,33 +1715,20 @@ enum CdpHelper {
     (() => {
       try { window.__agPrismThought?.destroy?.(); } catch {}
       try { document.querySelectorAll?.('[data-testid="prism-thought-ai-config"]')?.forEach?.((el) => el.remove()); } catch {}
-      try { delete window.__agPrismThought; } catch {}
-      try { delete globalThis.__agPrismThought; } catch {}
-      try { delete window.__agPrismThoughtSettingsUi; } catch {}
-      try { delete globalThis.__agPrismThoughtSettingsUi; } catch {}
-      try {
-        const sec = document.getElementById?.('ag-cs-settings-sec') || document.getElementById?.('ag-prism-settings-sec');
-        if (sec) {
-          sec.__prismThoughtUiHandle = null;
-          sec.__prismMountThoughtUi?.();
-        }
-      } catch {}
+      try { delete window.__agPrismThought; delete globalThis.__agPrismThought; delete window.__agPrismThoughtSettingsUi; delete globalThis.__agPrismThoughtSettingsUi; } catch {}
+      try { const sec = document.getElementById?.('ag-cs-settings-sec') || document.getElementById?.('ag-prism-settings-sec'); if (sec) { sec.__prismThoughtUiHandle = null; sec.__prismMountThoughtUi?.(); } } catch {}
       return { ok: true, status: 'off' };
     })()
     """
 
     static func shouldEnableThought(_ cfg: [String: JsonValue]?) -> Bool {
-        guard let cfg = cfg else { return false }
-        let reconciled = reconcileConfigAliases(cfg)
-        guard let rawStr = reconciled["thoughtTranslate"]?.stringValue else { return false }
+        guard let cfg = cfg, let rawStr = reconcileConfigAliases(cfg)["thoughtTranslate"]?.stringValue else { return false }
         let raw = rawStr.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if raw.isEmpty || raw == "off" || raw == "false" || raw == "0" || raw == "none" {
-            return false
-        }
+        if raw.isEmpty || raw == "off" || raw == "false" || raw == "0" || raw == "none" { return false }
         return raw == "machine" || raw == "ai" || raw == "on" || raw == "auto"
     }
 
-    private static func resolveSafePluginFile(baseDir: String, relPath: String) -> String? {
+    static func resolveSafePluginFile(baseDir: String, relPath: String) -> String? {
         let trimmedBase = baseDir.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedBase.isEmpty, !relPath.isEmpty else { return nil }
         let rootUrl = URL(fileURLWithPath: trimmedBase).resolvingSymlinksInPath().standardizedFileURL
@@ -1844,9 +1736,7 @@ enum CdpHelper {
         let targetUrl = rootUrl.appendingPathComponent(relPath).resolvingSymlinksInPath().standardizedFileURL
         guard targetUrl.path.hasPrefix(rootPrefix) else { return nil }
         var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: targetUrl.path, isDirectory: &isDir), !isDir.boolValue else {
-            return nil
-        }
+        guard FileManager.default.fileExists(atPath: targetUrl.path, isDirectory: &isDir), !isDir.boolValue else { return nil }
         return targetUrl.path
     }
 
@@ -1855,14 +1745,52 @@ enum CdpHelper {
         return buildThoughtExpression(baseDir: baseDir, cfg: config)
     }
 
+    private static let subchannelHostGuardPrefix: String =
+        "(() => {\n" +
+        "  try { if (window.self !== window.top) return { ok: false, status: 'skipped-subframe' }; } catch { return { ok: false, status: 'skipped-subframe' }; }\n" +
+        "  const hasDomMarker = () => {\n" +
+        "    try {\n" +
+        "      if (document.body && document.body.classList && (document.body.classList.contains('theme-standalone') || document.body.classList.contains('monaco-workbench'))) return true;\n" +
+        "      return Boolean(typeof document.querySelector === 'function' && document.querySelector('.agy-shell, .agy-home, [data-testid=\"aux-pane-split\"], [data-testid=\"conversation-view\"], [data-testid=\"agent-input-box\"], [data-testid=\"model-selector-trigger\"], .monaco-workbench'));\n" +
+        "    } catch { return false; }\n" +
+        "  };\n" +
+        "  let needDomMarkerOnReady = false;\n" +
+        "  let isPlainHttpLocalhost = false;\n" +
+        "  try {\n" +
+        "    const loc = typeof window !== 'undefined' && window.location;\n" +
+        "    const href = loc && typeof loc.href === 'string' ? loc.href : '';\n" +
+        "    if (href) {\n" +
+        "      const low = href.toLowerCase();\n" +
+        "      if (low.startsWith('devtools://') || low.startsWith('data:') || low.startsWith('chrome:') || low.startsWith('chrome-extension:') || low.startsWith('edge:') || low.startsWith('blob:') || low.startsWith('plugin:')) return { ok: false, status: 'skipped-non-host' };\n" +
+        "      if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) {\n" +
+        "        const ttl = String(document.title || '').trim();\n" +
+        "        if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(low)) return { ok: false, status: 'skipped-non-host' };\n" +
+        "      }\n" +
+        "      if (low.startsWith('http:') || low.startsWith('https:')) {\n" +
+        "        const m = /^(https?):\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?(\\/[^?#]*)?(?:[?#]|$)/i.exec(href);\n" +
+        "        if (!m) return { ok: false, status: 'skipped-non-host' };\n" +
+        "        const pathname = (m[3] || '/').toLowerCase();\n" +
+        "        if (/^\\/(?:viewer(?:\\/|$)|sandbox(?:\\/|$)|stream(?:\\/|$)|api(?:\\/|$))/.test(pathname)) return { ok: false, status: 'skipped-non-host' };\n" +
+        "        if (!hasDomMarker()) {\n" +
+        "          isPlainHttpLocalhost = m[1].toLowerCase() === 'http';\n" +
+        "          const rs = String(document.readyState || '');\n" +
+        "          if (isPlainHttpLocalhost) { if (rs === 'loading') needDomMarkerOnReady = true; else return { ok: false, status: 'skipped-non-host' }; }\n" +
+        "          else if (!/\\bantigravity\\b/i.test(String(document.title || ''))) { if (rs === 'loading') needDomMarkerOnReady = true; else return { ok: false, status: 'skipped-non-host' }; }\n" +
+        "        }\n" +
+        "      }\n" +
+        "    }\n" +
+        "  } catch {}\n"
+
     static func buildThoughtExpression(baseDir: String, cfg: [String: JsonValue]?) -> String {
         guard shouldEnableThought(cfg), let rawCfg = cfg else { return "" }
         guard let clientPath = resolveSafePluginFile(baseDir: baseDir, relPath: "vendor/thought-translator/thought-client.js"),
               let settingsUiPath = resolveSafePluginFile(baseDir: baseDir, relPath: "vendor/thought-translator/thought-settings-ui.js"),
-              let clientSource = try? String(contentsOfFile: clientPath, encoding: .utf8), !clientSource.isEmpty,
+              let rawClientSource = try? String(contentsOfFile: clientPath, encoding: .utf8), !rawClientSource.isEmpty,
               let settingsUiSource = try? String(contentsOfFile: settingsUiPath, encoding: .utf8), !settingsUiSource.isEmpty else {
             return ""
         }
+        let verbsSource = resolveSafePluginFile(baseDir: baseDir, relPath: "vendor/thought-translator/tool-step-verbs.js").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
+        let clientSource = verbsSource.isEmpty ? rawClientSource : (verbsSource + ";\n" + rawClientSource)
         var bootCfg = reconcileConfigAliases(rawCfg)
         let rawMode = (bootCfg["thoughtTranslate"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         bootCfg["thoughtTranslate"] = .string(rawMode == "machine" ? "machine" : "ai")
@@ -1872,178 +1800,79 @@ enum CdpHelper {
 
         var sb = ""
         sb.reserveCapacity(clientSource.count + settingsUiSource.count + bootCfgJson.count + 3072)
-        sb.append("(() => {\n")
-        sb.append("  try {\n")
-        sb.append("    if (window.self !== window.top) return { ok: false, status: 'skipped-subframe' };\n")
-        sb.append("  } catch {\n")
-        sb.append("    return { ok: false, status: 'skipped-subframe' };\n")
-        sb.append("  }\n")
-        sb.append("  const hasDomMarker = () => {\n")
-        sb.append("    try {\n")
-        sb.append("      if (\n")
-        sb.append("        document.body &&\n")
-        sb.append("        document.body.classList &&\n")
-        sb.append("        (document.body.classList.contains('theme-standalone') || document.body.classList.contains('monaco-workbench'))\n")
-        sb.append("      ) {\n")
-        sb.append("        return true;\n")
-        sb.append("      }\n")
-        sb.append("      return Boolean(\n")
-        sb.append("        typeof document.querySelector === 'function' &&\n")
-        sb.append("          document.querySelector(\n")
-        sb.append("            '.agy-shell, .agy-home, [data-testid=\"aux-pane-split\"], [data-testid=\"conversation-view\"], [data-testid=\"agent-input-box\"], [data-testid=\"model-selector-trigger\"], .monaco-workbench'\n")
-        sb.append("          )\n")
-        sb.append("      );\n")
-        sb.append("    } catch {\n")
-        sb.append("      return false;\n")
-        sb.append("    }\n")
-        sb.append("  };\n")
-        sb.append("  let needDomMarkerOnReady = false;\n")
-        sb.append("  let isPlainHttpLocalhost = false;\n")
-        sb.append("  try {\n")
-        sb.append("    const loc = typeof window !== 'undefined' && window.location;\n")
-        sb.append("    const href = loc && typeof loc.href === 'string' ? loc.href : '';\n")
-        sb.append("    if (href) {\n")
-        sb.append("      const low = href.toLowerCase();\n")
-        sb.append("      if (low.startsWith('devtools://') || low.startsWith('data:') || low.startsWith('chrome:') || low.startsWith('chrome-extension:') || low.startsWith('edge:') || low.startsWith('blob:') || low.startsWith('plugin:')) {\n")
-        sb.append("        return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("      }\n")
-        sb.append("      if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) {\n")
-        sb.append("        const ttl = String(document.title || '').trim();\n")
-        sb.append("        if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(low)) {\n")
-        sb.append("          return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("        }\n")
-        sb.append("      }\n")
-        sb.append("      if (low.startsWith('http:') || low.startsWith('https:')) {\n")
-        sb.append("        const m = /^(https?):\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?(\\/[^?#]*)?(?:[?#]|$)/i.exec(href);\n")
-        sb.append("        if (!m) return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("        const pathname = (m[3] || '/').toLowerCase();\n")
-        sb.append("        if (/^\\/(?:viewer(?:\\/|$)|sandbox(?:\\/|$)|stream(?:\\/|$)|api(?:\\/|$))/.test(pathname)) {\n")
-        sb.append("          return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("        }\n")
-        sb.append("        if (!hasDomMarker()) {\n")
-        sb.append("          isPlainHttpLocalhost = m[1].toLowerCase() === 'http';\n")
-        sb.append("          const rs = String(document.readyState || '');\n")
-        sb.append("          if (isPlainHttpLocalhost) {\n")
-        sb.append("            if (rs === 'loading') needDomMarkerOnReady = true;\n")
-        sb.append("            else return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("          } else if (!/\\bantigravity\\b/i.test(String(document.title || ''))) {\n")
-        sb.append("            if (rs === 'loading') needDomMarkerOnReady = true;\n")
-        sb.append("            else return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("          }\n")
-        sb.append("        }\n")
-        sb.append("      }\n")
-        sb.append("    }\n")
-        sb.append("  } catch {}\n")
-        sb.append("  const getSettingsSec = () => {\n")
-        sb.append("    try {\n")
-        sb.append("      return document.getElementById?.('ag-cs-settings-sec') || document.getElementById?.('ag-prism-settings-sec') || null;\n")
-        sb.append("    } catch {\n")
-        sb.append("      return null;\n")
-        sb.append("    }\n")
-        sb.append("  };\n")
-        sb.append("  const cleanupThought = () => {\n")
-        sb.append("    try { window.__agPrismThought?.destroy?.(); } catch {}\n")
-        sb.append("    try { document.querySelectorAll?.('[data-testid=\"prism-thought-ai-config\"]')?.forEach?.((el) => el.remove()); } catch {}\n")
-        sb.append("    try { delete window.__agPrismThought; } catch {}\n")
-        sb.append("    try { delete globalThis.__agPrismThought; } catch {}\n")
-        sb.append("    try { delete window.__agPrismThoughtSettingsUi; } catch {}\n")
-        sb.append("    try { delete globalThis.__agPrismThoughtSettingsUi; } catch {}\n")
-        sb.append("    try {\n")
-        sb.append("      const sec = getSettingsSec();\n")
-        sb.append("      if (sec) {\n")
-        sb.append("        sec.__prismThoughtUiHandle = null;\n")
-        sb.append("        sec.__prismMountThoughtUi?.();\n")
-        sb.append("      }\n")
-        sb.append("    } catch {}\n")
-        sb.append("  };\n")
-        sb.append("  const getLiveCfg = () => {\n")
-        sb.append("    try {\n")
-        sb.append("      const st = window.__agPrism?.getState?.();\n")
-        sb.append("      return st && st.cfg && typeof st.cfg === 'object' ? st.cfg : null;\n")
-        sb.append("    } catch {\n")
-        sb.append("      return null;\n")
-        sb.append("    }\n")
-        sb.append("  };\n")
-        sb.append("  const bootCfg = ")
+        sb.append(subchannelHostGuardPrefix)
+        sb.append(
+            "  const getSettingsSec = () => { try { return document.getElementById?.('ag-cs-settings-sec') || document.getElementById?.('ag-prism-settings-sec') || null; } catch { return null; } };\n" +
+            "  const cleanupThought = () => { try { \(thoughtRemoveExpression); } catch {} };\n" +
+            "  const getLiveCfg = () => { try { const st = window.__agPrism?.getState?.(); return st && st.cfg && typeof st.cfg === 'object' ? st.cfg : null; } catch { return null; } };\n" +
+            "  const bootCfg = "
+        )
         sb.append(bootCfgJson)
-        sb.append(";\n")
-        sb.append("  const initialLiveCfg = getLiveCfg();\n")
-        sb.append("  if (initialLiveCfg && initialLiveCfg.thoughtTranslate === 'off') {\n")
-        sb.append("    cleanupThought();\n")
-        sb.append("    return { ok: true, status: 'off', skippedByLiveCfg: true };\n")
-        sb.append("  }\n")
-        sb.append("  const targetHash = ")
+        sb.append(
+            ";\n  const initialLiveCfg = getLiveCfg();\n" +
+            "  if (initialLiveCfg && initialLiveCfg.thoughtTranslate === 'off') { cleanupThought(); return { ok: true, status: 'off', skippedByLiveCfg: true }; }\n" +
+            "  const targetHash = "
+        )
         sb.append(hashJson)
-        sb.append(";\n")
-        sb.append("  const mountOrReuse = () => {\n")
-        sb.append("    if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {\n")
-        sb.append("      return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("    }\n")
-        sb.append("    const liveCfg = getLiveCfg();\n")
-        sb.append("    if (liveCfg && liveCfg.thoughtTranslate === 'off') {\n")
-        sb.append("      cleanupThought();\n")
-        sb.append("      return { ok: true, status: 'off', skippedByLiveCfg: true };\n")
-        sb.append("    }\n")
-        sb.append("    const effectiveCfg = liveCfg || bootCfg;\n")
-        sb.append("    const existingThought = window.__agPrismThought;\n")
-        sb.append("    const existingUi = window.__agPrismThoughtSettingsUi || globalThis.__agPrismThoughtSettingsUi;\n")
-        sb.append("    if (\n")
-        sb.append("      existingThought &&\n")
-        sb.append("      existingThought.__prismCodeHash === targetHash &&\n")
-        sb.append("      existingUi &&\n")
-        sb.append("      existingUi.__prismCodeHash === targetHash\n")
-        sb.append("    ) {\n")
-        sb.append("      try { existingThought.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("      try { window.__agPrism?.syncAbsorbed?.(); } catch {}\n")
-        sb.append("      try { getSettingsSec()?.__prismMountThoughtUi?.(); } catch {}\n")
-        sb.append("      return { ok: true, reused: true, codeHash: targetHash };\n")
-        sb.append("    }\n")
-        sb.append("    cleanupThought();\n")
-        sb.append("    ;")
+        sb.append(
+            ";\n  const mountOrReuse = () => {\n" +
+            "    if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) return { ok: false, status: 'skipped-non-host' };\n" +
+            "    const liveCfg = getLiveCfg();\n" +
+            "    if (liveCfg && liveCfg.thoughtTranslate === 'off') { cleanupThought(); return { ok: true, status: 'off', skippedByLiveCfg: true }; }\n" +
+            "    const effectiveCfg = liveCfg || bootCfg;\n" +
+            "    const existingThought = window.__agPrismThought;\n" +
+            "    const existingUi = window.__agPrismThoughtSettingsUi || globalThis.__agPrismThoughtSettingsUi;\n" +
+            "    if (existingThought && existingThought.__prismCodeHash === targetHash && existingUi && existingUi.__prismCodeHash === targetHash) {\n" +
+            "      try { existingThought.sync?.(effectiveCfg); } catch {}\n" +
+            "      try { window.__agPrism?.syncAbsorbed?.(); } catch {}\n" +
+            "      try { getSettingsSec()?.__prismMountThoughtUi?.(); } catch {}\n" +
+            "      return { ok: true, reused: true, codeHash: targetHash };\n" +
+            "    }\n" +
+            "    cleanupThought();\n    ;"
+        )
         sb.append(clientSource)
-        sb.append(";\n")
-        sb.append("    ;")
+        sb.append(";\n    ;")
         sb.append(settingsUiSource)
-        sb.append(";\n")
-        sb.append("    const mountedThought = window.__agPrismThought || globalThis.__agPrismThought;\n")
-        sb.append("    const mountedUi = window.__agPrismThoughtSettingsUi || globalThis.__agPrismThoughtSettingsUi;\n")
-        sb.append("    if (mountedThought && typeof mountedThought === 'object') {\n")
-        sb.append("      mountedThought.__prismCodeHash = targetHash;\n")
-        sb.append("      try { window.__agPrismThought = mountedThought; } catch {}\n")
-        sb.append("      try { globalThis.__agPrismThought = mountedThought; } catch {}\n")
-        sb.append("    }\n")
-        sb.append("    if (mountedUi && typeof mountedUi === 'object') {\n")
-        sb.append("      mountedUi.__prismCodeHash = targetHash;\n")
-        sb.append("      try { window.__agPrismThoughtSettingsUi = mountedUi; } catch {}\n")
-        sb.append("      try { globalThis.__agPrismThoughtSettingsUi = mountedUi; } catch {}\n")
-        sb.append("    }\n")
-        sb.append("    try { mountedThought?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("    try { window.__agPrism?.syncAbsorbed?.(); } catch {}\n")
-        sb.append("    try { getSettingsSec()?.__prismMountThoughtUi?.(); } catch {}\n")
-        sb.append("    return { ok: true, status: 'mounted', codeHash: targetHash };\n")
-        sb.append("  };\n")
-        sb.append("  if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {\n")
-        sb.append("    document.addEventListener('DOMContentLoaded', () => { try { mountOrReuse(); } catch {} }, { once: true });\n")
-        sb.append("    return { ok: true, status: 'deferred', codeHash: targetHash };\n")
-        sb.append("  }\n")
-        sb.append("  return mountOrReuse();\n")
-        sb.append("})()")
+        sb.append(
+            ";\n    const mountedThought = window.__agPrismThought || globalThis.__agPrismThought;\n" +
+            "    const mountedUi = window.__agPrismThoughtSettingsUi || globalThis.__agPrismThoughtSettingsUi;\n" +
+            "    if (mountedThought && typeof mountedThought === 'object') { mountedThought.__prismCodeHash = targetHash; try { window.__agPrismThought = mountedThought; } catch {} try { globalThis.__agPrismThought = mountedThought; } catch {} }\n" +
+            "    if (mountedUi && typeof mountedUi === 'object') { mountedUi.__prismCodeHash = targetHash; try { window.__agPrismThoughtSettingsUi = mountedUi; } catch {} try { globalThis.__agPrismThoughtSettingsUi = mountedUi; } catch {} }\n" +
+            "    try { mountedThought?.sync?.(effectiveCfg); } catch {}\n" +
+            "    try { window.__agPrism?.syncAbsorbed?.(); } catch {}\n" +
+            "    try { getSettingsSec()?.__prismMountThoughtUi?.(); } catch {}\n" +
+            "    return { ok: true, status: 'mounted', codeHash: targetHash };\n  };\n"
+        )
+        sb.append(subchannelDeferTailJs)
         return sb
     }
+
+    private static let subchannelDeferTailJs =
+        "  if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {\n" +
+        "    document.addEventListener('DOMContentLoaded', () => { try { mountOrReuse(); } catch {} }, { once: true });\n" +
+        "    return { ok: true, status: 'deferred', codeHash: targetHash };\n" +
+        "  }\n  return mountOrReuse();\n})()"
 
     static let inlineDiffRemoveExpression: String = """
     (() => {
       try { window.__agPrismInlineDiff?.destroy?.(); } catch {}
       try { document.getElementById?.('ag-prism-inline-diff-css')?.remove?.(); } catch {}
       try { document.querySelectorAll?.('.ag-cs-inline-diff-box, .ag-cs-diff-ctx-menu')?.forEach?.((el) => el.remove()); } catch {}
-      try { delete window.__agPrismInlineDiff; } catch {}
-      try { delete globalThis.__agPrismInlineDiff; } catch {}
-      try { delete window.__agPrismInlineDiffFactory; } catch {}
-      try { delete globalThis.__agPrismInlineDiffFactory; } catch {}
-      try { delete window.__agPrismInlineDiffResolve; } catch {}
+      try { delete window.__agPrismInlineDiff; delete globalThis.__agPrismInlineDiff; delete window.__agPrismInlineDiffFactory; delete globalThis.__agPrismInlineDiffFactory; delete window.__agPrismInlineDiffResolve; } catch {}
       return { ok: true, status: 'off' };
     })()
     """
+
+    static func shouldEnableInlineDiff(_ cfg: [String: JsonValue]?) -> Bool {
+        guard let cfg = cfg else { return true }
+        let reconciled = reconcileConfigAliases(cfg)
+        guard let val = reconciled["inlineDiff"] else { return true }
+        if case .bool(let b) = val { return b }
+        if let s = val.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !s.isEmpty {
+            return s != "off" && s != "false" && s != "0" && s != "none"
+        }
+        return true
+    }
 
     static func buildInlineDiffExpression(baseDir: String, manifest: PluginManifest) -> String {
         let config = readConfig(baseDir: baseDir, manifest: manifest)
@@ -2051,6 +1880,7 @@ enum CdpHelper {
     }
 
     static func buildInlineDiffExpression(baseDir: String, cfg: [String: JsonValue]?) -> String {
+        if !shouldEnableInlineDiff(cfg) { return "" }
         guard let clientPath = resolveSafePluginFile(baseDir: baseDir, relPath: "vendor/inline-diff/inline-diff-client.js"),
               let clientSource = try? String(contentsOfFile: clientPath, encoding: .utf8), !clientSource.isEmpty else {
             return ""
@@ -2062,129 +1892,39 @@ enum CdpHelper {
 
         var sb = ""
         sb.reserveCapacity(clientSource.count + bootCfgJson.count + 2560)
-        sb.append("(() => {\n")
-        sb.append("  try {\n")
-        sb.append("    if (window.self !== window.top) return { ok: false, status: 'skipped-subframe' };\n")
-        sb.append("  } catch {\n")
-        sb.append("    return { ok: false, status: 'skipped-subframe' };\n")
-        sb.append("  }\n")
-        sb.append("  const hasDomMarker = () => {\n")
-        sb.append("    try {\n")
-        sb.append("      if (\n")
-        sb.append("        document.body &&\n")
-        sb.append("        document.body.classList &&\n")
-        sb.append("        (document.body.classList.contains('theme-standalone') || document.body.classList.contains('monaco-workbench'))\n")
-        sb.append("      ) {\n")
-        sb.append("        return true;\n")
-        sb.append("      }\n")
-        sb.append("      return Boolean(\n")
-        sb.append("        typeof document.querySelector === 'function' &&\n")
-        sb.append("          document.querySelector(\n")
-        sb.append("            '.agy-shell, .agy-home, [data-testid=\"aux-pane-split\"], [data-testid=\"conversation-view\"], [data-testid=\"agent-input-box\"], [data-testid=\"model-selector-trigger\"], .monaco-workbench'\n")
-        sb.append("          )\n")
-        sb.append("      );\n")
-        sb.append("    } catch {\n")
-        sb.append("      return false;\n")
-        sb.append("    }\n")
-        sb.append("  };\n")
-        sb.append("  let needDomMarkerOnReady = false;\n")
-        sb.append("  let isPlainHttpLocalhost = false;\n")
-        sb.append("  try {\n")
-        sb.append("    const loc = typeof window !== 'undefined' && window.location;\n")
-        sb.append("    const href = loc && typeof loc.href === 'string' ? loc.href : '';\n")
-        sb.append("    if (href) {\n")
-        sb.append("      const low = href.toLowerCase();\n")
-        sb.append("      if (low.startsWith('devtools://') || low.startsWith('data:') || low.startsWith('chrome:') || low.startsWith('chrome-extension:') || low.startsWith('edge:') || low.startsWith('blob:') || low.startsWith('plugin:')) {\n")
-        sb.append("        return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("      }\n")
-        sb.append("      if (low.startsWith('vscode-file://') || low.startsWith('app://') || low.startsWith('about:')) {\n")
-        sb.append("        const ttl = String(document.title || '').trim();\n")
-        sb.append("        if (/^(?:untitled|launchpad)$/i.test(ttl) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(low)) {\n")
-        sb.append("          return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("        }\n")
-        sb.append("      }\n")
-        sb.append("      if (low.startsWith('http:') || low.startsWith('https:')) {\n")
-        sb.append("        const m = /^(https?):\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?(\\/[^?#]*)?(?:[?#]|$)/i.exec(href);\n")
-        sb.append("        if (!m) return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("        const pathname = (m[3] || '/').toLowerCase();\n")
-        sb.append("        if (/^\\/(?:viewer(?:\\/|$)|sandbox(?:\\/|$)|stream(?:\\/|$)|api(?:\\/|$))/.test(pathname)) {\n")
-        sb.append("          return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("        }\n")
-        sb.append("        if (!hasDomMarker()) {\n")
-        sb.append("          isPlainHttpLocalhost = m[1].toLowerCase() === 'http';\n")
-        sb.append("          const rs = String(document.readyState || '');\n")
-        sb.append("          if (isPlainHttpLocalhost) {\n")
-        sb.append("            if (rs === 'loading') needDomMarkerOnReady = true;\n")
-        sb.append("            else return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("          } else if (!/\\bantigravity\\b/i.test(String(document.title || ''))) {\n")
-        sb.append("            if (rs === 'loading') needDomMarkerOnReady = true;\n")
-        sb.append("            else return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("          }\n")
-        sb.append("        }\n")
-        sb.append("      }\n")
-        sb.append("    }\n")
-        sb.append("  } catch {}\n")
-        sb.append("  const cleanupInlineDiff = () => {\n")
-        sb.append("    try { (window.__agPrismInlineDiff || globalThis.__agPrismInlineDiff)?.destroy?.(); } catch {}\n")
-        sb.append("    try { document.getElementById?.('ag-prism-inline-diff-css')?.remove?.(); } catch {}\n")
-        sb.append("    try { document.querySelectorAll?.('.ag-cs-inline-diff-box, .ag-cs-diff-ctx-menu')?.forEach?.((el) => el.remove()); } catch {}\n")
-        sb.append("    try { delete window.__agPrismInlineDiff; } catch {}\n")
-        sb.append("    try { delete globalThis.__agPrismInlineDiff; } catch {}\n")
-        sb.append("    try { delete window.__agPrismInlineDiffFactory; } catch {}\n")
-        sb.append("    try { delete globalThis.__agPrismInlineDiffFactory; } catch {}\n")
-        sb.append("    try { delete window.__agPrismInlineDiffResolve; } catch {}\n")
-        sb.append("  };\n")
-        sb.append("  const getLiveCfg = () => {\n")
-        sb.append("    try {\n")
-        sb.append("      const st = window.__agPrism?.getState?.();\n")
-        sb.append("      return st && st.cfg && typeof st.cfg === 'object' ? st.cfg : null;\n")
-        sb.append("    } catch {\n")
-        sb.append("      return null;\n")
-        sb.append("    }\n")
-        sb.append("  };\n")
-        sb.append("  const bootCfg = ")
+        sb.append(subchannelHostGuardPrefix)
+        sb.append(
+            "  const cleanupInlineDiff = () => { try { \(inlineDiffRemoveExpression); } catch {} };\n" +
+            "  const getLiveCfg = () => { try { const st = window.__agPrism?.getState?.(); return st && st.cfg && typeof st.cfg === 'object' ? st.cfg : null; } catch { return null; } };\n" +
+            "  const bootCfg = "
+        )
         sb.append(bootCfgJson)
-        sb.append(";\n")
-        sb.append("  const targetHash = ")
+        sb.append(";\n  const targetHash = ")
         sb.append(hashJson)
-        sb.append(";\n")
-        sb.append("  const mountOrReuse = () => {\n")
-        sb.append("    if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {\n")
-        sb.append("      return { ok: false, status: 'skipped-non-host' };\n")
-        sb.append("    }\n")
-        sb.append("    const effectiveCfg = getLiveCfg() || bootCfg;\n")
-        sb.append("    const existing = window.__agPrismInlineDiff || globalThis.__agPrismInlineDiff;\n")
-        sb.append("    if (existing && !existing.getDebugState?.()?.destroyed && existing.__prismCodeHash === targetHash && typeof existing.sync === 'function') {\n")
-        sb.append("      try { existing.sync(effectiveCfg); } catch {}\n")
-        sb.append("      return { ok: true, reused: true, codeHash: targetHash };\n")
-        sb.append("    }\n")
-        sb.append("    cleanupInlineDiff();\n")
-        sb.append("    ;")
+        sb.append(
+            ";\n  const mountOrReuse = () => {\n" +
+            "    if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) return { ok: false, status: 'skipped-non-host' };\n" +
+            "    const liveCfg = getLiveCfg();\n" +
+            "    if (liveCfg && (liveCfg.inlineDiff === 'off' || liveCfg.inlineDiff === false)) { cleanupInlineDiff(); return { ok: true, status: 'off', skippedByLiveCfg: true }; }\n" +
+            "    const effectiveCfg = liveCfg || bootCfg;\n" +
+            "    const existing = window.__agPrismInlineDiff || globalThis.__agPrismInlineDiff;\n" +
+            "    if (existing && !existing.getDebugState?.()?.destroyed && existing.__prismCodeHash === targetHash && typeof existing.sync === 'function') {\n" +
+            "      try { existing.sync(effectiveCfg); } catch {}\n" +
+            "      return { ok: true, reused: true, codeHash: targetHash };\n" +
+            "    }\n" +
+            "    cleanupInlineDiff();\n    ;"
+        )
         sb.append(clientSource)
-        sb.append(";\n")
-        sb.append("    let mounted = window.__agPrismInlineDiff || globalThis.__agPrismInlineDiff;\n")
-        sb.append("    const factory = window.__agPrismInlineDiffFactory || globalThis.__agPrismInlineDiffFactory;\n")
-        sb.append("    if (!mounted && typeof factory === 'function') {\n")
-        sb.append("      try { mounted = factory({ window, document }); } catch {}\n")
-        sb.append("    }\n")
-        sb.append("    if (mounted && typeof mounted === 'object') {\n")
-        sb.append("      mounted.__prismCodeHash = targetHash;\n")
-        sb.append("      try { window.__agPrismInlineDiff = mounted; } catch {}\n")
-        sb.append("      try { globalThis.__agPrismInlineDiff = mounted; } catch {}\n")
-        sb.append("    }\n")
-        sb.append("    if (typeof factory === 'function') {\n")
-        sb.append("      try { window.__agPrismInlineDiffFactory = factory; } catch {}\n")
-        sb.append("      try { globalThis.__agPrismInlineDiffFactory = factory; } catch {}\n")
-        sb.append("    }\n")
-        sb.append("    try { mounted?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("    return { ok: true, status: 'mounted', codeHash: targetHash };\n")
-        sb.append("  };\n")
-        sb.append("  if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {\n")
-        sb.append("    document.addEventListener('DOMContentLoaded', () => { try { mountOrReuse(); } catch {} }, { once: true });\n")
-        sb.append("    return { ok: true, status: 'deferred', codeHash: targetHash };\n")
-        sb.append("  }\n")
-        sb.append("  return mountOrReuse();\n")
-        sb.append("})()")
+        sb.append(
+            ";\n    let mounted = window.__agPrismInlineDiff || globalThis.__agPrismInlineDiff;\n" +
+            "    const factory = window.__agPrismInlineDiffFactory || globalThis.__agPrismInlineDiffFactory;\n" +
+            "    if (!mounted && typeof factory === 'function') { try { mounted = factory({ window, document }); } catch {} }\n" +
+            "    if (mounted && typeof mounted === 'object') { mounted.__prismCodeHash = targetHash; try { window.__agPrismInlineDiff = mounted; } catch {} try { globalThis.__agPrismInlineDiff = mounted; } catch {} }\n" +
+            "    if (typeof factory === 'function') { try { window.__agPrismInlineDiffFactory = factory; } catch {} try { globalThis.__agPrismInlineDiffFactory = factory; } catch {} }\n" +
+            "    try { mounted?.sync?.(effectiveCfg); } catch {}\n" +
+            "    return { ok: true, status: 'mounted', codeHash: targetHash };\n  };\n"
+        )
+        sb.append(subchannelDeferTailJs)
         return sb
     }
 
@@ -2199,219 +1939,147 @@ enum CdpHelper {
         initCfg["binding"] = .string(manifest.settingBinding)
         initCfg["codeHash"] = .string(codeHash)
         initCfg["__fromFile"] = .bool(true)
+        let pmAuto = resolvePerfModeAutoTag(baseDir: baseDir)
+        if pmAuto > 0 { initCfg["__pmAuto"] = .int(Int64(pmAuto)) }
 
         let styleIdJson = MiniJson.stringifyString(manifest.styleId)
         let verJson = MiniJson.stringifyString(manifest.version)
         var sb = ""
         sb.reserveCapacity(css.count + bundle.count + 4608)
-        sb.append("(() => {\n")
-        sb.append("    const css = ")
+        sb.append("(() => {\n    const css = ")
         sb.append(MiniJson.stringifyString(css))
-        sb.append(";\n")
-        sb.append("    const migrateLegacyStorage = () => {\n")
-        sb.append("      try {\n")
-        sb.append("        if (typeof localStorage === 'undefined' || !localStorage) return;\n")
-        sb.append("        const legacyRaw = localStorage.getItem('ag-claude-style:config');\n")
-        sb.append("        const v3Raw = localStorage.getItem('agClaudeStyle.settings.v3');\n")
-        sb.append("        const prismRaw = localStorage.getItem('ag-prism:config');\n")
-        sb.append("        if (!prismRaw && (legacyRaw || v3Raw)) localStorage.setItem('ag-prism:config', legacyRaw || v3Raw);\n")
-        sb.append("        if (!v3Raw && (prismRaw || legacyRaw)) localStorage.setItem('agClaudeStyle.settings.v3', prismRaw || legacyRaw);\n")
-        sb.append("      } catch {}\n")
-        sb.append("    };\n")
-        sb.append("    const cleanupLegacyResidue = () => {\n")
-        sb.append("      try { const oldStyle = document.getElementById('ag-claude-style-css'); if (oldStyle) oldStyle.remove(); } catch {}\n")
-        sb.append("      try { const oldApi = window.__agClaudeStyle; if (oldApi && (!window.__agPrism || Number(oldApi.version) <= 2)) { if (typeof oldApi.destroy === 'function') oldApi.destroy(); delete window.__agClaudeStyle; } } catch {}\n")
-        sb.append("    };\n")
-        sb.append("    const stripForeignMount = () => {\n")
-        sb.append("      try { window.__agPrismTelemetry?.destroy?.(); } catch {}\n")
-        sb.append("      try { window.__agPrismEffortSlider?.destroy?.(); } catch {}\n")
-        sb.append("      try { window.__agPrismThought?.destroy?.(); } catch {}\n")
-        sb.append("      try { document.querySelectorAll?.('[data-testid=\"prism-thought-ai-config\"]')?.forEach?.((el) => el.remove()); } catch {}\n")
-        sb.append("      try { window.__agPrismInlineDiff?.destroy?.(); } catch {}\n")
-        sb.append("      try { document.querySelectorAll?.('.ag-cs-inline-diff-box, .ag-cs-diff-ctx-menu')?.forEach?.((el) => el.remove()); } catch {}\n")
-        sb.append("      try { window.__agPrismOmni?.destroy?.(); } catch {}\n")
-        sb.append("      try { window.__agPrismContextMenu?.destroy?.(); } catch {}\n")
-        sb.append("      try { document.querySelectorAll?.('.ag-cs-ctx-menu, .ag-cs-ctx-toast')?.forEach?.((el) => el.remove()); } catch {}\n")
-        sb.append("      try { window.__agPrismHostI18n?.destroy?.(); document.documentElement?.removeAttribute?.('data-ag-prism-host-i18n'); } catch {}\n")
-        sb.append("      try { document.documentElement?.removeAttribute?.('data-ag-cs-model-menu'); document.querySelectorAll?.('[data-ag-cs-aux-dual],[data-ag-cs-model-overlay]').forEach((el) => { el.removeAttribute('data-ag-cs-aux-dual'); el.removeAttribute('data-ag-cs-model-overlay'); }); } catch {}\n")
-        sb.append("      try { window.__agPrism?.destroy?.(); } catch {}\n")
-        sb.append("      try { document.getElementById(")
+        sb.append(
+            ";\n    const migrateLegacyStorage = () => {\n      try {\n" +
+            "        if (typeof localStorage === 'undefined' || !localStorage) return;\n" +
+            "        const legacyRaw = localStorage.getItem('ag-claude-style:config');\n" +
+            "        const v3Raw = localStorage.getItem('agClaudeStyle.settings.v3');\n" +
+            "        const prismRaw = localStorage.getItem('ag-prism:config');\n" +
+            "        if (!prismRaw && (legacyRaw || v3Raw)) localStorage.setItem('ag-prism:config', legacyRaw || v3Raw);\n" +
+            "        if (!v3Raw && (prismRaw || legacyRaw)) localStorage.setItem('agClaudeStyle.settings.v3', prismRaw || legacyRaw);\n" +
+            "      } catch {}\n    };\n" +
+            "    const cleanupLegacyResidue = () => {\n" +
+            "      try { const oldStyle = document.getElementById('ag-claude-style-css'); if (oldStyle) oldStyle.remove(); } catch {}\n" +
+            "      try { const oldApi = window.__agClaudeStyle; if (oldApi && (!window.__agPrism || Number(oldApi.version) <= 2)) { if (typeof oldApi.destroy === 'function') oldApi.destroy(); delete window.__agClaudeStyle; } } catch {}\n" +
+            "    };\n    const stripForeignMount = () => {\n" +
+            "      try { window.__agPrismTelemetry?.destroy?.(); } catch {}\n" +
+            "      try { window.__agPrismEffortSlider?.destroy?.(); } catch {}\n" +
+            "      try { window.__agPrismThought?.destroy?.(); } catch {}\n" +
+            "      try { document.querySelectorAll?.('[data-testid=\"prism-thought-ai-config\"]')?.forEach?.((el) => el.remove()); } catch {}\n" +
+            "      try { window.__agPrismInlineDiff?.destroy?.(); } catch {}\n" +
+            "      try { document.querySelectorAll?.('.ag-cs-inline-diff-box, .ag-cs-diff-ctx-menu')?.forEach?.((el) => el.remove()); } catch {}\n" +
+            "      try { window.__agPrismOmni?.destroy?.(); } catch {}\n" +
+            "      try { window.__agPrismContextMenu?.destroy?.(); } catch {}\n" +
+            "      try { document.querySelectorAll?.('.ag-cs-ctx-menu, .ag-cs-ctx-toast')?.forEach?.((el) => el.remove()); } catch {}\n" +
+            "      try { window.__agPrismHostI18n?.destroy?.(); document.documentElement?.removeAttribute?.('data-ag-prism-host-i18n'); } catch {}\n" +
+            "      try { document.documentElement?.removeAttribute?.('data-ag-cs-model-menu'); document.querySelectorAll?.('[data-ag-cs-aux-dual],[data-ag-cs-model-overlay]').forEach((el) => { el.removeAttribute('data-ag-cs-aux-dual'); el.removeAttribute('data-ag-cs-model-overlay'); }); } catch {}\n" +
+            "      try { window.__agPrism?.destroy?.(); } catch {}\n      try { document.getElementById("
+        )
         sb.append(styleIdJson)
-        sb.append(")?.remove(); } catch {}\n")
-        sb.append("      try { document.getElementById('ag-claude-style-css')?.remove(); } catch {}\n")
-        sb.append("      try { document.getElementById('ag-prism-settings-v101-css')?.remove(); } catch {}\n")
-        sb.append("      try { document.getElementById('ag-prism-omni-css')?.remove(); } catch {}\n")
-        sb.append("      try { document.getElementById('ag-prism-inline-diff-css')?.remove(); } catch {}\n")
-        sb.append("      try { if (document.documentElement) document.documentElement.removeAttribute('data-ag-prism'); } catch {}\n")
-        sb.append("      try { delete window.__agPrismThought; delete globalThis.__agPrismThought; delete window.__agPrismThoughtSettingsUi; delete globalThis.__agPrismThoughtSettingsUi; delete window.__agPrismInlineDiff; delete globalThis.__agPrismInlineDiff; delete window.__agPrismInlineDiffFactory; delete globalThis.__agPrismInlineDiffFactory; delete window.__agPrismInlineDiffResolve; delete window.__agPrismOmni; delete window.__agPrismContextMenu; delete globalThis.__agPrismContextMenu; delete window.__agPrism; delete window.__agClaudeStyle; } catch {}\n")
+        sb.append(
+            ")?.remove(); } catch {}\n" +
+            "      try { document.getElementById('ag-claude-style-css')?.remove(); } catch {}\n" +
+            "      try { document.getElementById('ag-prism-settings-v101-css')?.remove(); } catch {}\n" +
+            "      try { document.getElementById('ag-prism-omni-css')?.remove(); } catch {}\n" +
+            "      try { document.getElementById('ag-prism-inline-diff-css')?.remove(); } catch {}\n" +
+            "      try { if (document.documentElement) document.documentElement.removeAttribute('data-ag-prism'); } catch {}\n" +
+            "      try { delete window.__agPrismThought; delete globalThis.__agPrismThought; delete window.__agPrismThoughtSettingsUi; delete globalThis.__agPrismThoughtSettingsUi; delete window.__agPrismInlineDiff; delete globalThis.__agPrismInlineDiff; delete window.__agPrismInlineDiffFactory; delete globalThis.__agPrismInlineDiffFactory; delete window.__agPrismInlineDiffResolve; delete window.__agPrismOmni; delete window.__agPrismContextMenu; delete globalThis.__agPrismContextMenu; delete window.__agPrism; delete window.__agClaudeStyle; } catch {}\n"
+        )
         sb.append("    };\n")
-        sb.append("    const hasDomWorkbenchMarkers = () => {\n")
-        sb.append("      try {\n")
-        sb.append("        if (!document || !document.documentElement) return false;\n")
-        sb.append("        if (document.querySelector('.agy-shell, .monaco-workbench, .antigravity-agent-side-panel, [data-testid=\"conversation-view\"], [data-testid=\"agent-view\"]')) return true;\n")
-        sb.append("        return Boolean(window.__agPrismSetting || window.__agPrismMetricsCall || window.__agPrismThoughtCall || window.__agPrismUsageCall);\n")
-        sb.append("      } catch { return false; }\n")
-        sb.append("    };\n")
-        sb.append("    const checkHostIdentity = () => {\n")
-        sb.append("      try {\n")
-        sb.append("        const href = String((typeof location !== 'undefined' && location && location.href) || '');\n")
-        sb.append("        const lowUrl = href.toLowerCase();\n")
-        sb.append("        if (!lowUrl) return 'defer';\n")
-        sb.append("        if (/^(devtools:|data:|about:|chrome:|chrome-extension:|edge:|blob:|plugin:)/.test(lowUrl)) return 'reject';\n")
-        sb.append("        const title = String((document && document.title) || '').trim();\n")
-        sb.append("        if (/^(?:untitled|launchpad)$/i.test(title) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(lowUrl)) return 'reject';\n")
-        sb.append("        if (lowUrl.startsWith('vscode-file://') || lowUrl.startsWith('app://')) return 'allow';\n")
-        sb.append("        if (lowUrl.startsWith('file://')) {\n")
-        sb.append("          return (lowUrl.includes('workbench') || lowUrl.includes('antigravity') || title.toLowerCase().includes('antigravity') || hasDomWorkbenchMarkers()) ? 'allow' : 'reject';\n")
-        sb.append("        }\n")
-        sb.append("        if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?\\/(?:viewer|sandbox|stream|api)(?:[/?#]|$)/i.test(lowUrl)) return 'reject';\n")
-        sb.append("        if (!/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?(?:[/?#]|$)/i.test(lowUrl)) return 'reject';\n")
-        sb.append("        if (title.toLowerCase().includes('antigravity') || hasDomWorkbenchMarkers()) return 'allow';\n")
-        sb.append("        if (lowUrl.startsWith('https://') && (!title || title.toLowerCase().startsWith('127.0.0.1'))) return 'allow';\n")
-        sb.append("        if (document.readyState !== 'complete') return 'defer';\n")
-        sb.append("        return 'reject';\n")
-        sb.append("      } catch { return 'reject'; }\n")
-        sb.append("    };\n")
-        sb.append("    const applyStyle = () => {\n")
-        sb.append("      const targetParent = document.head || document.documentElement;\n")
-        sb.append("      if (!targetParent) return;\n")
-        sb.append("      cleanupLegacyResidue();\n")
-        sb.append("      let style = document.getElementById(")
+        sb.append(
+            "    const hasDomWorkbenchMarkers = () => {\n      try {\n" +
+            "        if (!document || !document.documentElement) return false;\n" +
+            "        if (document.querySelector('.agy-shell, .monaco-workbench, .antigravity-agent-side-panel, [data-testid=\"conversation-view\"], [data-testid=\"agent-view\"]')) return true;\n" +
+            "        return Boolean(window.__agPrismSetting || window.__agPrismMetricsCall || window.__agPrismThoughtCall || window.__agPrismUsageCall);\n" +
+            "      } catch { return false; }\n    };\n    const checkHostIdentity = () => {\n      try {\n" +
+            "        const href = String((typeof location !== 'undefined' && location && location.href) || '');\n" +
+            "        const lowUrl = href.toLowerCase();\n        if (!lowUrl) return 'defer';\n" +
+            "        if (/^(devtools:|data:|about:|chrome:|chrome-extension:|edge:|blob:|plugin:)/.test(lowUrl)) return 'reject';\n" +
+            "        const title = String((document && document.title) || '').trim();\n" +
+            "        if (/^(?:untitled|launchpad)$/i.test(title) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/i.test(lowUrl)) return 'reject';\n" +
+            "        if (lowUrl.startsWith('vscode-file://') || lowUrl.startsWith('app://')) return 'allow';\n" +
+            "        if (lowUrl.startsWith('file://')) return (lowUrl.includes('workbench') || lowUrl.includes('antigravity') || title.toLowerCase().includes('antigravity') || hasDomWorkbenchMarkers()) ? 'allow' : 'reject';\n" +
+            "        if (/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?\\/(?:viewer|sandbox|stream|api)(?:[/?#]|$)/i.test(lowUrl)) return 'reject';\n" +
+            "        if (!/^https?:\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?(?:[/?#]|$)/i.test(lowUrl)) return 'reject';\n" +
+            "        if (title.toLowerCase().includes('antigravity') || hasDomWorkbenchMarkers()) return 'allow';\n" +
+            "        if (lowUrl.startsWith('https://') && (!title || title.toLowerCase().startsWith('127.0.0.1'))) return 'allow';\n" +
+            "        if (document.readyState !== 'complete') return 'defer';\n        return 'reject';\n" +
+            "      } catch { return 'reject'; }\n    };\n    const applyStyle = () => {\n" +
+            "      const targetParent = document.head || document.documentElement;\n      if (!targetParent) return;\n" +
+            "      cleanupLegacyResidue();\n      let style = document.getElementById("
+        )
         sb.append(styleIdJson)
-        sb.append(");\n")
-        sb.append("      if (!style) {\n")
-        sb.append("        style = document.createElement('style');\n")
-        sb.append("        style.id = ")
+        sb.append(");\n      if (!style) { style = document.createElement('style'); style.id = ")
         sb.append(styleIdJson)
-        sb.append(";\n")
-        sb.append("      }\n")
-        sb.append("      if (style.textContent !== css) style.textContent = css;\n")
-        sb.append("      if (style.parentNode !== targetParent || targetParent.lastElementChild !== style) {\n")
-        sb.append("        targetParent.appendChild(style);\n")
-        sb.append("      }\n")
-        sb.append("    };\n\n")
-        sb.append("    let status = 'ok';\n")
-        sb.append("    let mounted = false;\n")
-        sb.append("    let hostGateTimer = null;\n")
-        sb.append("    let hostGateAttempts = 0;\n")
-        sb.append("    const mount = () => {\n")
-        sb.append("      if (mounted || !document.documentElement) return;\n")
-        sb.append("      const verdict = checkHostIdentity();\n")
-        sb.append("      if (verdict === 'reject') {\n")
-        sb.append("        status = 'skipped-non-host';\n")
-        sb.append("        stripForeignMount();\n")
-        sb.append("        return;\n")
-        sb.append("      }\n")
-        sb.append("      if (verdict === 'defer') {\n")
-        sb.append("        status = 'deferred-host-check';\n")
-        sb.append("        if (!hostGateTimer && hostGateAttempts < 20) {\n")
-        sb.append("          hostGateAttempts += 1;\n")
-        sb.append("          hostGateTimer = setTimeout(() => { hostGateTimer = null; mount(); }, 150);\n")
-        sb.append("        } else if (hostGateAttempts >= 20) {\n")
-        sb.append("          status = 'skipped-non-host';\n")
-        sb.append("          stripForeignMount();\n")
-        sb.append("        }\n")
-        sb.append("        return;\n")
-        sb.append("      }\n")
-        sb.append("      mounted = true;\n")
-        sb.append("      status = 'ok';\n")
-        sb.append("      try {\n")
-        sb.append("        cleanupLegacyResidue();\n")
-        sb.append("        if (!window.__agPrismRepoBridge) {\n")
-        sb.append("          const fn = (a) => Promise.resolve({ ok: false, offline: true, action: typeof a === 'string' ? a : (a && a.action) || 'status', noRemote: true, hasRemote: false, branch: 'local', commit: ")
+        sb.append(
+            "; }\n      if (style.textContent !== css) style.textContent = css;\n" +
+            "      if (style.parentNode !== targetParent || targetParent.lastElementChild !== style) targetParent.appendChild(style);\n" +
+            "    };\n\n    let status = 'ok';\n    let mounted = false;\n    let hostGateTimer = null;\n    let hostGateAttempts = 0;\n" +
+            "    const mount = () => {\n      if (mounted || !document.documentElement) return;\n" +
+            "      const verdict = checkHostIdentity();\n" +
+            "      if (verdict === 'reject') { status = 'skipped-non-host'; stripForeignMount(); return; }\n" +
+            "      if (verdict === 'defer') {\n        status = 'deferred-host-check';\n" +
+            "        if (!hostGateTimer && hostGateAttempts < 20) { hostGateAttempts += 1; hostGateTimer = setTimeout(() => { hostGateTimer = null; mount(); }, 150); }\n" +
+            "        else if (hostGateAttempts >= 20) { status = 'skipped-non-host'; stripForeignMount(); }\n        return;\n      }\n" +
+            "      mounted = true;\n      status = 'ok';\n      try {\n        cleanupLegacyResidue();\n" +
+            "        if (!window.__agPrismRepoBridge) {\n" +
+            "          const fn = (a) => Promise.resolve({ ok: false, offline: true, action: typeof a === 'string' ? a : (a && a.action) || 'status', noRemote: true, hasRemote: false, branch: 'local', commit: "
+        )
         sb.append(verJson)
         sb.append(", shortHash: ")
         sb.append(verJson)
-        sb.append(" });\n")
-        sb.append("          fn.call = fn; fn.request = fn; fn.status = () => fn('status'); fn.pull = () => fn('pull'); fn.sync = () => fn('pull'); fn.resolve = () => {};\n")
-        sb.append("          window.__agPrismRepoBridge = fn;\n")
-        sb.append("        }\n")
-        sb.append("        if (document.head) applyStyle();\n")
-        sb.append("        else document.addEventListener('DOMContentLoaded', applyStyle, { once: true });\n")
-        sb.append("        const bootCfg = ")
+        sb.append(
+            " });\n          fn.call = fn; fn.request = fn; fn.status = () => fn('status'); fn.pull = () => fn('pull'); fn.sync = () => fn('pull'); fn.resolve = () => {};\n" +
+            "          window.__agPrismRepoBridge = fn;\n        }\n" +
+            "        if (document.head) applyStyle();\n        else document.addEventListener('DOMContentLoaded', applyStyle, { once: true });\n        const bootCfg = "
+        )
         sb.append(MiniJson.stringify(.object(initCfg), pretty: false))
-        sb.append(";\n")
-        sb.append("        const existingPrism = window.__agPrism || window.__agClaudeStyle;\n")
-        sb.append("        const bundleUnchanged = Boolean(\n")
-        sb.append("          existingPrism &&\n")
-        sb.append("          existingPrism.version === ")
+        sb.append(
+            ";\n        const existingPrism = window.__agPrism || window.__agClaudeStyle;\n" +
+            "        const autoPm = () => { try { (window.__agDomBus || globalThis.__agDomBus)?.resolveAutoBootPerfMode?.(bootCfg, window); } catch {} };\n" +
+            "        const bundleUnchanged = Boolean(\n          existingPrism &&\n          existingPrism.version === "
+        )
         sb.append(verJson)
-        sb.append(" &&\n")
-        sb.append("          existingPrism.codeHash === bootCfg.codeHash &&\n")
-        sb.append("          typeof existingPrism.refreshConfig === 'function' &&\n")
-        sb.append("          window.__agPrismTelemetry &&\n")
-        sb.append("          window.__agPrismEffortSlider\n")
-        sb.append("        );\n")
-        sb.append("        if (bundleUnchanged) {\n")
-        sb.append("          existingPrism.refreshConfig(bootCfg);\n")
-        sb.append("        } else {\n")
-        sb.append("          try { existingPrism?.destroy?.(); } catch {}\n")
-        sb.append("          try { window.__agPrismTelemetry?.destroy?.(); } catch {}\n")
-        sb.append("          try { window.__agPrismEffortSlider?.destroy?.(); } catch {}\n")
-        sb.append("          try { window.__agPrismThought?.destroy?.(); } catch {}\n")
-        sb.append("          try { window.__agPrismOmni?.destroy?.(); } catch {}\n")
-        sb.append("          try { window.__agPrismContextMenu?.destroy?.(); } catch {}\n")
-        sb.append("          try { document.querySelectorAll('[data-ag-prism-fallback=\"1\"]').forEach((n) => n.remove()); } catch {}\n")
-        sb.append("          ")
+        sb.append(
+            " &&\n          existingPrism.codeHash === bootCfg.codeHash &&\n          typeof existingPrism.refreshConfig === 'function'\n        );\n" +
+            "        if (bundleUnchanged) {\n          autoPm();\n          existingPrism.refreshConfig(bootCfg);\n        } else {\n" +
+            "          try { existingPrism?.destroy?.(); } catch {}\n" +
+            "          try { window.__agPrismTelemetry?.destroy?.(); } catch {}\n" +
+            "          try { window.__agPrismEffortSlider?.destroy?.(); } catch {}\n" +
+            "          try { window.__agPrismThought?.destroy?.(); } catch {}\n" +
+            "          try { window.__agPrismOmni?.destroy?.(); } catch {}\n" +
+            "          try { window.__agPrismContextMenu?.destroy?.(); } catch {}\n" +
+            "          try { document.querySelectorAll('[data-ag-prism-fallback=\"1\"]').forEach((n) => n.remove()); } catch {}\n          "
+        )
         sb.append(bundle)
-        sb.append("\n")
-        sb.append("          if (typeof globalThis.__agCsUiMain === 'function') {\n")
-        sb.append("            globalThis.__agCsUiMain(bootCfg);\n")
-        sb.append("          }\n")
-        sb.append("        }\n")
-        sb.append("        migrateLegacyStorage();\n")
-        sb.append("        if (window.__agClaudeStyle && !window.__agPrism) window.__agPrism = window.__agClaudeStyle;\n")
-        sb.append("        else if (window.__agPrism) window.__agClaudeStyle = window.__agPrism;\n")
-        sb.append("        const liveState = window.__agPrism && typeof window.__agPrism.getState === 'function' ? window.__agPrism.getState() : null;\n")
-        sb.append("        const effectiveCfg = (liveState && liveState.cfg) || bootCfg;\n")
-        sb.append("        try { window.__agPrismTelemetry?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("        try { window.__agPrismEffortSlider?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("        try { window.__agPrismThought?.sync?.(effectiveCfg); } catch {}\n")
-        sb.append("        try { if (effectiveCfg.omniModule === 'off') window.__agPrismOmni?.destroy?.(); else window.__agPrismOmni?.sync?.(effectiveCfg, window.__agPrismOmniServerMeta || null); } catch {}\n")
-        sb.append("        if (document.documentElement && !document.documentElement.hasAttribute('data-ag-prism')) {\n")
-        sb.append("          document.documentElement.setAttribute('data-ag-prism', ")
+        sb.append(
+            "\n          autoPm();\n          if (typeof globalThis.__agCsUiMain === 'function') {\n            globalThis.__agCsUiMain(bootCfg);\n          }\n        }\n" +
+            "        migrateLegacyStorage();\n" +
+            "        if (window.__agClaudeStyle && !window.__agPrism) window.__agPrism = window.__agClaudeStyle;\n" +
+            "        else if (window.__agPrism) window.__agClaudeStyle = window.__agPrism;\n" +
+            "        const liveState = window.__agPrism && typeof window.__agPrism.getState === 'function' ? window.__agPrism.getState() : null;\n" +
+            "        const effectiveCfg = (liveState && liveState.cfg) || bootCfg;\n" +
+            "        try { window.__agPrismTelemetry?.sync?.(effectiveCfg); } catch {}\n" +
+            "        try { window.__agPrismEffortSlider?.sync?.(effectiveCfg); } catch {}\n" +
+            "        try { window.__agPrismThought?.sync?.(effectiveCfg); } catch {}\n" +
+            "        try { if (effectiveCfg.omniModule === 'off') window.__agPrismOmni?.destroy?.(); else window.__agPrismOmni?.sync?.(effectiveCfg, window.__agPrismOmniServerMeta || null); } catch {}\n" +
+            "        if (document.documentElement && !document.documentElement.hasAttribute('data-ag-prism')) document.documentElement.setAttribute('data-ag-prism', "
+        )
         sb.append(verJson)
-        sb.append(");\n")
-        sb.append("        }\n")
-        sb.append("      } catch (e) {\n")
-        sb.append("        status = 'error: ' + (e && e.message ? e.message : String(e));\n")
-        sb.append("        if (typeof console !== 'undefined' && console.error) {\n")
-        sb.append("          console.error('[obsidian-prism] init error:', e);\n")
-        sb.append("        }\n")
-        sb.append("      }\n")
-        sb.append("    };\n\n")
-        sb.append("    if (document.documentElement) {\n")
-        sb.append("      mount();\n")
-        sb.append("    } else {\n")
-        sb.append("      status = 'deferred';\n")
-        sb.append("      const onReady = () => {\n")
-        sb.append("        if (document.documentElement) {\n")
-        sb.append("          document.removeEventListener('readystatechange', onReady);\n")
-        sb.append("          document.removeEventListener('DOMContentLoaded', onReady);\n")
-        sb.append("          mount();\n")
-        sb.append("        }\n")
-        sb.append("      };\n")
-        sb.append("      document.addEventListener('readystatechange', onReady);\n")
-        sb.append("      document.addEventListener('DOMContentLoaded', onReady);\n")
-        sb.append("    }\n")
-        sb.append("    const api = window.__agPrism || window.__agClaudeStyle;\n")
-        sb.append("    const st = api && typeof api.getState === 'function' ? api.getState() : null;\n")
-        sb.append("    return {\n")
-        sb.append("      version: ")
+        sb.append(
+            ");\n      } catch (e) {\n        status = 'error: ' + (e && e.message ? e.message : String(e));\n" +
+            "        if (typeof console !== 'undefined' && console.error) console.error('[obsidian-prism] init error:', e);\n" +
+            "      }\n    };\n\n    if (document.documentElement) mount();\n    else {\n      status = 'deferred';\n" +
+            "      const onReady = () => { if (document.documentElement) { document.removeEventListener('readystatechange', onReady); document.removeEventListener('DOMContentLoaded', onReady); mount(); } };\n" +
+            "      document.addEventListener('readystatechange', onReady);\n      document.addEventListener('DOMContentLoaded', onReady);\n    }\n" +
+            "    const api = window.__agPrism || window.__agClaudeStyle;\n    const st = api && typeof api.getState === 'function' ? api.getState() : null;\n    return { version: "
+        )
         sb.append(verJson)
-        sb.append(",\n")
-        sb.append("      status,\n")
-        sb.append("      state: st,\n")
-        sb.append("    };\n")
-        sb.append("  })()")
+        sb.append(", status, state: st };\n  })()")
         return sb
     }
 
     static func shortTitle(_ page: CdpPageInfo) -> String {
-        let t = !page.title.isEmpty ? page.title : page.url
-        if t.count > 60 {
-            return String(t.prefix(57)) + "..."
-        }
-        return t
+        let t = page.title.isEmpty ? page.url : page.title
+        return t.count > 60 ? String(t.prefix(57)) + "..." : t
     }
 }
