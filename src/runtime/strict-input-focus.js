@@ -21,6 +21,7 @@
   const NON_TEXT_INPUTS = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'hidden', 'image', 'range', 'color']);
   const INTERACTIVE_ROLES = new Set(['button', 'menuitem', 'switch', 'slider', 'combobox', 'listbox', 'option']);
   const FOCUS_SHORTCUT_KEYS = new Set(['l', 'k', 'i', '/']), FOCUS_SHORTCUT_CODES = new Set(['KeyL', 'KeyK', 'KeyI', 'Slash']);
+  const QUOTE_TRIGGER_TIDS = new Set(['selection-quote-button', 'selection-btw-button', 'selection-popup-quote-button', 'terminal-selection-popup-quote-button', 'html-selection-add-to-chat', 'pane-selection-add-to-chat', 'selection-comment-button', 'html-selection-comment']);
   const CAP_PASSIVE = Object.freeze({ capture: true, passive: true }), ACTIVE_BY_DOC = new WeakMap(), PROTO_PATCHES = new WeakMap();
 
   const isFn = (val) => typeof val === 'function', getTag = (el) => String(el?.tagName || '').toUpperCase();
@@ -91,6 +92,17 @@
     return FOCUS_SHORTCUT_KEYS.has(key) || FOCUS_SHORTCUT_CODES.has(String(ev.code || ''));
   }
   const isPromptEnhancerControl = (target) => Boolean(walkAncestors(target, 10, (cur) => { const tid = getTid(cur); if (tid === 'prism-prompt-enhancer-btn' || tid === 'prism-prompt-enhancer-restore' || tid === 'prism-prompt-enhancer-replace') return true; }));
+  const isSelectionQuoteTrigger = (target) => {
+    let hasBtn = false;
+    return Boolean(walkAncestors(target, 10, (cur) => {
+      if (QUOTE_TRIGGER_TIDS.has(getTid(cur))) return true;
+      if (getTag(cur) === 'BUTTON') hasBtn = true;
+      if (hasBtn && hasCls(cur, 'agy-selection-pill')) return true;
+    }));
+  };
+  const hasSelectionPillOpen = (doc) => {
+    try { const pill = doc?.querySelector?.('.agy-selection-pill,[data-testid="selection-comment-button"],[data-testid="html-selection-comment"]'); return Boolean(pill && pill.hidden !== true); } catch { return false; }
+  };
   const isSlashMenuTarget = (target) => Boolean(walkAncestors(target, 12, (cur) => { const tid = getTid(cur), id = getId(cur), role = getAttr(cur, 'role'); if (tid === 'slash-command-menu' || tid.includes('slash') || tid.includes('typeahead') || (role === 'option' && (id.startsWith('typeahead-item-') || getAttr(parentOf(cur), 'role') === 'listbox'))) return true; }));
   const hasSlashMenuOpen = (doc, activeEl) => {
     if (activeEl && (getAttr(activeEl, 'aria-activedescendant') || getAttr(activeEl, 'aria-expanded') === 'true')) return true;
@@ -143,6 +155,7 @@
       const target = normalizeEl(rawTarget);
       if (!target) return { kind: 'outside', container: null };
       if (isPromptEnhancerControl(target)) return { kind: 'enhancer-control', container: null };
+      if (isSelectionQuoteTrigger(target)) return { kind: 'quote-trigger', container: null };
       if (isSlashMenuTarget(target)) return { kind: 'slash-menu', container: null };
       const container = findComposerContainer(target);
       if (!container) {
@@ -161,7 +174,7 @@
     const onPointerDown = (ev) => {
       if (!enabled || destroyed || !ev) return;
       const now = getNow(), cls = classifyPointer((isFn(ev.composedPath) ? ev.composedPath()[0] : null) || ev.target);
-      if (cls.kind === 'input') return grantAuth(cls.container, authWindowMs, now);
+      if (cls.kind === 'input' || cls.kind === 'quote-trigger') return grantAuth(cls.container, authWindowMs, now);
       if (cls.kind === 'slash-menu' || cls.kind === 'enhancer-control') {
         const ae = normalizeEl(doc.activeElement), refEl = cls.kind === 'enhancer-control' ? (authorizedInputEl || ae) : ae;
         if (!gestureRevoked && now >= postSendBlockUntil && isComposerInputElement(refEl)) grantAuth(findComposerContainer(refEl) || refEl, authWindowMs, now);
@@ -176,7 +189,10 @@
       if (ev.key === 'Tab' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { tabNavPending = true; tabNavUntil = now + 200; return; }
       if (inComp || ev.isComposing || inComposition) { if (inComp && ev.key === 'Enter' && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.isComposing && !inComposition && ev.keyCode !== 229 && !hasSlashMenuOpen(doc, ae)) revokeAuth(true, now); return; }
       if (isExplicitFocusShortcut(ev)) return grantAuth(null, shortcutWindowMs, now);
-      if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) revokeAuth(false, now);
+      if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        if ((String(ev.key || '').toLowerCase() === 'c' || ev.code === 'KeyC') && hasSelectionPillOpen(doc)) return grantAuth(null, shortcutWindowMs, now);
+        revokeAuth(false, now);
+      }
     };
     const onCompositionStart = (ev) => { if (enabled && !destroyed && (isComposerInputElement(ev?.target) || isComposerInputElement(doc.activeElement))) inComposition = true; };
     const onCompositionEnd = () => { inComposition = false; };
@@ -222,5 +238,5 @@
   function allowReturnFocus(docOverride, el, windowMs) { const doc = docOverride || el?.ownerDocument || (typeof document !== 'undefined' ? document : null); const guard = doc ? ACTIVE_BY_DOC.get(doc) : null; return Boolean(guard && isFn(guard.allowReturnFocus) && guard.allowReturnFocus(el, windowMs)); }
   function dispose(docOverride, winOverride) { const doc = docOverride || winOverride?.document || (typeof document !== 'undefined' ? document : null); const guard = doc ? ACTIVE_BY_DOC.get(doc) : null; if (guard) guard.destroy(); }
 
-  return { COMPOSER_CONTAINER_SELECTOR, COMPOSER_INPUT_TARGETS_SELECTOR, COMPOSER_SEND_BUTTONS_SELECTOR, findComposerContainer, isComposerInputElement, isComposerSendButton, isExplicitFocusShortcut, allowReturnFocus, mountStrictInputFocus, dispose };
+  return { COMPOSER_CONTAINER_SELECTOR, COMPOSER_INPUT_TARGETS_SELECTOR, COMPOSER_SEND_BUTTONS_SELECTOR, findComposerContainer, isComposerInputElement, isComposerSendButton, isExplicitFocusShortcut, isSelectionQuoteTrigger, allowReturnFocus, mountStrictInputFocus, dispose };
 });

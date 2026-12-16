@@ -221,8 +221,11 @@
       safe(() => ed.dispatchEvent(ev));
     };
 
+    const allowFocus = (el) => safe(() => (W.__agPrismStrictInputFocus || G.__agPrismStrictInputFocus)?.allowReturnFocus?.(doc, el, 200));
+
     const insertText = (ed, text) => {
       if (!ed || !text) return;
+      allowFocus(ed);
       safe(() => ed.focus?.());
       let emit = 0;
       if (isFld(ed)) {
@@ -267,7 +270,7 @@
           ...(text ? [['sideQuestion/enqueueDraftSideQuestionQuote', { parentCascadeId: cascadeId, text }]] : []),
         ]) if (safe(() => (store.dispatch({ type, payload }), 1))) dispatched++;
         if (dispatched > 0 && (!hasGet || safe(() => store.getState()) !== s0 || qs(SIDE))) {
-          const foc = () => { const el = qs(SIDE_IN); return !!(el?.focus && (safe(() => el.focus()), 1)); };
+          const foc = () => { const el = qs(SIDE_IN); return !!(el?.focus && (allowFocus(el), safe(() => el.focus()), 1)); };
           defer(() => { if (!foc()) defer(foc, -1); }, -1);
           return { ok: true, mode: 'redux', cascadeId, quoted: !!text };
         }

@@ -10,6 +10,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const cdp = require(path.join(ROOT, 'cdp.js'));
 const hostSelectors = require(path.join(ROOT, 'src', 'compat', 'host-selectors.cjs'));
 const strictFocus = require(path.join(ROOT, 'src', 'runtime', 'strict-input-focus.js'));
+const ctxMenuMod = require(path.join(ROOT, 'context-menu-btw.js'));
 
 function createFocusEnv({ startNow = 1000 } = {}) {
   let now = startNow;
@@ -613,4 +614,203 @@ test('9. Codex P1/P2 regression: Tab/Shift+Tab navigation, allowReturnFocus, and
   guard.destroy();
   assert.equal(Object.prototype.hasOwnProperty.call(SubTextArea.prototype, 'focus'), false, 'Child prototype must not retain own .focus shadow after destroy()');
   assert.equal(env.MockHTMLElement.prototype.focus, env.origProtoFocus);
+});
+
+test('10. Selection quote/comment/btw triggers and Comment C shortcut authorize composer focus, and context-menu-btw calls allowReturnFocus', async () => {
+  const env = createFocusEnv();
+  env.mainEditor.setAttribute('data-lexical-editor', 'true');
+  const guard = strictFocus.mountStrictInputFocus({ win: env.win, doc: env.doc, now: env.getNow });
+
+  const quoteTids = [
+    'selection-quote-button',
+    'selection-btw-button',
+    'selection-popup-quote-button',
+    'terminal-selection-popup-quote-button',
+    'html-selection-add-to-chat',
+    'pane-selection-add-to-chat',
+    'selection-comment-button',
+    'html-selection-comment',
+  ];
+
+  // Build floating .agy-selection-pill container outside composer (without requiring .selection-quote-popup)
+  const pill = env.doc.createElement('div');
+  pill.className = 'agy-selection-pill';
+  env.doc.body.appendChild(pill);
+
+  // 1) Each quote/comment/add-to-chat/btw button unlocks focus after outside selection AND during postSendBlockUntil
+  for (const tid of quoteTids) {
+    const btn = env.doc.createElement('button');
+    btn.setAttribute('data-testid', tid);
+    const labelSpan = env.doc.createElement('span');
+    labelSpan.textContent = 'Quote';
+    btn.appendChild(labelSpan);
+    pill.appendChild(btn);
+
+    // Case A: prior outside pointerdown set gestureRevoked = true
+    env.triggerPointerDown(env.sidebarRow);
+    env.doc.activeElement = env.sidebarRow;
+    env.mainEditor.focus();
+    assert.equal(env.doc.activeElement, env.sidebarRow, 'Outside selection must block focus before quote/comment click');
+
+    env.triggerPointerDown(labelSpan);
+    env.mainEditor.focus();
+    assert.equal(env.doc.activeElement, env.mainEditor, `${tid} click after outside selection must authorize editor.focus()`);
+
+    // Also verify focusin (autoFocus / async rAF) is allowed right after click
+    env.doc.activeElement = env.doc.body;
+    env.triggerPointerDown(btn);
+    env.triggerAutoFocus(env.mainEditor);
+    assert.equal(env.doc.activeElement, env.mainEditor, `${tid} click must authorize focusin on [data-lexical-editor="true"]`);
+
+    // Case B: inside postSendBlockUntil after Enter send
+    env.triggerKeyDown({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false });
+    assert.equal(guard.getStats().postSendBlocking, true);
+    env.doc.activeElement = env.doc.body;
+    env.advance(100);
+    env.mainEditor.focus();
+    assert.equal(env.doc.activeElement, env.doc.body, 'postSendBlockUntil blocks unprompted focus');
+
+    env.triggerPointerDown(btn);
+    env.mainEditor.focus();
+    assert.equal(env.doc.activeElement, env.mainEditor, `${tid} click must override postSendBlockUntil`);
+
+    btn.remove();
+  }
+
+  // Generic button inside bare .agy-selection-pill (without .selection-quote-popup) also authorizes
+  const genericPillBtn = env.doc.createElement('button');
+  const genericIcon = env.doc.createElement('span');
+  genericPillBtn.appendChild(genericIcon);
+  pill.appendChild(genericPillBtn);
+  env.triggerPointerDown(env.sidebarRow);
+  env.doc.activeElement = env.sidebarRow;
+  env.triggerPointerDown(genericIcon);
+  env.mainEditor.focus();
+  assert.equal(env.doc.activeElement, env.mainEditor, 'Bare .agy-selection-pill button must authorize editor.focus()');
+  env.doc.activeElement = env.doc.body;
+  env.triggerPointerDown(genericPillBtn);
+  env.triggerAutoFocus(env.mainEditor);
+  assert.equal(env.doc.activeElement, env.mainEditor, 'Bare .agy-selection-pill button must authorize focusin');
+  genericPillBtn.remove();
+
+  // 2) Comment C shortcut (c / C / KeyC without modifiers) authorizes ONLY while selection pill is open
+  for (const keyOpts of [
+    { key: 'c', code: 'KeyC', ctrlKey: false, metaKey: false, altKey: false },
+    { key: 'C', code: 'KeyC', ctrlKey: false, metaKey: false, altKey: false, shiftKey: true },
+  ]) {
+    env.triggerPointerDown(env.sidebarRow);
+    env.doc.activeElement = env.sidebarRow;
+    env.triggerKeyDown(keyOpts);
+    env.mainEditor.focus();
+    assert.equal(env.doc.activeElement, env.mainEditor, `Pressing ${keyOpts.key} with .agy-selection-pill open must authorize editor.focus()`);
+
+    env.doc.activeElement = env.doc.body;
+    env.triggerKeyDown(keyOpts);
+    env.triggerAutoFocus(env.mainEditor);
+    assert.equal(env.doc.activeElement, env.mainEditor, `Pressing ${keyOpts.key} with .agy-selection-pill open must authorize focusin`);
+  }
+
+  // Also test when only [data-testid="selection-comment-button"] is present (without .agy-selection-pill)
+  pill.remove();
+  const standaloneCommentBtn = env.doc.createElement('button');
+  standaloneCommentBtn.setAttribute('data-testid', 'selection-comment-button');
+  env.doc.body.appendChild(standaloneCommentBtn);
+  env.triggerPointerDown(env.sidebarRow);
+  env.doc.activeElement = env.sidebarRow;
+  env.triggerKeyDown({ key: 'c', code: 'KeyC', ctrlKey: false, metaKey: false, altKey: false });
+  env.mainEditor.focus();
+  assert.equal(env.doc.activeElement, env.mainEditor, 'Pressing c with selection-comment-button open must authorize focus');
+  standaloneCommentBtn.remove();
+
+  // Pressing c with NO selection pill open must revoke auth and block focus
+  env.triggerPointerDown(env.mainEditor);
+  env.mainEditor.focus();
+  assert.equal(env.doc.activeElement, env.mainEditor);
+  env.mainEditor.blur();
+  env.triggerKeyDown({ key: 'c', code: 'KeyC', ctrlKey: false, metaKey: false, altKey: false });
+  env.mainEditor.focus();
+  assert.equal(env.doc.activeElement, env.doc.body, 'Pressing c with no selection pill open must revoke auth and block editor.focus()');
+  env.triggerAutoFocus(env.mainEditor);
+  assert.equal(env.doc.activeElement, env.doc.body, 'Pressing c with no selection pill open must blur focusin');
+
+  // 3) context-menu-btw.js calls __agPrismStrictInputFocus.allowReturnFocus before focusing editor & side-panel input
+  const allowCalls = [];
+  env.win.__agPrismStrictInputFocus = {
+    allowReturnFocus(docArg, elArg, msArg) {
+      allowCalls.push({ doc: docArg, el: elArg, ms: msArg });
+      return strictFocus.allowReturnFocus(docArg, elArg, msArg);
+    },
+  };
+
+  // Add side-question-panel input & descendant query support for context-menu-btw
+  const sidePanel = env.doc.createElement('div');
+  sidePanel.setAttribute('data-testid', 'side-question-panel');
+  const sideInput = env.doc.createElement('div');
+  sideInput.setAttribute('contenteditable', 'true');
+  sideInput.setAttribute('data-lexical-editor', 'true');
+  sidePanel.appendChild(sideInput);
+  env.doc.body.appendChild(sidePanel);
+
+  const origQs = env.doc.querySelector;
+  const origExec = env.doc.execCommand;
+  env.doc.execCommand = () => false;
+  env.doc.createRange = () => ({ selectNodeContents() {}, collapse() {} });
+  env.win.getSelection = () => ({ removeAllRanges() {}, addRange() {} });
+  env.doc.querySelector = (sel) => {
+    if (String(sel).includes('[data-testid="agent-input-box"] [contenteditable="true"]')) return env.mainEditor;
+    if (String(sel).includes('[data-testid="side-question-panel"] [contenteditable="true"]')) return sideInput;
+    return origQs(sel);
+  };
+
+  const pendingFns = [];
+  const ctxCtrl = ctxMenuMod.createContextMenuController({
+    doc: env.doc,
+    win: env.win,
+    loc: { pathname: '/c/cascade-test-1' },
+    enabled: false,
+    stepDelayMs: 0,
+    setTimeout: (fn) => { pendingFns.push(fn); return pendingFns.length; },
+    clearTimeout: () => {},
+    requestAnimationFrame: (fn) => { pendingFns.push(fn); return pendingFns.length; },
+    cancelAnimationFrame: () => {},
+  });
+
+  // A) Fallback composer insertText via triggerBtw when no store is attached
+  env.triggerPointerDown(env.sidebarRow);
+  env.doc.activeElement = env.sidebarRow;
+  const fallbackRes = ctxCtrl.triggerBtw('quoted snippet');
+  assert.equal(fallbackRes.ok, true);
+  assert.equal(fallbackRes.mode, 'fallback-composer');
+  assert.equal(allowCalls.length, 1);
+  assert.equal(allowCalls[0].doc, env.doc);
+  assert.equal(allowCalls[0].el, env.mainEditor);
+  assert.equal(env.doc.activeElement, env.mainEditor, 'context-menu-btw insertText must successfully focus mainEditor under strictInputFocus');
+
+  // B) Redux / side-panel triggerBtw focus handoff to sideInput
+  const convView = env.doc.createElement('div');
+  convView.setAttribute('data-testid', 'conversation-view');
+  convView.setAttribute('data-cascade-id', 'cascade-test-1');
+  // Simulate React fiber store discovery via __reactFiber$ on convView
+  const fakeStore = {
+    getState: () => ({ ok: true }),
+    dispatch: () => {},
+  };
+  convView.__reactFiber$test = { memoizedProps: { store: fakeStore } };
+  env.doc.body.appendChild(convView);
+
+  env.triggerPointerDown(env.sidebarRow);
+  env.doc.activeElement = env.sidebarRow;
+  const reduxRes = ctxCtrl.triggerBtw('side question quote');
+  assert.equal(reduxRes.ok, true);
+  assert.equal(reduxRes.mode, 'redux');
+  while (pendingFns.length) pendingFns.shift()();
+  assert.equal(allowCalls.length, 2);
+  assert.equal(allowCalls[1].doc, env.doc);
+  assert.equal(allowCalls[1].el, sideInput);
+  assert.equal(env.doc.activeElement, sideInput, 'context-menu-btw triggerBtw must invoke allowReturnFocus and focus sideInput under strictInputFocus');
+
+  ctxCtrl.destroy();
+  env.doc.querySelector = origQs;
+  env.doc.execCommand = origExec;
+  guard.destroy();
 });
